@@ -6,6 +6,27 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## OpenAI's tuned character and the joke writer restored — November 28
+
+Owner: "trims to the claude prompt should not have affected the openai prompt... the larger gpt model was
+supposed to remain for jokes, while the luna for fast replies." A read of every session since October 25
+(1,229 of Rex's lines) found that on OpenAI since November 25 nearly half his lines leaned on his flight
+record, office talk or showbiz talk, against a sixth before November 10.
+
+- **Character:** `CHARACTER` and `VOICE_REMINDER` in `adapters/hosted.py` are the text from before the
+  November 10 slimming (16,700 characters, with the limits on object metaphors, office jokes, his piloting
+  past and treating the talk as his act). One change: a song someone asks for is the music tool (November 18).
+  Claude's copy in `adapters/claude_prompt.py` is untouched; the operating rules and tools after the character
+  keep everything added since.
+- **Writer's room:** with `llm_provider = "openai"` and `joke_writer_enabled` (default on), `gpt-5.6-terra`
+  writes two or three joke angles after a heard reply and `gpt-6-luna` may use one on its next line
+  (`joke_material`, `used_material`). At most every 45 s and 30 calls an hour, never in front of a reply,
+  not in sentry mode or a game. On Claude there is no writer.
+
+**Evidence:** 2,404 blocked-I/O checks pass with fake providers. **Not done:** no paid probe and no run on
+the robot, so how he now sounds is unmeasured. Planned lines arriving after the talk has moved on, which the
+same read found (28% of his lines since November 25), are unchanged.
+
 ## Holiday and weekend plans questions — November 27
 
 Owner: "a friend might ask a week before thanksgiving 'any plans for the big turkey day?' and then after it's

@@ -159,6 +159,11 @@ reply_service_tier = "fast"
 llm_provider = "openai"
 claude_reply_model = "claude-sonnet-5-5"
 
+# Writer's room (OpenAI only): after a reply the larger planner model may write two or three optional
+# joke angles that the fast reply model can use on its next line. Never delays a reply; at most
+# every 45 s and 30 calls an hour. With llm_provider = "claude" there is no writer.
+joke_writer_enabled = true
+
 # Telepresence (owner, November 16; docs/TELEPRESENCE_PLAN.md): `python -m r3x telepresence` listens on
 # this one address, "IP:port" or "[IPv6]:port" (the robot's own LAN address, never every interface), and
 # answers only clients from these networks (the home WireGuard subnet; add the house's own to call from

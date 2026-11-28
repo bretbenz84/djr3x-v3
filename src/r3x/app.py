@@ -53,6 +53,12 @@ class App:
         self.model_switch = hosted_models.ModelSwitch()   # Claude first, then the OpenAI balance (owner, November 10).
         brain = hosted_models.reply_brain(self.settings, secrets, self.model_switch)
         agency_planner = hosted_models.agency_planner(self.settings, secrets, self.model_switch)
+        # The writer's room is OpenAI's (owner, November 28): the larger model writes joke material beside the
+        # fast reply model. Claude's own prompt never mentions it, so on Claude there is no writer.
+        joke_writer = None
+        if self.settings.joke_writer_enabled and self.settings.llm_provider == 'openai':
+            from .adapters.hosted import OpenAIJokeWriter
+            joke_writer = OpenAIJokeWriter(secrets.openai_api_key, self.settings.agency_planner_model)
         from .voice_modes import MODELS, REX_VOICE, VOICES
         tts = ElevenLabsTTS(secrets.elevenlabs_api_key, REX_VOICE, VOICES, MODELS)
         from .speech_level import PCMLeveler
@@ -143,7 +149,7 @@ class App:
         for provider,requires in ((scene,('camera',)),(inspection,('scene_observations',)),(objects,('camera',)),(places,('camera',)),(camera_depth,('camera',))):
             if provider:
                 provider.capability = replace(provider.capability,requires=requires)
-        self.live_components = (asr, vad, encoder, brain, tts, sink, mic) + tuple(p for p in (camera,expressions,public,weather,house,music,scene,inspection,direction,objects,places,camera_depth,locator,agency_planner,self.cloner,self.voice_clones,keywords,turn,voice_check,room_sounds) if p)
+        self.live_components = (asr, vad, encoder, brain, tts, sink, mic) + tuple(p for p in (camera,expressions,public,weather,house,music,scene,inspection,direction,objects,places,camera_depth,locator,agency_planner,joke_writer,self.cloner,self.voice_clones,keywords,turn,voice_check,room_sounds) if p)
         # Audio output is ready for failure notices before device startup.
         # Servo wake/settle completes before microphone or camera starts. Keep
         # tuple indexing stable for core composition; only lifecycle order changes.
@@ -625,6 +631,11 @@ class App:
                 if agency and 'agency_planner' in active:
                     agency.trace = trace
                     session.agency_planner = agency
+                writer = next((p for p in optional if p.capability.name=='joke_writer'),None)
+                if writer and 'joke_writer' in active:
+                    from .jokes import JokeRoom
+                    writer.trace = trace
+                    session.joke_room = JokeRoom(writer, trace, trace.clock)
                 if self.cloner and 'voice_cloner' in active:
                     from .impersonation import ReferenceStore
                     self.cloner.trace = trace

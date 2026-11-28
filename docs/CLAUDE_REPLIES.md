@@ -268,3 +268,9 @@ unchanged. The extra cost is a few thinking tokens on a rare answer.
 **Evidence:** blocked-I/O checks with fake providers (`tests/test_november24_pet_note.py`). **Still open:** how
 a live Claude model now words the answer after a refused save, and how much its first word slows.
 
+## OpenAI keeps its own character and joke writer (owner, November 28)
+
+The November 10 slim character had replaced OpenAI's tuned one in `hosted.py`, and the joke writer was
+retired for both providers. Both are restored for OpenAI only; Claude reads `claude_prompt.py` as before
+and has no writer. The "slim character, `gpt-6-luna`" rows above describe a setup no longer in use.
+See [implementation status](IMPLEMENTATION_STATUS.md).

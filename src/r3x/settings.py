@@ -51,6 +51,9 @@ class Settings:
     llm_provider: str = "openai"
     # Replies with llm_provider "claude": "claude-sonnet-5-5" (the owner's blind pick) or the cheaper "claude-haiku-5-5".
     claude_reply_model: str = "claude-sonnet-5-5"
+    # Writer's room (restored by the owner, November 28): with llm_provider "openai", the larger planner model
+    # writes side joke material between turns for the fast reply model (paid, capped at 30 calls an hour).
+    joke_writer_enabled: bool = True
     proactive_lull_seconds: float = 5.0
     scene_observations_enabled: bool = True
     object_memory_enabled: bool = False
@@ -114,7 +117,7 @@ class Settings:
                 raise ValueError('Hardware port must be an explicit macOS /dev/cu. device')
         if self.input_device_index is not None and (type(self.input_device_index) is not int or self.input_device_index < 0):
             raise ValueError("input_device_index must be a nonnegative integer")
-        for name in ("echo_isolated","smart_turn_enabled","voice_check_enabled","room_sounds_enabled","camera_enabled","record_evaluation","scene_observations_enabled","weather_enabled","news_search_enabled","direction_enabled","object_memory_enabled","place_recognition_enabled","face_expressions_enabled","impersonation_enabled"):
+        for name in ("echo_isolated","smart_turn_enabled","voice_check_enabled","room_sounds_enabled","camera_enabled","record_evaluation","scene_observations_enabled","weather_enabled","news_search_enabled","direction_enabled","object_memory_enabled","place_recognition_enabled","face_expressions_enabled","impersonation_enabled","joke_writer_enabled"):
             if type(getattr(self,name)) is not bool:
                 raise ValueError(f"{name} must be boolean")
         from .observations import https_url
