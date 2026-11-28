@@ -145,20 +145,37 @@ class HumorInConversation(MemoryFixture):
         self.assertEqual([(r['premise'], r['reaction']) for r in told], [('his salad alibi', 'told')])
         self.assertIsNone(room.offer(jokes.audience_key(self.person), session.human_turns))   # Spent.
 
-    def test_no_material_is_written_after_a_turn_that_went_wrong(self):
+    def test_material_written_beside_a_turn_that_went_wrong_is_dropped(self):
         # October 17 review: the writer wrote about Rex's own refused moves and corrections.
         self.setup_memory()
-        room = JokeRoom(Writer(), self.state.trace, self.state.trace.clock)
-        brain = self.scripted(lambda s: ToolCall('x', 'retract_claim', {'claim_id': 'no-such-claim', 'text': None,
-                                                                         'source_turn_id': s.context['source_turn_id']}),
-                              'My mistake.', 'Sure.')
+        gate = threading.Event()
+        room = JokeRoom(Writer(gate=gate), self.state.trace, self.state.trace.clock)
+        brain = self.scripted(lambda s: (time.sleep(.05), ToolCall('x', 'retract_claim', {'claim_id': 'no-such-claim', 'text': None,
+                                                                         'source_turn_id': s.context['source_turn_id']}))[1],
+                              'My mistake.')
         session = self.session('evening', brain); session.joke_room = room
+        gate.set()
         result = self.turn(session, 'Forget what I said about the salad.')
         self.assertEqual(result.completed_text, ['My mistake.'])
-        self.assertEqual(room.calls, [])                         # No material from a setback turn.
-        self.turn(session, 'Anyway, I ordered a salad.')
-        self.assertEqual(len(room.calls), 1)                     # The next ordinary turn asks again.
-        wait_for(room)
+        self.assertIsNone(room.offer(jokes.audience_key(self.person), session.human_turns))   # Dropped.
+
+    def test_the_writer_starts_on_their_newest_words_before_rex_has_answered(self):
+        # November 28: asked after the reply had played, its material was a turn behind (12% of 354 batches used).
+        self.setup_memory()
+        gate = threading.Event()
+        writer = Writer(gate=gate)
+        room = JokeRoom(writer, self.state.trace, self.state.trace.clock)
+        asked = []
+        brain = self.scripted(lambda s: asked.append(list(writer.facts)) or 'Bold order.')
+        session = self.session('evening', brain); session.joke_room = room
+        self.turn(session, 'I ordered a salad.')
+        self.assertEqual(len(asked[0]), 1)                       # Already asked when the reply model was called.
+        facts = json.loads(asked[0][0])
+        self.assertEqual(facts['they_just_said'], 'I ordered a salad.')
+        self.assertNotIn('Bold order.', json.dumps(facts))       # Rex's answer is not something it waited for.
+        gate.set(); wait_for(room)
+        self.assertEqual(room.offer(jokes.audience_key(self.person), session.human_turns)[0]['premise'], 'his salad alibi')
+        self.assertIn('never write the obvious first comeback', jokes.WRITER_INSTRUCTIONS)
 
     def test_forgetting_a_person_removes_their_running_gags(self):
         self.setup_memory()

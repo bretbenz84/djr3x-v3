@@ -113,9 +113,13 @@ WRITER_INSTRUCTIONS = """You are the writer's room for Rex, a droid who lives wi
 pilot with a famously bad flight record (overshot his first destination, fired, crated as defective, crashed on
 Batuu), fond of them and unimpressed by them. Rex's
 conversation is handled by another model that answers people instantly; you never speak to anyone. You get a
-short summary of the moment. Rex only sees your material on his NEXT reply, after they have said something new,
-so never react to the exact last line: write material that will still work then, about the ongoing topic or plan,
-the situation, what they are doing, holding or have around them, or one of their known interests.
+short summary of the moment. they_just_said is what the person said a second ago. Rex is answering it right now,
+with a line you cannot see, and your material is for the line after that: his next reply or his own next remark,
+ten seconds to a minute from now. So never write the obvious first comeback to they_just_said (he is giving
+that one now). Write the second and third angles on it, the ones that still work once the first laugh is over:
+what it gives away about them, the part they skipped over, where this subject is plainly heading, how it squares
+with what is known about them. An item about anything older than they_just_said is stale before it arrives;
+their known interests are for sharpening an angle on it, never a subject of their own.
 Return two or three pieces of material Rex could use in the next minute or two:
 a tease, a roast of what someone just said or did, a callback to one of their running gags, a ridiculous
 comparison, now and then a self-deprecating ex-pilot aside (at most one item, never when spent_shapes lists it). Each item: premise (what the bit is about, under 12 words) and line
@@ -220,18 +224,24 @@ class JokeRoom:
                     return item
         return None
 
+    def discard(self):
+        """Drop what is on offer (written beside a turn that went wrong)."""
+        with self.lock:
+            self.material = None
+
     def close(self):
         if self.cancel is not None:
             self.cancel.event.set()
 
 
-def summary(history, picture, audience_names, own_material, known_facts=()):
+def summary(history, picture, audience_names, own_material, known_facts=(), just_said=None):
     """The small prompt for the writer: the last few exchanges, the moment, what is around, and
     what is known about the person Rex is with (only when private memory is in reach for them)."""
     picture = picture or {}
     dialogue = [{'role': m['role'], 'content': m['content'][:400]} for m in history
                 if m.get('role') in {'user', 'assistant'} and isinstance(m.get('content'), str)][-8:]
     return json.dumps({'conversation': dialogue,
+                       **({'they_just_said': just_said[:400]} if just_said else {}),
                        'people_here': [p.get('name') or 'someone new' for p in picture.get('people_here', [])]
                                       or audience_names,
                        'local_time': picture.get('local_time'),

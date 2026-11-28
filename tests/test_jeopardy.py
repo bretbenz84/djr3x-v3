@@ -623,15 +623,18 @@ class SessionTests(MemoryFixture):
 
     def test_game_turns_leave_out_the_joke_writer_and_goals(self):
         class Room:
-            def __init__(self): self.offers = 0
+            def __init__(self): self.offers = self.asks = 0
             def offer(self, *a): self.offers += 1; return None
+            def ask(self, *a): self.asks += 1; return False
+            def used(self, *a, **k): return None
+            def discard(self): pass
         brain = Scripted(lambda s: ToolCall('c1', 'jeopardy_setup', {'players': ['Casey'], 'text': None}), pick_first())
         session = self.session(brain)
         session.joke_room = Room()
         self.turn('Jeopardy for Casey.')
-        offers = session.joke_room.offers
+        offers, asks = session.joke_room.offers, session.joke_room.asks
         self.turn('First square.')
-        self.assertEqual(session.joke_room.offers, offers)
+        self.assertEqual((session.joke_room.offers, session.joke_room.asks), (offers, asks))
         self.assertNotIn('agency_plan', brain.snapshots[-1].context)
 
 

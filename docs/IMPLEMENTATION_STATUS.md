@@ -89,9 +89,15 @@ record, office talk or showbiz talk, against a sixth before November 10.
   Claude's copy in `adapters/claude_prompt.py` is untouched; the operating rules and tools after the character
   keep everything added since.
 - **Writer's room:** with `llm_provider = "openai"` and `joke_writer_enabled` (default on), `gpt-5.6-terra`
-  writes two or three joke angles after a heard reply and `gpt-6-luna` may use one on its next line
-  (`joke_material`, `used_material`). At most every 45 s and 30 calls an hour, never in front of a reply,
-  not in sentry mode or a game. On Claude there is no writer.
+  writes two or three joke angles and `gpt-6-luna` may use one on its next line (`joke_material`,
+  `used_material`). At most every 45 s and 30 calls an hour, never in front of a reply, not in sentry mode
+  or a game. On Claude there is no writer.
+- **The writer starts when a person's words are heard,** beside the reply, instead of after Rex's line has
+  played. In the logs of October 15 - November 9 it wrote 354 batches in a median 2.3 s; 44 were used (12%),
+  61 were not ready when the person spoke again, and nearly all the rest were offered in time but were about
+  the exchange before the person's newest words. It now gets those words (`they_just_said`), is told Rex is
+  answering them and to write the second and third angles on them, and what it wrote beside a turn that went
+  wrong is dropped. Still one line behind by design: nothing waits for it.
 
 **Evidence:** 2,404 blocked-I/O checks pass with fake providers. **Not done:** no paid probe and no run on
 the robot, so how he now sounds is unmeasured. Planned lines arriving after the talk has moved on, which the
