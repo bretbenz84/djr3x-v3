@@ -615,3 +615,32 @@ pride's rainbow comes first.
 Evidence: 157 firmware checks (3 new), the host's LED checks (1 new; two start-up checks now expect the
 `XMAS:0` clear). Compiled (427,840 bytes) and flashed under the hand-over lock on the first try; the board
 answers `hello djr3x_leds 0.10.0` and the battery menu repainted the meter. **Not yet seen on the robot.**
+
+## November 27 (later): Christmas lights and tree-bulb eyes (firmware 0.11.0)
+
+Owner, after run `3010103e`: "never have red eyes. Red eyes read as evil for a robot. The eyes should stay
+yellow like a christmas tree light. The chest LEDS need to be reimagined as colored christmas lights, use a
+standard 90s christmas light colors on the square panels while the 3 vertical strips need to be like icycle
+lights that drop downward."
+
+- **Eyes (host).** While Christmas mode is on the eyes hold the warm yellow of an old tree bulb
+  (`CHRISTMAS_EYE`, 255,180,30), repainted every `EYE_REFRESH_SECONDS`. Any other eye colour sent meanwhile, a
+  feeling's or a line's, goes out as that yellow, so angry's red never shows. Sentry mode's red, the alarm's
+  flashing and a telepresence call still take the eyes, as before. The red and green swap is gone.
+- **Chest (firmware 0.11.0).** `christmasLights()` replaces the ordinary panel while `XMAS:1` is renewed:
+  - the nine squares are multicolour bulbs (red, green, blue, orange, yellow, in a fixed order, no two
+    neighbours alike), steady with a faint shimmer, one blinking off for 0.35 to 0.9 s every 2.5 to 6 s;
+  - the three bars are icicles: a faint icy glow, and a white-blue drop that leaves the top light and falls to
+    the bottom, speeding up, with a trail three and a half lights long, in 0.65 to 1 s, then rests 0.25 to
+    1.6 s, each bar on its own timing;
+  - the two small chest lights step through the bulb colours as they flicker.
+
+  The change-over is blended both ways. Feelings keep their own patterns and pride's rainbow comes first.
+  0.10.0's red, green and white panel code is retired.
+
+Evidence: firmware checks (159 in all; the Christmas checks rewritten: one colour per square, all five colours,
+no two neighbours alike, at most one square dark, drops only ever moving down from the top light, a glow
+between drops, bars out of step, the old panel back when not renewed or on `XMAS:0`, sad still blue) and the
+host's eye check (feelings and spoken lines yellow, sentry's red wins). Compiled: 428,672 bytes. Flashed
+November 28 at the owner's request (first upload, the board answers `hello djr3x_leds 0.11.0`, battery
+meter repainted). Not yet seen in Christmas mode on the robot.

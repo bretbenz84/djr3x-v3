@@ -431,6 +431,28 @@ class ThrottleSpaceTests(unittest.TestCase):
         self.assertIn('throttle', arms_blocked({**self.NOV20, 'front_right_m': None, 'front_radial_right_m': None}))
         self.assertIn('poker', arms_blocked(self.NOV20))   # Its left side reads 0.42 m.
 
+    # Run 3010103e (owner, November 27): after the kitchen look-around, a cabinet 12-15 cm ahead of his left and
+    # middle, the front-right beam reading nothing and the depth matrix's right band 3.5 m. The arm came out.
+    NOV27 = {'front_m': .12, 'front_left_m': .12, 'front_center_m': .15, 'front_right_m': 3.5,
+             'front_radial_left_m': .15, 'front_radial_right_m': 4., 'left_m': .39, 'right_m': .6}
+
+    def test_something_close_straight_ahead_keeps_the_throttle_in_too(self):
+        from r3x.drive_space import arms_blocked, throttle_room_m
+        self.assertIn('throttle', arms_blocked(self.NOV27))
+        self.assertAlmostEqual(throttle_room_m(self.NOV27), .15)
+        # Further off, the middle does not count (November 20: 0.62 m there on the charger let it out).
+        self.assertNotIn('throttle', arms_blocked({**self.NOV27, 'front_center_m': .4}))
+        self.assertNotIn('throttle', arms_blocked({**self.NOV20, 'front_center_m': .31}))
+        # The matrix silent: the front right alone, as before.
+        self.assertNotIn('throttle', arms_blocked({**self.NOV27, 'front_center_m': None}))
+
+    def test_a_reach_with_something_close_straight_ahead_is_refused_and_says_where(self):
+        robot, port = self.robot(self.NOV27)
+        before = {ch: port.pose[ch] for ch in THROTTLE}
+        receipt = robot.execute_pose('throttle_offer', Cancellation(), 'offer')
+        self.assertEqual((receipt.status, receipt.reason), ('rejected', 'ThrottleExtensionBlocked:ahead_0.15m'))
+        self.assertEqual({ch: port.pose[ch] for ch in THROTTLE}, before)
+
     def robot(self, space):
         clock, port = Clock(), PulsePort()
         robot = RobotServos('fake', open_port=lambda: port, clock=clock, wait=clock.wait)

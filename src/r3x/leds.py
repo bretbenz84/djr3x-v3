@@ -49,11 +49,13 @@ EYE_REFRESH_SECONDS = 3.
 # Pride mode (V2's rainbow overlays, ported October 25): the firmware swirls the mouth and runs a chest
 # rainbow while PRIDE:1 is renewed within 10 s; this renews it well inside that.
 PRIDE_REFRESH_SECONDS = 3.
-# Christmas mode (owner, November 26): the eyes take turns red and green, from here. November 27 (LED firmware
-# 0.10.0): the chest's ordinary panel and its two lights run in red, green and white while XMAS:1 is renewed
-# within 10 s; it is renewed as often as pride's.
-CHRISTMAS_EYES = ((255, 0, 0), (0, 255, 0))
-CHRISTMAS_SWAP_SECONDS = 1.5
+# Christmas mode (owner, November 26). November 27, after seeing it (run 3010103e): "never have red eyes. Red
+# eyes read as evil for a robot. The eyes should stay yellow like a christmas tree light." So the eyes hold the
+# warm yellow of an old tree bulb the whole time, feelings and spoken lines included (any other eye colour is
+# sent as this one; sentry mode's red, the alarm's flashing and a telepresence call still win). The chest is the
+# firmware's (LED firmware 0.11.0): while XMAS:1 is renewed within 10 s its ordinary panel is Christmas lights,
+# multicolour bulbs in the squares and icicles in the bars; it is renewed as often as pride's.
+CHRISTMAS_EYE = (255, 180, 30)
 # Startup lights paced to his own start (owner, November 21; LED firmware 0.6.0). The board is told how
 # long the start is expected to take and, once everything has loaded, that he is ready: the chest's three
 # bars rise and struggle through that time and the mouth flickers on, and both lock fully lit at READY.
@@ -154,6 +156,9 @@ class LEDs:
     def _send(self, zone, command):
         if self.device is None:
             return
+        if (zone == 'head' and command.startswith('EYE:') and command != 'EYE:0,0,0' and self.christmas_eye is not None
+                and not self.guarding and not self.telepresent and self.clock() >= self.flash_until):
+            command = 'EYE:' + ','.join(map(str, CHRISTMAS_EYE))   # Christmas: never red, never any feeling's colour.
         data = (PREFIX[zone]+command+'\n').encode('ascii')
         try:
             if self.device.write(data) != len(data):
@@ -305,8 +310,8 @@ class LEDs:
                 self.last_level,self.last_sent = level,now
 
     def _christmas_eyes(self, now) -> bool:
-        """Red and green eyes in turn while Christmas mode is on, spoken lines included; never over sentry mode's
-        red, a blink, the alarm's flashing or a telepresence call. Off again, the ordinary eye colour comes back."""
+        """Tree-bulb yellow eyes while Christmas mode is on, spoken lines included; never over sentry mode's red, a
+        blink, the alarm's flashing or a telepresence call. Off again, the ordinary eye colour comes back."""
         on = bool(self.christmas and not self.guarding and not self.telepresent and self.christmas())
         if not on:
             if self.christmas_eye is not None:
@@ -319,17 +324,17 @@ class LEDs:
             return False
         if self.blinking or now < self.flash_until:
             return True
-        if self.christmas_eye is None or now - self.christmas_sent >= CHRISTMAS_SWAP_SECONDS:
+        if self.christmas_eye is None or now - self.christmas_sent >= EYE_REFRESH_SECONDS:
             if self.christmas_eye is None and self.trace:
                 self.trace.emit('led_lifecycle', kind='christmas_on', status='commands_sent',
                                 evidence='display_unverified')
-            self.christmas_eye = CHRISTMAS_EYES[1] if self.christmas_eye == CHRISTMAS_EYES[0] else CHRISTMAS_EYES[0]
+            self.christmas_eye = CHRISTMAS_EYE
             self._send('head', 'EYE:' + ','.join(map(str, self.christmas_eye)))
             self.christmas_sent = self.eyes_sent = now
         return True
 
     def _christmas_chest(self, on, now):
-        """Red, green and white on the chest while the Christmas eyes run (so never over sentry mode's red or
+        """Christmas lights on the chest while the Christmas eyes run (so never over sentry mode's red or
         a telepresence call); XMAS:0 once when they stop. A board that is not renewed drops it within 10 s."""
         if on and now - self.christmas_chest_sent >= PRIDE_REFRESH_SECONDS or on != self.christmas_chest:
             self._send('chest', 'XMAS:1' if on else 'XMAS:0')

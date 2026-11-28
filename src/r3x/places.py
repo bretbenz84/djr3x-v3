@@ -283,6 +283,10 @@ class Places:
         self.pending = None          # A label told while rolling: (room_id, where, turn), for the next stop.
         self.goal = None             # {'room_id', 'name', 'how'}: a trip someone asked for, until its stop.
         self.arrived = None          # {'room_id', 'name', 'ask', 'at'}: just got there by sight or directions.
+        # The passage that last ended on a spot this run, while he has not stood on another since: {'id', 'to_spot',
+        # 'trip', 'end'}. Rolled on and told the room here, it is driven again to here (November 27).
+        self.last_passage = None
+        self.trip_guess = None       # The spot a trip's goal labelled this run, a guess until a person says.
         self.spot_note = None        # Last traced spot state.
         # Fallback room vote.
         self.history = deque(maxlen=HYSTERESIS)
@@ -988,15 +992,27 @@ class Places:
             if self.trace: self.trace.emit('place_spot', status='room_by_area', spot=spot_id[:8],
                                            room=self.rooms.get(room_id), from_spot=named[:8], distance_m=round(distance, 2))
 
+    def _ways(self, spot):
+        return {int(round(p['bearing'] / BUCKET_DEG)) % 8 for p in self.by_spot.get(spot, []) if p['bearing'] is not None}
+
     def wants_look_around(self):
-        """The spot he stands on, when a person just named its room and it has photos fewer ways than
-        LOOK_AROUND_BELOW; he turns once there to take it in (once a spot per run). None otherwise."""
+        """The spot he stands on, when a person just named its room and that room has no spot a person named
+        with photos LOOK_AROUND_BELOW ways or more; he turns once there to take it in (once a spot per run).
+        None otherwise.
+
+        Owner, November 27 (run 3010103e): told "you made it to the workshop", he turned round for half a minute
+        to photograph a room he already knew from all round ("you learned it a second time"). The spot was new
+        to its name, the room was not: another workshop spot had photos all eight ways. A known room's new spot
+        is kept with its name at once and gathers photos as he stands there, as every spot does; the turn is for
+        a room he cannot yet recognize from every side."""
         with self.lock:
             spot = self.here
-            if spot is None or spot in self.swept or (self.spots.get(spot) or {}).get('room_source') != 'told':
+            here = self.spots.get(spot) or {}
+            if spot is None or spot in self.swept or here.get('room_source') != 'told':
                 return None
-            ways = {int(round(p['bearing'] / BUCKET_DEG)) % 8 for p in self.by_spot.get(spot, []) if p['bearing'] is not None}
-            if len(ways) >= LOOK_AROUND_BELOW:
+            told = [k for k, s in self.spots.items() if s.get('room_id') == here.get('room_id')
+                    and s.get('room_source') == 'told']
+            if any(len(self._ways(k)) >= LOOK_AROUND_BELOW for k in told):
                 return None
             self.swept.add(spot)
             return spot
@@ -1027,6 +1043,8 @@ class Places:
             trip = None
         else:
             self.trip = None
+        if self.last_passage and self.last_passage['to_spot'] != spot_id:
+            self.last_passage = None   # He has stood somewhere else since: that passage's end is settled.
         if trip and trip['from_spot'] and trip['from_spot'] != spot_id:
             self._record_passage(trip, spot_id)
         if self.pending:
@@ -1038,8 +1056,8 @@ class Places:
             self.goal = None
             spot = self.spots.get(spot_id) or {}
             told = spot.get('room_source') == 'told'
-            if not told:
-                self.map.label_spot(spot_id, goal['room_id'], 'trip')
+            if not told and self.map.label_spot(spot_id, goal['room_id'], 'trip'):
+                self.trip_guess = {'spot': spot_id, 'room_id': goal['room_id']}
             # Which way the room lay from where the trip began. Review, November 22 (second): it was kept the
             # moment he stopped, so a trip that ended in the wrong room still taught the way; now only once the
             # spot is that room by a person's word.
@@ -1060,7 +1078,7 @@ class Places:
         self._building_cache = None
         self._load_building()
 
-    def _record_passage(self, trip, to_spot):
+    def _record_passage(self, trip, to_spot, replaces=None):
         from_offset = trip['from_offset']
         to_anchor = self.anchors.get(to_spot)
         if from_offset is None or to_anchor is None or trip['from_spot'] not in self.spots:
@@ -1084,8 +1102,12 @@ class Places:
                 last = at
         doorways = doorways_in([(p[4], p[5]) for p in trail])
         passage = self.map.add_passage(self.building_id, trip['from_spot'], to_spot, segments,
-                                       wrap(to_anchor['offset'] - from_offset), doorways, marks, 'trip')
+                                       wrap(to_anchor['offset'] - from_offset), doorways, marks, 'trip',
+                                       replaces=replaces)
         trip['first_heading'] = segments[0]['heading']
+        pose = self._pose()
+        self.last_passage = {'id': passage, 'from_spot': trip['from_spot'], 'to_spot': to_spot, 'trip': trip,
+                             'end': pose[:2] if pose else (trail[-1][1], trail[-1][2])}
         if self.trace:
             self.trace.emit('place_passage', passage=passage[:8], from_spot=trip['from_spot'][:8], to_spot=to_spot[:8],
                             length_m=round(sum(s['length_m'] for s in segments), 2), segments=len(segments),
@@ -1369,6 +1391,7 @@ class Places:
     def _apply_name(self, room_id, where, turn, spot):
         name = self.rooms.get(room_id)
         if where == 'here':
+            self._named_further_in(room_id, spot)
             self.map.label_spot(spot, room_id, 'told', turn)
             self.map.retire_legacy(room_id, LEGACY_RETIRE)
             arrived = self.arrived
@@ -1387,6 +1410,27 @@ class Places:
             self.last_named = {'name': name, 'outcome': 'that_way', 'where': where}
         self._reload()
         if self.trace: self.trace.emit('place_named', name=name, where=where, spot=spot[:8], outcome=self.last_named['outcome'])
+
+    def _named_further_in(self, room_id, spot):
+        """Owner, November 27 (run 3010103e): the trips to the kitchen and back to the workshop ended at the
+        thresholds; the owner moved him on five feet and told him he was there. The map kept the threshold: the
+        passage into the kitchen ended where he first stopped, and the spot outside the workshop door stayed the
+        trip's guess for the workshop, so a later trip by the map would stop there again. Told the room here:
+        - rolled on from where the last passage ended, still on its spot, that passage is kept again to here;
+        - come here straight from the spot this run's trip guessed was the room, that guess is dropped."""
+        last, pose = self.last_passage, self._pose()
+        if (last and last['to_spot'] == spot and pose is not None
+                and math.hypot(pose[0] - last['end'][0], pose[1] - last['end'][1]) >= TRIP_MIN_M):
+            self._record_passage(last['trip'], spot, replaces=last['id'])
+            if self.trace: self.trace.emit('place_passage_extended', passage=last['id'][:8], to_spot=spot[:8])
+        guess, self.trip_guess = self.trip_guess, None
+        if (guess and guess['spot'] != spot and guess['room_id'] == room_id and last and last['to_spot'] == spot
+                and last['from_spot'] == guess['spot']
+                and (self.spots.get(guess['spot']) or {}).get('room_source') == 'trip'
+                and (self.spots.get(guess['spot']) or {}).get('room_id') == room_id):
+            self.map.unlabel_spot(guess['spot'])
+            if self.trace: self.trace.emit('place_spot', status='guess_dropped', spot=guess['spot'][:8],
+                                           room=self.rooms.get(room_id), named_at=spot[:8])
 
     def reject(self, place_id=None):
         """"This isn't the hallway": the belief goes, and so does that label on this spot."""

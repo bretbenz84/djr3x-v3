@@ -9,7 +9,8 @@ model describing what is in each room.
 
 **Status, November 24: slices 0 to 5 are built. The first real trips ran this evening and the way back
 failed; the repairs are in software and checked in the simulated base, not yet on the floor
-([November 24](#november-24-runs-and-repairs)).** The owner asked for the whole plan to be built while he
+([November 24](#november-24-runs-and-repairs)). November 27: trips stopped at thresholds; repaired in software
+only ([November 27](#november-27-thresholds-a-second-survey-and-the-arm-by-a-cabinet)).** The owner asked for the whole plan to be built while he
 slept on November 22. [What was built](#what-was-built-november-22) lists each part, what differs
 from the design below, what was checked and what only the robot can show. Revised the same day to follow
 the [owner's rulings](#owner-rulings-november-22) on the first draft. Sources: the run's session log, the
@@ -668,6 +669,44 @@ gives sharp photos (`place_photo` sharpness).
 - Standing in a room, tell him which room it is. He turns once to take it in.
 - "Go to the workshop" when he does not know the way: give the turns and distances and end with the room.
   He follows them and asks whether this is it.
+
+## November 27: thresholds, a second survey and the arm by a cabinet
+
+Owner, after run `3010103e`: "Room to room nav mostly worked, but a few times rex extended his throttle arm
+dangerously close to a kitchen cabinet and when he returned to the workshop he stopped at the door rather than
+going all the way in. Same as the kitchen, he got to the threshold. Also when he returned to the workshop I told
+him he got there and he re-surveyed the room he should already know." Times are seconds into the run's log.
+
+| When | What happened | Why |
+| --- | --- | --- |
+| 585-628 | "Turn right, through the door, down the hallway to the kitchen": turned, found the door, rolled 0.8 m, then 3.7 m toward the kitchen and stopped, "kitchen visible through doorway". | The kitchen filled the view (`target_fills_the_view`). The 1.5 m that must be rolled before that counts was all in the hall. The opening is wide, so he never squeezed between both sides, which is the other way of knowing he went in. |
+| 644-670 | "You're just right outside of it... go forward five feet" (1.49 m), "Now you are in the kitchen." | The kitchen's spot is recognized from the doorway too, so the map counted him on it at the threshold; the way from the workshop was kept ending there (5.04 m). |
+| 678-710 | Turned round to photograph the kitchen. | Its spot had photos two ways (November 24). Useful. |
+| 710-731 | The throttle arm came out; two lines of talk moved it. | The look-around ended facing a cabinet 12-15 cm ahead of his left and middle. The front-right beam read nothing (4 m), the depth grid's right part 3.5 m (once 0.25 m during the look). The rule looked only at the front right. |
+| 736-779 | "Find your way back to the workshop and go in": by the map, blocked part way, then by sight, 4.7 m; "I'm back in the workshop... Is this the workshop?" | The workshop filled the view through its door. He stopped outside it; the trip labelled that spot "workshop" as a guess. |
+| 791-914 | "You didn't make it all the way, go forward five feet": stopped by a stop word, Toby, a short turn; then "move forward four feet" (1.59 m through the door), "There, you made it to the workshop." | |
+| 916-987 | Turned round for 70 s; "You already know this room." | The turn after a naming was decided per spot. This spot had two photos, but the workshop's other spot had them all eight ways. |
+
+**What changed (software only):**
+- **On into the room.** A room that fills the view, is reached at the stand-off, or is recognized from his photos,
+  but that he has not gone through an opening into, is gone into: up to 1.5 m more (the five feet that worked
+  twice), with the usual obstacle handling; the trip result says how far (`went_in_m`, `went_in_stopped`). Through
+  an opening and 0.8 m on is in already, as before. He still asks whether this is it.
+- **The map keeps where he was told.** Moved on from where a trip stopped and told the room, the passage that ended
+  on that spot is kept again to where he now stands (`place_passage_extended`). Moved on to another spot and told
+  there, the trip's guess on the spot where it stopped is dropped (`place_spot` `guess_dropped`), so the way by the map
+  goes on through it. Saying the room where the trip stopped changes nothing.
+- **No second survey of a known room.** The turn after a naming happens only for a room with no spot a person named
+  that has photos six of the eight ways. The new spot is still kept with its name and gathers photos as he stands.
+- **The throttle arm by something close ahead.** Anything within 0.3 m in the depth grid's middle keeps the arm in
+  too, and refuses a reach (`ThrottleExtensionBlocked:ahead_...`). Every stop logs the arms' readings
+  (`arm_clearance` with `left_m`, `front_right_m`, `ahead_m`, `released` when both come out). Nothing on the base
+  sees a countertop's overhang at arm height: the reading is of the cabinet below it.
+
+**Checks:** 9 new synthetic tests (4 in `test_places`, 2 in `test_room_trips`, 1 in `test_drive`, 2 in
+`test_robot_commands`), one room-trip check updated. **Not yet on the robot:** whether 1.5 m is right in other rooms,
+how the arm rule does beside counters and the island, and a map trip along an extended way. The kitchen passage and
+the workshop threshold's guess saved tonight are still as they were; being moved on and told again corrects them.
 
 ## Not in this plan
 

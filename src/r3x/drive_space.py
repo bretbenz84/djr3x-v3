@@ -497,13 +497,40 @@ def throttle_front_m(space: dict) -> float | None:
     return min(values) if values else None
 
 
+def throttle_room_m(space: dict) -> float | None:
+    """The throttle arm's room: the front-right reading (throttle_front_m), or the depth matrix's
+    centre band when that reads within THROTTLE_KEEP_CLEAR_M, or None when nothing reads.
+
+    Owner, November 27 (run 3010103e): the arm came out with a kitchen cabinet about 15 cm ahead
+    and swung toward it as he talked. The cabinet read 0.12-0.15 m ahead-left and in the centre band;
+    the front-right beam read nothing (4 m) and the matrix's right band 3.5 m, then 0.25 m, at
+    the edge of the cabinet. The matrix looks out from the middle of his front across 45 degrees, so
+    that close its whole view is a strip a few centimetres either side of his middle, and the
+    front-right beam leaves him blind between that strip and itself, in front of his right half
+    where the arm reaches. Something that close straight ahead counts as in the arm's way; further
+    off the centre band does not count, as before (November 20: a whole-front reading kept the arm
+    in for things ahead of his left side)."""
+    room = throttle_front_m(space)
+    centre = space.get('front_center_m')
+    if isinstance(centre, (int, float)) and centre < THROTTLE_KEEP_CLEAR_M:
+        room = centre if room is None else min(room, centre)
+    return room
+
+
+def arm_readings(space: dict) -> dict:
+    """What the reaching arms' sensors read, for the trace: the left side (poker), the front right
+    and straight ahead (throttle)."""
+    return {'left_m': space.get('left_m'), 'front_right_m': throttle_front_m(space),
+            'ahead_m': space.get('front_center_m')}
+
+
 def arms_blocked(space: dict) -> frozenset[str]:
     """The reaching arms that must stay tucked: an obstacle within their keep-clear distance,
     or no reading to show there is none (unknown sensing keeps the arm in)."""
     blocked = set()
     if space.get('left_m') is None or space['left_m'] < POKER_KEEP_CLEAR_M:
         blocked.add('poker')
-    ahead = throttle_front_m(space)
+    ahead = throttle_room_m(space)
     if ahead is None or ahead < THROTTLE_KEEP_CLEAR_M:
         blocked.add('throttle')
     return frozenset(blocked)

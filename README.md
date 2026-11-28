@@ -65,12 +65,16 @@ running.
   like a pirate, or like a hype DJ, and he keeps it up for ten minutes. Ask whether he's gay and he
   goes full proud, rainbow lights and all. "Drop the accent" ends it.
 - **Christmas mode.** "Turn on Christmas mode" or "be Santa for us" and he talks like Santa in a Santa
-  voice, with his eyes taking turns red and green and his chest lit in red, green and white. It stays on until you turn it off ("Christmas is
+  voice. Jingle bells play as it comes on, his eyes glow tree-bulb yellow, and his
+  chest becomes Christmas lights: coloured bulbs in the squares and icicles dropping down the three bars (LED
+  firmware 0.11.0). It stays on until you turn it off ("Christmas is
   over"), ask for another voice, or he restarts.
 - **Fortune teller.** "Read my fortune" and his eyes, mouth and chest glow purple while he gives you a
-  spooky, playful fortune made from what he knows about you.
+  spooky, playful fortune made from what he knows about you, in his own voice slowed a little with a soft
+  crystal-ball echo.
 - **Toasts.** "Give us a toast" and he toasts the people there by name, from what he knows about them,
-  then raises his throttle hand as a glass and brings it back down. If he's holding a cup, he keeps
+  his throttle hand rising as a glass as he begins, held up while he speaks and lowered when he finishes.
+  If he's holding a cup, he keeps
   holding it.
 - **Jeopardy.** "Let's play Jeopardy" for up to four players, with real boards, music, Daily Doubles
   and Final Jeopardy. Rex hosts and judges the answers. The board can be shown on a TV.
@@ -280,7 +284,8 @@ request before carrying it out.
 - `note_bit`: note whether a joke landed or flopped, so good ones can become running gags.
 - `voice_mode`: switch an accent or character voice on or off, including Christmas mode (Santa).
 - `tell_fortune`: read someone's fortune, with purple lights for the whole reading.
-- `give_toast`: give a toast to the people there, then raise his throttle hand as a glass.
+- `give_toast`: give a toast to the people there, his throttle hand raised as a glass while he speaks and
+  lowered when he finishes.
 - `impersonate`: do a voice impression of a celebrity, someone he knows, or the speaker.
 - `callout`: set up, pause or delete a celebrity-entrance bit for a person or pet.
 - `shut_down`: power down.

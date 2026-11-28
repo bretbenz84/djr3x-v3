@@ -172,6 +172,13 @@ class AccentLine:
     mode: str
 
 
+@dataclass(frozen=True)
+class FortuneLine:
+    """The fortune teller's line (owner, November 27): Rex's own voice through fortune_voice's crystal ball,
+    a little slower and lower with a soft echo."""
+    text: str
+
+
 class FillerLoop:
     """V2's "thinking" chirps while an impression renders: cycled short effects on the
     speech sink, started only when nothing else is playing and stopped the moment the
@@ -774,6 +781,9 @@ class OutputOwner:
                 accent = text if isinstance(text, AccentLine) else None
                 if accent:
                     text = accent.text
+                fortune = text if isinstance(text, FortuneLine) else None
+                if fortune:
+                    text = fortune.text
                 prerecorded = getattr(text, 'pcm', None)   # Cached canned line (the ready line, an out-of-credit notice).
                 if prerecorded is not None:
                     text = text.text
@@ -789,7 +799,8 @@ class OutputOwner:
                     continue
                 self.trace.emit("speech_generated", turn_id=turn_id, text=text,
                                 **({'voice': cloned.voice} if cloned else {}),
-                                **({'voice_mode': accent.mode} if accent else {}))
+                                **({'voice_mode': accent.mode} if accent else {}),
+                                **({'delivery': 'fortune_teller'} if fortune else {}))
                 synthesis_at = self.trace.clock()
                 first_pcm_at = None
                 talking_started = False
@@ -825,6 +836,9 @@ class OutputOwner:
                     stream = (iter((prerecorded,)) if prerecorded is not None else
                               cloned.take.chunks(cancel) if cloned else
                               self.tts.synthesize(text,cancel,mode=accent.mode) if accent else self.tts.synthesize(text,cancel))
+                    if fortune:
+                        from .fortune_voice import crystal_ball
+                        stream = crystal_ball(stream, getattr(self.tts, 'sample_rate', 22050))
                     try:
                         for chunk in stream:
                             cancel.check()  # Speech may have resumed during the TTS request.

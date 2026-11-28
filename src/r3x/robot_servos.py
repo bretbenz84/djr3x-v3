@@ -336,16 +336,19 @@ class RobotServos:
         sensor read 0.52 m with nobody near in run 17e088f3)."""
         if self.arm_space is None:
             return None
-        from .drive_space import THROTTLE_EXTEND_CLEAR_M, THROTTLE_KEEP_CLEAR_M, throttle_front_m
+        from .drive_space import THROTTLE_EXTEND_CLEAR_M, THROTTLE_KEEP_CLEAR_M, throttle_front_m, throttle_room_m
         try:
-            ahead = throttle_front_m(self.arm_space())
+            space = self.arm_space()
+            ahead, right = throttle_room_m(space), throttle_front_m(space)
         except Exception:
-            ahead = None
+            ahead = right = None
         if ahead is not None and ahead >= (THROTTLE_KEEP_CLEAR_M if hand else THROTTLE_EXTEND_CLEAR_M):
             return None
+        # Something close straight ahead (November 27) names itself, so it is not read as the front right.
+        where = 'front_right' if ahead is None or ahead == right else 'ahead'
         return ServoReceipt(request_id, 'rejected', self.owner.version, self.owner.clock(), self.owner.medium,
                             reason='ThrottleExtensionBlocked:' + ('front_right_unknown' if ahead is None
-                                                                  else f'front_right_{ahead:.2f}m'))
+                                                                  else f'{where}_{ahead:.2f}m'))
 
     # Holding something light (owner, November 20) --------------------------------------------
     # empty -> open (reached out, fingers open, waiting) -> holding (fingers closed, arm folded at its

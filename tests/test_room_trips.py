@@ -102,6 +102,24 @@ class RoomTripTests(unittest.TestCase):
         self.assertEqual(step['how'], 'sight')
         self.assertEqual(step['ask_if_this_is'], 'the living room')
 
+    def test_a_room_filling_the_view_from_its_threshold_is_gone_into(self):
+        # Owner, November 27 (run 3010103e): the kitchen and the workshop filled the view from their thresholds
+        # (an open archway, then a door he never squeezed through) and he stopped there; five feet more took him in.
+        clock, fake, drive, world = self.start([('room', 'the kitchen', 12., 0.)])
+        receipt = self.run_plan(clock, drive, DriveStep('go_to', description='the kitchen'))
+        step = receipt.steps[0]
+        self.assertEqual((step['status'], step['reason']), ('completed', 'target_fills_the_view'), receipt)
+        self.assertAlmostEqual(step['went_in_m'], 1.5, delta=.1)
+        self.assertGreater(fake.x, 1.5 + 1.4)                     # Not where it first filled the view.
+        self.assertEqual(step['ask_if_this_is'], 'the kitchen')    # He still checks with the person.
+
+    def test_going_in_stops_for_what_is_in_the_way(self):
+        clock, fake, drive, world = self.start([('room', 'the kitchen', 12., 0.), ('island', 'an island', 2.9, 0.)])
+        step = self.run_plan(clock, drive, DriveStep('go_to', description='the kitchen')).steps[0]
+        self.assertEqual(step['status'], 'completed', step)
+        self.assertEqual(step['went_in_stopped'], 'shortened_by_clearance')
+        self.assertLess(fake.x, 2.9 - .27 - .3)                   # Short of the island by the usual margin.
+
     def test_a_doubtful_sighting_on_the_right_turns_the_search_right(self):
         # Run 8cece04a: a blurred look saw the living room on his right; it was dropped and he searched left.
         first = [True]
@@ -490,7 +508,9 @@ class DirectionsAndMapTests(unittest.TestCase):
         self.assertEqual(step['status'], 'completed', receipt)
         self.assertEqual(step['how'], 'directions')
         self.assertEqual(step['ask_if_this_is'], 'the workshop')
-        self.assertLess(step.get('travelled_m', 0.), 1.)          # No second long approach first.
+        # No second long approach first; the room ahead is then gone into (November 27), up to what is in the way.
+        self.assertLess(step.get('travelled_m', 0.) - step.get('went_in_m', 0.), 1.)
+        self.assertGreater(step.get('went_in_m', 0.), .5)
 
     def test_without_their_distance_a_room_filling_the_view_from_its_door_is_still_not_arrival(self):
         # A turn alone ("go right, into the living room") is not having rolled into it.

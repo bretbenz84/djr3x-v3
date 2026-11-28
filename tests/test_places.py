@@ -1092,3 +1092,98 @@ class FromAnyDirectionTests(PlaceFixture):
         self.places._reload()
         self.assertEqual(self.places.room_looks(kitchen), ['Kitchen with grey cabinets and a black range.'])
         self.assertEqual(self.places.room_looks('nowhere'), [])
+
+
+class ArrivedFurtherInTests(PlaceFixture):
+    """Owner, November 27 (run 3010103e): the trips to the kitchen and back to the workshop stopped at the
+    thresholds; moved on five feet and told "now you are in the kitchen", "you made it to the workshop", he then
+    turned round for half a minute to photograph a workshop he already knew from all round."""
+    name_here = FromAnyDirectionTests.name_here
+
+    def setUp(self):
+        super().setUp()
+        self.building()
+        self.events = []
+        self.places.trace = SimpleNamespace(emit=lambda event, **fields: self.events.append((event, fields)))
+
+    def all_round(self):
+        self.look(5)
+        for _ in range(7):
+            self.turn(45); self.look(2)
+
+    def kitchen_trip(self):
+        """From the workshop, known all round, a trip someone asked for to the kitchen that stops short of it."""
+        self.all_round()
+        self.name_here('workshop')
+        workshop_spot = self.places.here
+        with self.store.transaction() as c:
+            c.execute("INSERT INTO places(id,name,created_at,source_turn,import_ref,building_id) "
+                      "VALUES('k','kitchen',0,NULL,NULL,'home')")
+        self.places._reload()
+        self.places.trip_started('k', 'directions')
+        self.drive([(3., 0.)], 'K')
+        self.places.trip_ended(True)
+        self.look(5)
+        return workshop_spot
+
+    def passages(self):
+        return self.store.rows('SELECT from_spot,to_spot,length_m FROM passages')
+
+    def test_a_room_he_knows_from_all_round_gets_no_second_look_around(self):
+        self.all_round()
+        workshop = self.name_here('workshop')
+        self.assertIsNone(self.places.wants_look_around())
+        self.drive([(3., 0.)], 'B')
+        self.look(5)
+        spot = self.places.here
+        self.assertIsNotNone(spot)
+        self.assertEqual(self.name_here('workshop'), workshop)        # "There, you made it to the workshop."
+        self.assertIsNone(self.places.wants_look_around())             # No half-minute turn round.
+        row = self.store.rows('SELECT room_id,room_source FROM spots WHERE id=?', (spot,))[0]
+        self.assertEqual((row['room_id'], row['room_source']), (workshop, 'told'))   # The spot is still kept.
+        # A room seen from one side only is still taken in once.
+        self.drive([(0., 3.)], 'C')
+        self.look(5)
+        self.name_here('kitchen')
+        self.assertEqual(self.places.wants_look_around(), self.places.here)
+
+    def test_rolled_on_from_where_the_trip_stopped_the_way_there_ends_where_the_room_was_named(self):
+        workshop_spot = self.kitchen_trip()
+        kitchen_spot = self.places.here
+        self.assertEqual([round(p['length_m'], 1) for p in self.passages()], [2.9])
+        # "You're just right outside of it. Go forward five feet." Still the kitchen's spot by its photos.
+        self.drive([(1.5, 0.)], 'K')
+        self.look(5)
+        self.assertEqual(self.places.here, kitchen_spot)
+        self.name_here('kitchen')                                     # "Now you are in the kitchen."
+        rows = self.passages()
+        self.assertEqual([(p['from_spot'], p['to_spot']) for p in rows], [(workshop_spot, kitchen_spot)])
+        self.assertAlmostEqual(rows[0]['length_m'], 4.4, delta=.15)  # The map's way now goes in, not to the door.
+        self.assertIn('place_passage_extended', [e for e, _ in self.events])
+        route = self.places.route_to('k')
+        self.assertEqual(route['kind'], 'here')
+
+    def test_named_further_on_than_the_trip_stopped_the_trips_guess_is_dropped(self):
+        workshop_spot = self.kitchen_trip()
+        threshold = self.places.here
+        self.assertEqual(self.store.rows('SELECT room_source FROM spots WHERE id=?', (threshold,))[0]['room_source'], 'trip')
+        # Moved on to where the view is new: another spot, and there the person says it is the kitchen.
+        self.drive([(1.5, 0.)], 'K2')
+        self.look(5)
+        inside = self.places.here
+        self.assertNotEqual(inside, threshold)
+        self.name_here('kitchen')
+        self.assertIsNone(self.store.rows('SELECT room_id FROM spots WHERE id=?', (threshold,))[0]['room_id'])
+        # A later trip from the workshop by the map goes on through the threshold to where he was told.
+        self.drive([(-4.5, 0.)], 'A')
+        self.look(5)
+        self.assertEqual(self.places.here, workshop_spot)
+        route = self.places.route_to('k')
+        self.assertEqual(route['kind'], 'passages')
+        self.assertEqual(route['goal'], inside)
+
+    def test_told_the_room_where_the_trip_stopped_changes_nothing(self):
+        self.kitchen_trip()
+        self.name_here('kitchen')                                     # "Yes, this is the kitchen."
+        self.assertEqual([round(p['length_m'], 1) for p in self.passages()], [2.9])
+        self.assertNotIn('place_passage_extended', [e for e, _ in self.events])

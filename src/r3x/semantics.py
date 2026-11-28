@@ -74,7 +74,7 @@ TOOLS = (
             "on_date":NULL_TEXT,"due_in_minutes":{"type":["integer","null"]},"due_by":NULL_TEXT,
             "audience":{"type":"string","enum":["subject_only","group"]},"source_turn_id":TEXT,"other_person":OTHER_PERSON,
             "subject_reference":SUBJECT_REFERENCE}),
-    schema("name_room", "Name a room from what someone in the current utterance tells you: where Rex is (\"this is the kitchen\", \"you're in Bret's office\", \"yes, this is it\" when you asked whether you got there, or confirming your guess), or which way a room lies from here (\"the kitchen is to your left\", \"that's the dining room\" while you face it, \"the bedroom's behind you\"). Use the room name they gave, in plain words; an existing room's exact name is that room (place.known_rooms). where: here when Rex is in it; ahead, left, right or behind when they say which way it is from where he stands now, as he faces now. Do not name a room from your own guess, the camera or an object. Rex keeps it at once with the spot he stands on, so you may say you have got it; place.last_named says what was kept. Where he has few photos of that spot he then turns once in place to take the room in from every side (about 25 seconds), so your words may say he is having a look round. When they tell you a room, use this tool even if you also want to reply: no other tool's words may say you got the name (October 16: \"Ah, the entryway, got it\" came with a turn and nothing was saved).",
+    schema("name_room", "Name a room from what someone in the current utterance tells you: where Rex is (\"this is the kitchen\", \"you're in Bret's office\", \"yes, this is it\" when you asked whether you got there, or confirming your guess), or which way a room lies from here (\"the kitchen is to your left\", \"that's the dining room\" while you face it, \"the bedroom's behind you\"). Use the room name they gave, in plain words; an existing room's exact name is that room (place.known_rooms). where: here when Rex is in it; ahead, left, right or behind when they say which way it is from where he stands now, as he faces now. Do not name a room from your own guess, the camera or an object. Rex keeps it at once with the spot he stands on, so you may say you have got it; place.last_named says what was kept. Where he has few photos of that room he then turns once in place to take it in from every side (about 25 seconds), so your words may say he is having a look round; a room he already knows is kept without one. When they tell you a room, use this tool even if you also want to reply: no other tool's words may say you got the name (October 16: \"Ah, the entryway, got it\" came with a turn and nothing was saved).",
            {"name":TEXT,"where":{"type":"string","enum":["here","ahead","left","right","behind"]},"source_turn_id":TEXT}),
     schema("name_place", "Name the building Rex is in, from the current utterance: when place.place.never_seen_before is true and they tell you where he is (\"you're at my dad's house\", \"we're at work\", \"we're at UC Davis\"); a room he is in is name_room, or whenever they say he is somewhere other than place.place.name. this_is: he is at the place they name; a known place's name (place.place.known_places) means that one, a new name starts a new map. rename: they give the place he is at a new name (\"call home the apartment\"). Never from a guess.",
            {"name":TEXT,"action":{"type":"string","enum":["this_is","rename"]},"source_turn_id":TEXT}),
@@ -319,7 +319,7 @@ TOOLS += (schema('relay_message',
      'message_id':NULL_TEXT,'source_turn_id':TEXT}),)
 # Owner, November 26 (the fortune teller and the toast from the brainstorm). Each is its own tool, so a request
 # has a name to match, and runs as an existing one (as_existing_tool): the fortune as curious (purple) lights
-# for the whole line, the toast as its words and then the raise_glass gesture.
+# for the whole line, the toast as its words with the throttle arm raised through them (November 27).
 TOOLS += (schema('tell_fortune',
     'Read someone\'s fortune when they ask you to (read my fortune, tell my fortune, what does my future hold, '
     'look into your crystal ball): your eyes, mouth and chest glow purple for the whole reading. text is the '
@@ -332,8 +332,8 @@ TOOLS += (schema('tell_fortune',
     {'text':TEXT}),)
 TOOLS += (schema('give_toast',
     'Give a toast when someone asks you to (give a toast, make a toast, raise a glass, say a few words for the '
-    'table). text is the whole toast, said first; as it ends your throttle hand rises as a glass is raised, holds '
-    'a moment and comes back down (if it holds a cup it keeps holding it). Toast the people here by name, a line '
+    'table). text is the whole toast; your throttle arm goes up as you begin, as a glass is raised, stays up '
+    'while you speak and comes down when you finish (if it holds a cup it keeps holding it). Toast the people here by name, a line '
     'or two each from what you know about them (personal_memory, claims, people here; a candidate fact only to the '
     'person who told it, never as news to others) and the occasion if there is one; someone you know nothing about '
     'gets a line from what you can see. Warm with a roast\'s bite, like a best man who likes them; under about '
@@ -975,12 +975,13 @@ def validate(name, args):
 
 def as_existing_tool(call):
     """tell_fortune and give_toast run as the tools that already do what they need (owner, November 26): the fortune
-    is curious (purple) lights for the whole line; the toast is its words, then the raise_glass gesture."""
+    is curious (purple) lights for the whole line; the toast is its words with the throttle arm raised as it begins
+    and lowered once it has played (owner, November 27)."""
     from dataclasses import replace
     if call.name == 'tell_fortune':
         return replace(call, name='animate_lights', arguments={'pattern': 'curious', 'timing': 'during_speech',
                                                                'duration': 'normal', 'text': call.arguments['text']})
     if call.name == 'give_toast':
         return replace(call, name='set_robot_pose', arguments={'say_before': call.arguments['text'],
-                                                               'poses': ['raise_glass'], 'look_after': None, 'text': None})
+                                                               'poses': ['glass_up', 'glass_down'], 'look_after': None, 'text': None})
     return call

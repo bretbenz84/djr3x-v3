@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from .adapters.esp32 import DriveLink, RadarLink, open_serial
 from .contracts import Cancellation, Cancelled, ProviderFailure
-from .drive_space import (ARMS, ARMS_TUCKED, allowed_turn, arms_blocked, throttle_front_m, beside_gap, body_room,
+from .drive_space import (ARMS, ARMS_TUCKED, allowed_turn, arm_readings, arms_blocked, beside_gap, body_room,
                           camera_points, clearance, corner_gaps, corner_points, corner_steer, describe_bearing, face_range,
                           front_room, front_surface, image_bearing, move_allowance, out_of_view, radar_bodies,
                           seen_points, steer, wall_angle, wrap, AXLE_AFT, BODY_HALF_WIDTH, CORNER_SLOW_M, FRONT_MARGIN, NECK_TRAVEL_DEG,
@@ -75,6 +75,12 @@ ACTIONS = ('turn', 'move', 'face', 'approach', 'find_person', 'seek', 'go_to', '
 ROOM_ENTER_M = 1.         # Rolled at least this far toward a room before stopping at something counts as in it...
 ROOM_FILLS_AFTER_M = 1.5  # ...and this far before the room filling the view does.
 ENTER_ON_M = .8           # Through its opening, on into the room this far.
+# Owner, November 27 (run 3010103e): the kitchen and then the workshop "filled the view" from their thresholds
+# and he stopped there; both times the owner's "go forward five feet" (1.5 m) took him in. Seen ahead but not
+# yet gone through (or recognized from his photos, which also match from the doorway), he rolls on this far
+# with the usual obstacle handling; through a doorway and 0.8 m on he is in already.
+ROOM_GO_IN_M = 1.5
+GO_IN_AFTER = frozenset({'target_fills_the_view', 'reached_stand_off_at_target', 'room_recognized'})
 MAP_THEN_SIGHT_M = 1.     # The map's way blocked with this much of the trip's distance left: on by sight.
 SEEN_RECENTLY_S = 120.    # A search for something seen this recently starts facing where it was.
 CORNER_SLOW_MPS = .15     # The camera sees something close in a front corner: this fast at most (November 24).
@@ -3733,6 +3739,16 @@ class DriveBase:
                                                        pace=step.pace), plan, cancel, budget_m)
         finally:
             self._room_goal = None
+        left = budget_m - approach.get('travelled_m', 0.)
+        if approach['status'] == 'completed' and approach.get('reason') in GO_IN_AFTER and left >= .1:
+            # Owner, November 27 (run 3010103e): both trips that night stopped where the room filled the view,
+            # at its threshold, and each time five more feet took him in. The room ahead is not arrival: on in.
+            went = self._legs(min(ROOM_GO_IN_M, left), plan, cancel)
+            approach = {**approach, 'went_in_m': went.get('travelled_m', 0.),
+                        'travelled_m': round(approach.get('travelled_m', 0.) + went.get('travelled_m', 0.), 2),
+                        'turned_deg': round(approach.get('turned_deg', 0.) + went.get('turned_deg', 0.), 1)}
+            if went['status'] != 'completed' or went.get('reason') == 'shortened_by_clearance':
+                approach['went_in_stopped'] = went.get('reason') or went['status']
         if followed and approach['status'] in {'lost', 'look_limit', 'blocked', 'distance_limit'}:
             approach = {**approach, 'status': 'completed', 'reason': 'directions_followed',
                         'approach_ended': approach['reason']}
@@ -4028,11 +4044,15 @@ class DriveBase:
                 self._parked = False
                 # Owner, October 11: an arm with something within its reach stays tucked.
                 try:
-                    keep = arms_blocked(self.space())
+                    space = self.space()
+                    keep, readings = arms_blocked(space), arm_readings(space)
                 except Exception:
-                    keep = frozenset({'poker', 'throttle'})
-                if keep and self.trace:
-                    self.trace.emit('arm_clearance', status='kept_parked', arms=sorted(keep))
+                    keep, readings = frozenset({'poker', 'throttle'}), {}
+                if self.trace:
+                    # What the arms' sensors read as he stopped, kept or not (run 3010103e: the throttle came out
+                    # beside a kitchen cabinet and nothing said what its sensors had read).
+                    self.trace.emit('arm_clearance', status='kept_parked' if keep else 'released', arms=sorted(keep),
+                                    **readings)
                 # A picture is wanted after this drive: the head stays still for it first.
                 self.servos.finish_base_motion(look_pending=bool(plan.look_after), keep_parked=keep)
             self.motion_until = self.clock() + 1.
@@ -4143,7 +4163,7 @@ class DriveBase:
         if self.trace and kept & blocked != self._arm_blocked_shown and kept & blocked:
             # Run 6549d643 (November 21): the poker arm stayed in all run and nothing said what it saw.
             self.trace.emit('arm_clearance', status='kept_blocked', arms=sorted(kept & blocked),
-                            left_m=space.get('left_m'), front_right_m=throttle_front_m(space))
+                            **arm_readings(space))
         self._arm_blocked_shown = kept & blocked
         for arm in set(self._arm_clear_since) - (kept - blocked):
             del self._arm_clear_since[arm]

@@ -33,6 +33,7 @@ namespace chest {
 
 void RandomEyes();
 void RandomBlocks2();
+void christmasLights();
 void rainbow();
 void rainbowWithGlitter();
 void addGlitter(fract8 chanceOfGlitter);
@@ -141,31 +142,41 @@ uint16_t DecayTime = DECAYTIME;
 const CRGB SmallLEDColors[9] = { cRED2, cRED2, cWHITE2, cWHITE2, cBLUE2, cBLUE2, cRED2, cWHITE2, cWHITE2 };
 const CRGB BlockLEDColors[4] = { cRED, cWHITE, cGOLD, cBLUE };
 
-// Christmas (owner, November 27, 2026): while XMAS:1 is renewed within 10 seconds the ordinary
-// panel runs in red, green and white: bar A red, bar C green, bar B and the nine blocks lit in
-// red, green and white (gold kept among the blocks), and each chest light turns red and green in
-// turn as it flickers. The feelings keep their own patterns; pride's rainbow comes first. Nothing
-// is wiped: each light takes the new colours the next time it comes on, so the whole panel has
-// changed over within a few seconds and changes back the same way.
-#define cGREEN  0x00FF00
-#define cGREEN2 0x005000
-#define cWARM2  0x605040
-const CRGB XmasSmallColors[9] = { cRED2, cRED2, cRED2, cGREEN2, cGREEN2, cGREEN2, cWARM2, cWARM2, cWARM2 };
-const CRGB XmasBlockColors[4] = { cRED, cWHITE, cGOLD, cGREEN };
+// Christmas lights (owner, November 27, 2026, after seeing 0.10.0's red, green and white panel: "the chest
+// LEDS need to be reimagined as colored christmas lights, use a standard 90s christmas light colors on the
+// square panels while the 3 vertical strips need to be like icicle lights that drop downward"). While XMAS:1
+// is renewed within 10 seconds the ordinary panel (IDLE, ACTIVE, SPEAK:neutral) becomes christmasLights():
+// - The nine squares are big old bulbs of the multicolour set, red, green, blue, orange and yellow, each its
+//   own colour, glowing steadily with a faint shimmer; every few seconds one blinks off a moment and comes
+//   back, like the blinker bulb in a string.
+// - Each of the three bars is an icicle tube: a faint icy glow, and a bright white-blue drop that leaves the
+//   top light, falls to the bottom gathering speed with a fading trail behind it, and runs out; each bar on
+//   its own timing.
+// - The two chest lights flicker as always, in a bulb colour each time they come on.
+// The feelings keep their own patterns; pride's rainbow comes first. The change-over is blended both ways.
+#define cBULB_RED    0xFF0000
+#define cBULB_GREEN  0x00D000
+#define cBULB_BLUE   0x0018FF
+#define cBULB_ORANGE 0xFF4000
+#define cBULB_YELLOW 0xFFA800
+#define cICE         0xA8D0FF
+const CRGB BulbColors[5] = { cBULB_RED, cBULB_GREEN, cBULB_BLUE, cBULB_ORANGE, cBULB_YELLOW };
+// Square i's bulb, along the panel's order (A1 A2 A3 B1 B2 B3 C1 C2 C3): no two neighbours alike.
+const uint8_t SquareBulb[9] = { 0, 1, 2, 3, 4, 0, 1, 2, 3 };
 bool xmasPanels = false;
 uint32_t xmasRefreshMs = 0;
 #define XMAS_TIMEOUT_MS 10000UL
-static bool xmasRedNext[2] = { true, false };   // the colour each chest light comes on in next
+static uint8_t chestBulbNext[2] = { 0, 1 };   // the bulb colour each chest light comes on in next
 
-static inline CRGB panelSmall()   { return (xmasPanels ? XmasSmallColors : SmallLEDColors)[random(0, 9)]; }
-static inline CRGB panelBlock()   { return (xmasPanels ? XmasBlockColors : BlockLEDColors)[random(0, 4)]; }
-static inline CRGB panelBarC()    { return xmasPanels ? CRGB(cGREEN2) : CRGB(cWHITE2); }
-// The colour a chest light (96 or 97) comes on in: gold, or at Christmas red and green in turn.
+static inline CRGB panelSmall()   { return SmallLEDColors[random(0, 9)]; }
+static inline CRGB panelBlock()   { return BlockLEDColors[random(0, 4)]; }
+static inline CRGB panelBarC()    { return CRGB(cWHITE2); }
+// The colour a chest light (96 or 97) comes on in: gold, or at Christmas the next bulb colour along.
 static CRGB chestLightOn(uint8_t pos) {
     if (!xmasPanels) return CRGB(cGOLD);
-    bool &red = xmasRedNext[pos - 96];
-    const CRGB c = red ? CRGB(cRED) : CRGB(cGREEN);
-    red = !red;
+    uint8_t &next = chestBulbNext[pos - 96];
+    const CRGB c = BulbColors[next];
+    next = (next + 2) % 5;                    // the two lights step through the set out of step
     return c;
 }
 
@@ -284,6 +295,10 @@ static inline bool awakeMode(ChestMode m) {
     return m == CM_STARTUP || m == CM_COMPLIMENT || m == CM_IDLE || m == CM_ACTIVE ||
         (m >= CM_SPEAK_NEUTRAL && m <= CM_SPEAK_SYMPATHETIC);
 }
+
+// The Christmas lights are what the panel shows (not under pride's rainbow or a feeling).
+static inline bool xmasVisible() { return xmasPanels && panelMode(chestMode) && !prideVisible(); }
+static bool xmasShown = false;
 
 // The rainbow was drawn on the last pattern step. A change of state that has
 // already blended and wiped for it sets this itself, so tick() does not blend again.
@@ -576,11 +591,8 @@ void runCurrentMode() {
 
 		case CM_IDLE:
 		case CM_SPEAK_NEUTRAL:
-			RandomBlocks2();
-			break;
-
 		case CM_ACTIVE:
-			RandomBlocks2();
+			if (xmasPanels) christmasLights(); else RandomBlocks2();
 			break;
 
 		case CM_SPEAK_EXCITED:
@@ -669,6 +681,12 @@ void tick() {
 			if (prideShown) freshCanvas(chestMode, false);
 			prideShown = !prideShown;
 		}
+		// Christmas lights coming or going: blended, and each pattern starts on a clean picture.
+		if (xmasVisible() != xmasShown) {
+			beginFade(FADE_PRIDE_MS);
+			freshCanvas(chestMode, true);
+			xmasShown = !xmasShown;
+		}
 		// Call the current mode function, updating the 'leds' array
 		runCurrentMode();
 		// RandomEyes only in active modes — skip during sleep/off and while fading
@@ -750,7 +768,7 @@ void nextPattern()
 //   FADEOFF:{soc}:{0|1} — the same fade, ending in the charge meter, which sweeps up
 //                      under its last two seconds; fades out if no CHARGE confirms it
 //   PRIDE:{0|1}      — rainbow over the awake patterns; renew ON within 10 seconds
-//   XMAS:{0|1}       — the ordinary panel and chest lights in Christmas colours; renew ON within 10 seconds
+//   XMAS:{0|1}       — the ordinary panel as Christmas lights (bulbs and icicles); renew ON within 10 seconds
 
 void command(const char *cmd) {
     // Colour overlay only; never changes sleep/off/charge/fade state.
@@ -1182,6 +1200,71 @@ void RandomEyes()
     }
   }
 }
+// Christmas lights: bulbs in the squares, icicles in the bars (see "Christmas lights" above).
+#define BULB_BRIGHT      205     // a lit bulb, of 255, before its shimmer
+#define BULB_SHIMMER      30     // ... which adds up to this much
+#define BLINK_EVERY_MIN 2500UL   // one bulb blinks off this often
+#define BLINK_EVERY_MAX 6000UL
+#define BLINK_OFF_MIN    350UL   // for this long
+#define BLINK_OFF_MAX    900UL
+#define ICE_GLOW          16     // an icicle tube between drops, of 255
+#define ICE_TRAIL        3.5f    // lights of fading trail above a drop
+#define DROP_MIN_MS      650UL   // a drop falls the whole bar in this long
+#define DROP_MAX_MS     1000UL
+#define DROP_GAP_MIN     250UL   // and the next one leaves the top after this rest
+#define DROP_GAP_MAX    1600UL
+static uint32_t blinkAtMs = 0, blinkEndMs = 0;
+static int8_t   blinkSquare = -1;
+static uint32_t dropStartMs[3] = { 0, 0, 0 };
+static uint16_t dropFallMs[3]  = { 0, 0, 0 };
+
+void christmasLights() {
+	const uint32_t now = millis();
+	// The squares: steady bulbs, one blinking off now and then.
+	if (blinkSquare >= 0 && now >= blinkEndMs) blinkSquare = -1;
+	if (blinkSquare < 0 && (int32_t)(now - blinkAtMs) >= 0) {
+		if (blinkAtMs != 0) {
+			blinkSquare = random(0, 9);
+			blinkEndMs = now + random(BLINK_OFF_MIN, BLINK_OFF_MAX);
+		}
+		blinkAtMs = now + random(BLINK_EVERY_MIN, BLINK_EVERY_MAX);
+	}
+	for (uint8_t i = 0; i < 9; i++) {
+		CRGB c = BulbColors[SquareBulb[i]];
+		c.nscale8(i == blinkSquare ? 0 : BULB_BRIGHT + scale8(sin8((now >> 4) + i * 29), BULB_SHIMMER));
+		LEDBlockOn(StartLEDNum[i], c, BLOCKBRIGHTNESS);
+	}
+	// The bars: icicles. Pixel 0 of each bar is its top light.
+	const uint8_t bars[3] = { PanelAStart, PanelBStart, PanelCStart };
+	for (uint8_t b = 0; b < 3; b++) {
+		if (dropFallMs[b] == 0) {                      // first frame: each bar starts at its own moment
+			dropFallMs[b] = random(DROP_MIN_MS, DROP_MAX_MS);
+			dropStartMs[b] = now + random(0, DROP_GAP_MAX);
+		}
+		float head = -1.f - ICE_TRAIL;                 // where the drop is, in lights from the top
+		if ((int32_t)(now - dropStartMs[b]) >= 0) {
+			const float t = (float)(now - dropStartMs[b]) / dropFallMs[b];
+			head = t * t * (8.f + ICE_TRAIL);           // gathering speed, until its trail has run out too
+			if (head >= 8.f + ICE_TRAIL) {
+				dropStartMs[b] = now + random(DROP_GAP_MIN, DROP_GAP_MAX);
+				dropFallMs[b] = random(DROP_MIN_MS, DROP_MAX_MS);
+				head = -1.f - ICE_TRAIL;
+			}
+		}
+		for (uint8_t i = 0; i < 8; i++) {
+			float level = ICE_GLOW;
+			const float behind = head - i;             // how far the drop has already passed this light
+			if (behind >= -0.5f && behind < ICE_TRAIL) {
+				const float lit = behind < 0.f ? 1.f + 2.f * behind : 1.f - behind / ICE_TRAIL;
+				level = max(level, 255.f * lit);
+			}
+			CRGB c(cICE);
+			c.nscale8((uint8_t)level);
+			DJLEDs[bars[b] + i] = c;
+		}
+	}
+}
+
 // Random Blocks
 // 8 LED bars are bars and random individual
 // 4 LED groups are random together as groups of 4.

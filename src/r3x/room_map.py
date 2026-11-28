@@ -551,10 +551,14 @@ class RoomMap:
             c.execute('DELETE FROM room_bearings WHERE spot_id=? AND room_id=?', (spot_id, room_id))
 
     # Passages
-    def add_passage(self, building_id, from_spot, to_spot, segments, arrive, doorways, marks, source):
+    def add_passage(self, building_id, from_spot, to_spot, segments, arrive, doorways, marks, source, replaces=None):
+        """replaces: a passage this one supersedes (the same way driven on further), removed in the same write."""
         key, now = uuid4().hex, self.wall_clock()
         length = round(sum(s['length_m'] for s in segments), 2)
         with self.store.transaction() as c:
+            if replaces is not None:
+                c.execute('DELETE FROM passage_marks WHERE passage_id=?', (replaces,))
+                c.execute('DELETE FROM passages WHERE id=?', (replaces,))
             c.execute('INSERT INTO passages VALUES(?,?,?,?,?,?,?,?,?,?,0,0,?)',
                       (key, building_id, from_spot, to_spot, json.dumps(segments), round(wrap(arrive), 1), length,
                        doorways, now, now, source))

@@ -13,6 +13,7 @@ Accents and a pirate (owner, October 25, later): asked to talk in one, Rex switc
 answers in that English for ten minutes; now and then he may also say a single line in one on his own
 when the talk hands him a reason, at most one every LINE_SECONDS. One mode at a time.
 """
+from pathlib import Path
 
 MODE_SECONDS = 600.   # V2's ten minutes, refreshed whenever the mode is switched on again.
 LINE_SECONDS = 300.   # A line in an accent of his own choosing is "a line here or there".
@@ -89,7 +90,7 @@ DIRECTIVES['dj'] = (
     'the music tool when someone asks for one: never offer a track or say one is playing otherwise. Reply in it as '
     'you are; voice_mode only switches. Still Rex '
     'underneath: still brief, the roast still bites, no recap and no tacked-on question.')
-# Christmas (owner, November 26): Santa's voice and red and green eyes. A holiday mode, so it lasts until
+# Christmas (owner, November 26): Santa's voice and Christmas lights (tree-bulb eyes since November 27). A holiday mode, so it lasts until
 # someone turns it off, another mode is asked for or Rex restarts, not ten minutes.
 DIRECTIVES['christmas'] = (
     'CHRISTMAS MODE: they switched on Christmas mode, so you speak as Santa Claus would, every line: jolly, warm, '
@@ -97,6 +98,12 @@ DIRECTIVES['christmas'] = (
     'cookies, the naughty and nice list in your metaphors, and people judged for the list now and then. Reply in it '
     'as you are; voice_mode only switches. Still Rex underneath: still brief, the roast still bites (Santa keeps a '
     'naughty list for a reason), no recap and no tacked-on question.')
+# Jingle bells as Christmas mode comes on (owner, November 27: "a free sound effect of jingle bells (just the
+# bells jingling) that plays at the start and fades out"). The clip's first JINGLE_SECONDS play before Santa's
+# first line, the last JINGLE_FADE of them fading to nothing. Any WAV works (mono or stereo, 8/16/24-bit, any
+# rate); without the file the mode comes on as before and the trace says the sound is missing.
+JINGLE_FILE = Path(__file__).resolve().parents[2] / 'assets' / 'audio' / 'effects' / 'christmas-jingle-bells.wav'
+JINGLE_SECONDS, JINGLE_FADE = 5., 2.5
 UNTIL_OFF = frozenset({'christmas'})   # Modes that last until turned off instead of MODE_SECONDS.
 LINE_MODES = (*ACCENTS, 'pirate', 'dj')   # What a single line can be said in.
 OWN_LINE_MODES = (*ACCENTS, 'pirate')    # ...and what one of his own can be (never the DJ).
@@ -192,3 +199,43 @@ def directive(context) -> str | None:
 def accent_list() -> str:
     """The accents with their touches, for the tool description (cached with the tools)."""
     return '; '.join(f'{name} ({touches})' for name, touches in ACCENTS.items())
+
+
+def jingle_bells(path: Path | None = None, rate: int = 22050) -> bytes | None:
+    """The jingle as 16-bit mono PCM at the speech rate, cut to JINGLE_SECONDS with its fade; None without the file.
+    Plain Python (no numpy), read once each time the mode comes on."""
+    import sys
+    import wave
+    from array import array
+    path = JINGLE_FILE if path is None else path
+    if not path.exists():
+        return None
+    with wave.open(str(path), 'rb') as clip:
+        channels, width, source = clip.getnchannels(), clip.getsampwidth(), clip.getframerate()
+        raw = clip.readframes(min(clip.getnframes(), int(source * JINGLE_SECONDS)))
+    frames = len(raw) // (width * channels)
+    scale = 2. ** (8 * width - 1)
+    def sample(at):
+        chunk = raw[at:at + width]
+        if width == 1:
+            return (chunk[0] - 128) / 128.
+        return int.from_bytes(chunk, 'little', signed=True) / scale
+    step = width * channels
+    mono = [sum(sample(f * step + c * width) for c in range(channels)) / channels for f in range(frames)]
+    if source != rate and len(mono) > 1:
+        count, ratio = int(len(mono) * rate / source), source / rate
+        resampled = []
+        for n in range(count):
+            at = n * ratio
+            i = min(int(at), len(mono) - 2)
+            f = at - i
+            resampled.append(mono[i] * (1 - f) + mono[i + 1] * f)
+        mono = resampled
+    fade = min(len(mono), int(JINGLE_FADE * rate))
+    start = len(mono) - fade
+    for k in range(fade):
+        mono[start + k] *= 1 - (k + 1) / fade
+    out = array('h', (max(-32768, min(32767, round(v * 32767))) for v in mono))
+    if sys.byteorder != 'little':
+        out.byteswap()
+    return out.tobytes()

@@ -6,6 +6,76 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## The toast, Christmas lights, the fortune teller's voice, jingle bells — November 27 (night)
+
+Owner, after run `3010103e` (toasts at 115 and 470 s, a fortune at 406 s, Christmas mode at 188 and 424 s:
+"I think the red eyes gotta go"):
+- **Toast.** "He should raise up his throttle arm and put it down when done." In the run the arm went up only
+  after the whole toast (about 5 s after it ended). `give_toast` now runs two steps of its own, `glass_up` as
+  the toast begins (moving while he speaks, like the hand steps) and `glass_down` once its last word has
+  played. Between them the arm is held, so talking and idle motion leave it up. It comes down to the throttle's
+  rest by the clearance route, the fingers untouched. The steps only come together and only from a person's
+  toast (`GlassStepsOnlyForTheToast`); they are not shown to the model. "Raise your glass" on its own is still
+  the one-shot `raise_glass`.
+- **Christmas.** The eyes hold a tree-bulb yellow, and no feeling's colour reaches them. The chest is Christmas
+  lights: multicolour bulbs in the squares and icicles dropping down the bars. This is LED firmware 0.11.0,
+  flashed November 28 (the board answers 0.11.0) ([LED integration](LED_INTEGRATION.md#november-27-later-christmas-lights-and-tree-bulb-eyes-firmware-0110)).
+- **Jingle bells.** "Download a free sound effect of jingle bells (just the bells jingling) that plays at the
+  start and fades out." Switching Christmas mode on plays the first 5 s of
+  `assets/audio/effects/christmas-jingle-bells.wav` before Santa's first line, the last 2.5 s fading out
+  (`voice_modes.jingle_bells`, any WAV format). The clip is Freesound 263886 "Jingle Bells.wav" by
+  JarredGibb, CC0 (no attribution needed), downloaded by the owner November 28: 38 s of 48 kHz 24-bit stereo
+  (sha256 `fbdef0ab…0cda4`), kept whole in the ignored `local/audio-sources/`. The project copy is its
+  0.4–6.4 s, where the bells ring without a break, mixed to mono, resampled to 22,050 Hz and leveled to a
+  −1 dB peak (about −25 dB average, a little under the thinking sounds' −21 to −23): 6 s, 270 KB. Without the
+  file the mode comes on as before and traces `sound_missing`.
+- **Fortune teller's voice.** "Needs to have changes to the TTS to sound a little more thematic." The fortune
+  keeps Rex's ElevenLabs voice and goes through `fortune_voice.crystal_ball` on the Mac:
+  - 8 % slower, which also makes it 8 % lower;
+  - two soft echoes, 0.21 s at 30 % and 0.42 s at 12 %, with their tail after the last word.
+
+  It needs no other voice or model and costs nothing extra; the purple lights stay. It is traced as
+  `speech_generated` with `delivery fortune_teller`.
+
+Checks: blocked-I/O synthetic tests in `tests/test_party_tricks.py` and the firmware checks:
+- toast order and hold;
+- glass step validation;
+- yellow eyes through feelings;
+- the echo's length, pitch, tail and chunk independence;
+- a fortune slowed while another light line is not;
+- the jingle cut, fade and resampling, played before Santa's line or missing without harm.
+
+The changed-file run passed (2,396 tests, 9 skipped, November 28). **Not yet
+on the robot:** the raised arm through a real toast (and with a cup), how the crystal ball sounds, how loud
+the jingle is through his speaker, and how the new lights look.
+
+## Room trips go all the way in; a known room is not surveyed again; the throttle arm stays in by a cabinet — November 27
+
+Owner, after run `3010103e`: room-to-room trips mostly worked, but he stopped at the kitchen's and then the
+workshop's threshold instead of going in, re-surveyed the workshop when told he had arrived, and a few times put
+the throttle arm out close to a kitchen cabinet. Details in
+[room navigation](ROOM_NAVIGATION_PLAN.md#november-27-thresholds-a-second-survey-and-the-arm-by-a-cabinet).
+- **Stopping at the door.** Both trips ended when the room "filled the view" from outside it (the 1.5 m rolled
+  beforehand was all in the hall). Twice "go forward five feet" took him in. Now a room seen ahead (or recognized
+  from his photos, which match from the doorway too) is gone into: up to 1.5 m more, stopping short of anything in
+  the way as usual. He still asks whether this is the room. The map kept the threshold too, so a later trip by the
+  map would have stopped there again: told the room after being moved on, the way there is now kept to where he was
+  told, and a trip's guess that the threshold was the room is dropped.
+- **A second survey.** The half-minute turn after a naming was per spot. The workshop already had a spot photographed
+  all eight ways; the spot by its door had two. Now the turn happens only for a room with no named spot photographed
+  six ways or more. The kitchen (two photos before tonight) would still have had its turn.
+- **The arm by the cabinet.** After the kitchen look-around he faced a cabinet 12-15 cm ahead of his left and middle.
+  The rule looked only at the front right, whose beam read nothing (4 m) and the depth grid's right part 3.5 m, so
+  the arm came out at once and swung toward the cabinet with two lines of talk. Something within 0.3 m straight ahead
+  now keeps it in as well (further off, the middle still does not count, as ruled November 20); a reach with
+  something that close ahead is refused and says so. Each stop now records what the arm sensors read.
+Checks: 9 new blocked-I/O synthetic tests in `test_places`, `test_room_trips`, `test_drive` and `test_robot_commands`
+(fake room map, simulated base and servo board), one older room-trip check updated. **Software only; nothing ran on
+the robot.** Still to see: whether 1.5 m in is right for other rooms, what the sensors read beside a countertop
+that overhangs its cabinet (the ring sees the cabinet below, not the top at arm height), and the map trip by
+the extended way. Tonight's map still holds the short kitchen passage and the workshop threshold's guess; they
+are corrected the next time he is moved on and told, or by a map edit Bret runs.
+
 ## OpenAI's tuned character and the joke writer restored — November 28
 
 Owner: "trims to the claude prompt should not have affected the openai prompt... the larger gpt model was

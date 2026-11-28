@@ -1554,8 +1554,13 @@ HAND_STEPS = tuple(HAND_POSES)
 # Dancing (owner, November 25; dance.py): 'dance' starts a dance of dance.DANCE_SECONDS that carries on
 # beside the conversation; 'stop_dancing' ends it, and stops dancing to the song now playing.
 DANCE_STEPS = ('dance', 'stop_dancing')
+# The toast (owner, November 27: "he should raise up his throttle arm and put it down when done"): give_toast
+# runs glass_up as the toast begins, the arm held up through the words, then glass_down once the last of
+# them has played. Only the toast uses them, always together (state validation); a person asking him to
+# raise a glass on its own still gets the one-shot raise_glass gesture.
+TOAST_STEPS = ('glass_up', 'glass_down')
 POSE_COMMANDS = (*NAMED_POSES, *NECK_POSES, *HEAD_POSES, *GESTURES, *GAZE, 'hold_arms', 'release_poses', *HAND_STEPS,
-                 *DANCE_STEPS)
+                 *DANCE_STEPS, *TOAST_STEPS)
 
 
 def neck_target(name, current, further=True) -> int:
@@ -1594,6 +1599,8 @@ def pose_channels(name) -> tuple[int, ...]:
         return ((1,) if 'lift' in HEAD_POSES[name] else ()) + HEAD_PAIR
     if name in NECK_POSES:
         return (0,)
+    if name in TOAST_STEPS:
+        return THROTTLE
     return tuple(ch for ch, _ in NAMED_POSES.get(name, HAND_POSES.get(name, ())))
 
 
@@ -1724,6 +1731,17 @@ def raise_glass_lanes(current):
     return (tuple(lane),)
 
 
+def glass_lanes(name, current):
+    """The toast's two halves: glass_up takes the throttle arm up as for a high five and leaves it there
+    (held, so talking and idle motion leave it be while he speaks); glass_down brings it back to its rest.
+    Same clearance-checked routes as raise_glass; the fingers are never touched."""
+    aim = dict(NAMED_POSES['throttle_high_five']) if name == 'glass_up' else dict(REST)
+    lane = tuple(Beat(tuple(stage.items()), throttle_duration=1.7) for stage in throttle_route(current, aim))
+    for beat in lane:
+        validate_pose({**current, **dict(beat.targets)})
+    return (lane,)
+
+
 def finger_wiggle_lanes(current):
     """Fingers and wrists back and forth a few times, each lane on its own hand, then home."""
     def swing(ch, i):
@@ -1807,6 +1825,8 @@ def pose_lanes(name, current, further=True):
         return finger_wiggle_lanes(current)
     elif name == 'raise_glass':
         return raise_glass_lanes(current)
+    elif name in TOAST_STEPS:
+        return glass_lanes(name, current)
     elif name in GESTURES:
         return expressive_lanes(current, 'gesture', 'unfocused', name, 'normal', .5, frozenset())
     elif name == 'look_at_people':

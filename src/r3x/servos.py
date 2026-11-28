@@ -456,6 +456,9 @@ class ServoOwner:
             self.version += 1
             if request.kind == 'pose' and request.pose == 'visor_normal':
                 self.held_channels.discard(3)   # Back to its usual place: speech and idle move it again.
+            elif request.kind == 'pose' and request.pose == 'glass_down':
+                # The toast is over: the raised arm is idle and talking motion's again (a kept arm stays kept).
+                self.held_channels.difference_update(set(THROTTLE) - self.kept_channels)
             elif request.kind == 'pose' and request.hold_pose and request.pose not in ('release_poses', *GESTURES):  # dict poses too
                 self.held_channels.update(ch for lane in lanes for beat in lane for ch, _ in beat.targets)
                 self.pose_held_at = self.clock()

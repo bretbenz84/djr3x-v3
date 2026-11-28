@@ -37,8 +37,12 @@ reports the lights "no longer flicker at all".
 | `C:<command>` | Chest only; commands above `command()` in `chest.cpp` |
 | `<command>` | Both strips; each ignores what it does not know |
 
-`C:XMAS:1` (0.10.0, Christmas mode) runs the chest's ordinary panel in red, green and white and its two
-small lights red and green in turn; like `PRIDE:1` it must be renewed within 10 s, and `C:XMAS:0` ends it.
+`C:XMAS:1` (Christmas mode; since 0.11.0, November 27) turns the chest's ordinary panel into Christmas lights: the
+nine squares are multicolour bulbs (red, green, blue, orange, yellow, each its own, one blinking off now and then)
+and the three bars icicles, a white-blue drop falling from the top light to the bottom with a fading trail, each
+bar on its own timing; the two small lights take a bulb colour each time they flicker on. Like `PRIDE:1` it must
+be renewed within 10 s, and `C:XMAS:0` ends it; the feelings keep their own patterns. (0.10.0 ran the panel in
+red, green and white.)
 
 `STARTUP` on either strip may carry the time the host expects its start to take, in milliseconds
 (`STARTUP:12800`), and is then ended by `READY`; see [Startup](#startup).
@@ -57,8 +61,8 @@ arduino-cli compile --fqbn esp32:esp32:esp32 firmware/djr3x_leds
 arduino-cli upload -p <port> --fqbn esp32:esp32:esp32 firmware/djr3x_leds
 ```
 
-Version 0.10.0, built with the `esp32:esp32` core 3.3.10 and FastLED 3.10.3: 427,840 bytes of
-program, 27,160 bytes of globals. Each strip has its own FastLED controller and brightness,
+Version 0.11.0, built with the `esp32:esp32` core 3.3.10 and FastLED 3.10.3: 428,672 bytes of
+program, 27,192 bytes of globals. Each strip has its own FastLED controller and brightness,
 since the library's board-wide show, brightness and clear would act on both.
 
 ## Startup

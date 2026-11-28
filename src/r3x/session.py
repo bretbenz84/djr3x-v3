@@ -369,12 +369,10 @@ class Session:
                 return plain_text(message['content']).rstrip().endswith('?')
         return False
 
-    def _joke_followup(self, heard, context, opportunity, transcript, turn_id, calls=(), setback=False):
-        """Record a writer's-room bit that was used; after a human turn, ask for fresh material.
-
-        October 17 review: the reply names the piece it used (used_material); and after a turn
-        that went wrong (a refused move, a failed look, a rejected tool) nothing is written, since
-        the writer then wrote about Rex's own failures, which it is told never to do."""
+    def _joke_followup(self, heard, context, turn_id, calls=(), setback=False):
+        """Record a writer's-room bit that was used (October 17: the reply names the piece, used_material).
+        After a turn that went wrong (a refused move, a failed look, a rejected tool) whatever was written
+        beside it is dropped, since the writer then wrote about Rex's own failures."""
         from . import jokes
         person = (context.get('personal_memory') or {}).get('person_id')
         named = next((c.arguments.get('used_material') for c in calls
@@ -385,21 +383,31 @@ class Session:
             self.trace.emit('joke_recorded', turn_id=turn_id, premise=item['premise'], reaction='told',
                             named=bool(named))
         if setback:
+            self.joke_room.discard()
             self.trace.emit('joke_writer_skipped', turn_id=turn_id, reason='setback_turn')
-            return
-        if opportunity is None and transcript is not None and transcript.trusted:
-            memory = context.get('personal_memory') or {}
-            known = [f"{r.get('predicate')}: {r.get('value')} (told {r.get('told')}"
-                     + (f"; {r['planned_time']})" if r.get('planned_time') else ')')
-                     for r in memory.get('interests_and_facts', []) if person and memory.get('person_id') == person]
-            # Callouts with a callback due are the writer's to build on too (owner, October 25).
-            due = [{k: e[k] for k in ('about', 'famous_for', 'angles', 'off_limits')}
-                   for e in (context.get('callouts') or {}).get('here', ()) if e.get('riff_now')]
-            facts = jokes.summary(self.history_messages(), context.get('right_now'),
-                                  [], {**(context.get('humor') or {}), **({'callouts': due} if due else {})}, known)
-            if self.joke_room.ask(facts, jokes.audience_key(person), self.human_turns):
-                self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='joke_material',
-                                model=getattr(getattr(self.joke_room.writer, 'capability', None), 'model', None))
+
+    def _ask_writer(self, context, transcript, turn_id):
+        """Ask the writer's room for material the moment a person's words are heard, beside the reply.
+
+        November 28: until now it was asked after Rex's reply had finished playing. Of 354 batches
+        (October 15 - November 9) 12% were used: each was written about the exchange that had just ended,
+        and a sixth were not ready when the person spoke again. Asked here, with their newest words, it is
+        ready about two seconds later, while Rex is still answering. The reply never waits for it."""
+        from . import jokes
+        memory = context.get('personal_memory') or {}
+        person = memory.get('person_id')
+        known = [f"{r.get('predicate')}: {r.get('value')} (told {r.get('told')}"
+                 + (f"; {r['planned_time']})" if r.get('planned_time') else ')')
+                 for r in memory.get('interests_and_facts', []) if person]
+        # Callouts with a callback due are the writer's to build on too (owner, October 25).
+        due = [{k: e[k] for k in ('about', 'famous_for', 'angles', 'off_limits')}
+               for e in (context.get('callouts') or {}).get('here', ()) if e.get('riff_now')]
+        facts = jokes.summary(self.history_messages(), context.get('right_now'),
+                              [], {**(context.get('humor') or {}), **({'callouts': due} if due else {})}, known,
+                              just_said=transcript.text)
+        if self.joke_room.ask(facts, jokes.audience_key(person), self.human_turns):
+            self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='joke_material',
+                            model=getattr(getattr(self.joke_room.writer, 'capability', None), 'model', None))
 
     def _talked_about(self, heard, context, turn_id):
         """The words of a heard line of his, counted across days so what he keeps saying wears out
@@ -632,7 +640,7 @@ class Session:
     def _planning_job(self, turn_id, context, planning_context, audience, capabilities, opportunity):
         """Everything the planner sees, captured now; planning itself may finish later."""
         from .agency import evidence_catalog, recent_dialogue
-        from .servo_poses import DANCE_STEPS, HAND_STEPS, POSE_COMMANDS
+        from .servo_poses import DANCE_STEPS, HAND_STEPS, POSE_COMMANDS, TOAST_STEPS
         from . import jokes
         agency = self.state.agency
         now = self.trace.clock()
@@ -680,7 +688,7 @@ class Session:
             'evidence': evidence, 'capabilities': capabilities,
             'capability_contract': {'gesture': 'A short spoken thought with a finite head expression that shows its feeling (nod, tilt, perplexed, wiggle, sympathetic, surprised, laugh, skeptical, deflated, proud, angry) that your lights show too; not a silent pose.',
                 'attention_mode': context.get('attention', {}).get('mode'),
-                'pose': {'enabled': 'pose' in capabilities, 'commands': [c for c in POSE_COMMANDS if c not in HAND_STEPS and c not in DANCE_STEPS],
+                'pose': {'enabled': 'pose' in capabilities, 'commands': [c for c in POSE_COMMANDS if c not in HAND_STEPS and c not in DANCE_STEPS and c not in TOAST_STEPS],
                          'reach_out_hand': 'throttle_offer', 'look_and_comment': 'pose with look_after',
                          **context.get('robot_pose_state', {})},
                 'drive': context.get('drive'),
@@ -1369,6 +1377,7 @@ class Session:
         calls = []
         streamed = {}   # call_id -> reply-tool text already queued for speech while it streamed.
         streamed_phrases = {}   # call_id -> how many phrases of that text were queued.
+        fortunes = set()   # call_ids of tell_fortune, run as animate_lights: their line is the fortune teller's voice.
         phrases = None
         finishing = False   # Words already streamed to the voice finish although the turn failed.
         setback = [False]   # A refused move, failed look or rejected tool this turn: no joke material.
@@ -1797,8 +1806,8 @@ class Session:
                 from . import conversation_memory
                 context["personal_memory"] = conversation_memory.context(
                     self.state.store, context, self.session_id, self.state.wall_clock())
-                # His own material with this audience (October 14 plan, step 4). Running gags follow
-                # the private audience only.
+                # His own material with this audience, and anything the writer's room has for the
+                # moment (October 14 plan, step 4). Running gags follow the private audience only.
                 from . import jokes
                 humor_person = context["personal_memory"].get('person_id')
                 humor_audience = jokes.audience_key(humor_person)
@@ -1813,6 +1822,9 @@ class Session:
                 # Standing celebrity bits people asked for, for whoever is around (owner, October 25).
                 offered = self.state.callout_context(context)
                 if offered: context['callouts'] = offered
+                if (self.joke_room is not None and not opportunity and not game_on and not context.get('sentry')
+                        and transcript is not None and transcript.trusted and transcript.text.strip()):
+                    self._ask_writer(context, transcript, turn_id)   # No paid writer for the guard or a game.
                 # Messages left with him for someone here (owner, November 25).
                 messages = self.state.relay_context(context)
                 if messages: context['messages'] = messages
@@ -2071,6 +2083,8 @@ class Session:
                             from dataclasses import replace as replace_call
                             delta = replace_call(delta, arguments=blank_text_to_null(delta.name, delta.arguments))
                             from .semantics import as_existing_tool
+                            if delta.name == 'tell_fortune':
+                                fortunes.add(delta.call_id)
                             delta = as_existing_tool(delta)   # The fortune and the toast (November 26).
                             # General intent replies follow ordinary prose once audible.
                             # Questions and memory-bearing tools retain audience guards.
@@ -2838,6 +2852,7 @@ class Session:
                     # the previous one's pulses arrive, and the first failure stops the rest.
                     from .leds import LIGHT_STEPS, LightPerformance, LightRequest
                     from .servo_poses import HEAD, pose_channels
+                    heard = None
                     if call.arguments.get('say_before'):
                         # Live September 28: "On it." arrived after a long sequence. Speak the
                         # acknowledgment first, then move once it has played (talking motion
@@ -2851,8 +2866,10 @@ class Session:
                             put_phrase(phrases,call.arguments['say_before'],cancel)
                         # The hand moves while he says it (owner, November 20, run fe1d4fea: Bret stood holding
                         # the book out while "Got it." played before the fingers closed).
-                        from .servo_poses import HAND_STEPS
-                        at_once = all(isinstance(p, str) and p in HAND_STEPS for p in (pose if isinstance(pose, tuple) else (pose,)))
+                        from .servo_poses import HAND_STEPS, TOAST_STEPS
+                        at_once = (all(isinstance(p, str) and p in HAND_STEPS for p in (pose if isinstance(pose, tuple) else (pose,)))
+                                   or pose == TOAST_STEPS)   # The glass goes up as the toast begins (owner, November 27).
+
                         while not at_once and len(delivery.completed_text) <= heard:
                             cancel.check()
                             if not worker.is_alive() or delivery.error:
@@ -2890,6 +2907,13 @@ class Session:
                         return data, images
                     for index, step in enumerate(steps):
                         suffix = f':{index}' if isinstance(pose, tuple) and len(pose) > 1 else ''
+                        if step == 'glass_down' and heard is not None:
+                            # The arm stays raised until the toast's last word has played (owner, November 27).
+                            while len(delivery.completed_text) <= heard:
+                                cancel.check()
+                                if not worker.is_alive() or delivery.error:
+                                    raise ProviderFailure('OutputWorkerStopped')
+                                time.sleep(.02)
                         if isinstance(step, str) and step in LIGHT_STEPS:
                             # Lights run in sequence with the moves; the LED owner reports commands sent.
                             leds = self.output.leds
@@ -2996,7 +3020,11 @@ class Session:
                     def valid_lights():
                         with self._lock:
                             return not self.state.frozen and self.state.store.revision==expected_revision
-                    put_phrase(phrases,LightPerformance(light_request,call.arguments['text'],
+                    words = call.arguments['text']
+                    if words and call.call_id in fortunes:
+                        from .output import FortuneLine
+                        words = FortuneLine(words)   # Owner, November 27: the fortune sounds like one.
+                    put_phrase(phrases,LightPerformance(light_request,words,
                         call.arguments['timing'],valid_lights),cancel)
                 elif result.outcome=='ok' and call.name=='respond_with_gesture':
                     from .performance import Performance
@@ -3162,6 +3190,16 @@ class Session:
                         self.trace.emit('silent_reply_withheld', turn_id=turn_id)
                         delivery.status, delivery.medium = 'suppressed', 'none'
                     else:
+                        if (call.name == 'voice_mode' and result.data.get('mode') == 'christmas'
+                                and result.data.get('switch') == 'on'):
+                            # Jingle bells first, fading out, then Santa's line (owner, November 27).
+                            from .output import Sound
+                            from .voice_modes import jingle_bells
+                            pcm = jingle_bells()
+                            if pcm:
+                                put_phrase(phrases, Sound('jingle_bells', pcm), cancel)
+                            else:
+                                self.trace.emit('sound_missing', sound='jingle_bells')
                         put_phrase(phrases,self._mode_phrase(call,result,context,cancel),cancel)
                     if call.name == 'name_room':
                         self._take_in_named_room(result, phrases, cancel, turn_id, worker)
@@ -3505,7 +3543,7 @@ class Session:
                                                 started=delivery.first_audio_at)
                     playing = self.state.jeopardy.active or bool(context.get('jeopardy'))
                     if self.joke_room is not None and not context.get('sentry') and not playing:   # No paid writer for the guard or a game.
-                        self._joke_followup(heard, context, opportunity, transcript, turn_id, calls, setback[0])
+                        self._joke_followup(heard, context, turn_id, calls, setback[0])
                     if not context.get('sentry') and not playing and not self.state.frozen:
                         self._talked_about(heard, context, turn_id)
                         self.state.rex_said_pet_names(heard)   # "What's the weirdest thing Toby does?"

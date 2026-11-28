@@ -956,6 +956,29 @@ class ArmClearanceTests(unittest.TestCase):
         self.assertEqual(self.robot.kept_arms, {'throttle'})
         self.assertTrue(set(THROTTLE) <= self.robot.owner.held_channels)   # Idle and talking leave it.
 
+    def test_a_cabinet_close_ahead_keeps_the_throttle_in_though_its_front_right_reads_open(self):
+        # Run 3010103e (owner, November 27): the kitchen look-around ended facing a cabinet 12-15 cm ahead of his
+        # left and middle; the front-right beam saw nothing and the depth matrix's right band nothing, so the arm
+        # came out beside the cabinet and swung toward it as he spoke.
+        from r3x.servo_poses import PARK, THROTTLE
+        grid = [3500] * 64
+        for row in range(2, 6):
+            for col in range(5):
+                grid[row * 8 + col] = 140 if col < 3 else 150
+        self.fake.sensors = lambda: ({'fl': 150, 'fl_radial': 150, 'fr': 4000, 'fr_radial': 4000}, grid)
+        rows = []
+        self.drive.trace = type('Trace', (), {'emit': lambda _, event, **row: rows.append((event, row))})()
+        settle()
+        receipt = self.drive.execute(plan(DriveStep('move', meters=-.1)), Cancellation())   # Backing up: the way is clear.
+        self.assertEqual(receipt.status, 'completed', receipt)
+        self.robot._arm_return.join(5)
+        self.assertEqual(self.pose(THROTTLE), dict(PARK))
+        self.assertIn('throttle', self.robot.kept_arms)
+        kept = [row for event, row in rows if event == 'arm_clearance']
+        self.assertEqual(kept[-1]['status'], 'kept_parked')
+        self.assertAlmostEqual(kept[-1]['ahead_m'], .15, places=2)     # What kept it in is in the log.
+        self.assertGreater(kept[-1]['front_right_m'], 3.)
+
     def test_the_wake_leaves_the_arms_in_until_their_space_reads_clear(self):
         # Owner, November 17: at the wake the poker arm came out into something beside him (runs
         # e7d8c980 and ec829d6b moved its elbow and wrist out before the wheels were connected).

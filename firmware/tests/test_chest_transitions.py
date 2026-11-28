@@ -712,8 +712,9 @@ class ChestTransitionTests(unittest.TestCase):
                 self.assertTrue(any(block_lit(f, b) for f in settled for b in BLOCK_STARTS))
 
 
-    # Christmas (owner, November 27): XMAS:1, renewed within 10 s, runs the ordinary panel in red, green
-    # and white, and the two chest lights red and green in turn.
+    # Christmas lights (owner, November 27, second look): XMAS:1, renewed within 10 s, makes the ordinary panel
+    # bulbs in the squares (red, green, blue, orange, yellow, each its own) and icicles in the bars that drop
+    # from the top light to the bottom.
     @staticmethod
     def leaning(frames, pixels, channel):
         """How many lit pixels lean to one colour channel (0 red, 1 green, 2 blue) over the frames."""
@@ -721,28 +722,75 @@ class ChestTransitionTests(unittest.TestCase):
         return sum(1 for f in frames for i in pixels
                    if f[i][channel] > max(f[i][c] for c in others))
 
-    def test_christmas_turns_the_panel_red_green_and_white(self):
-        frames = self.play('cmd IDLE run 3000 cmd XMAS:1 run 4000 cmd XMAS:1 run 4000')
-        before = [f for t, f in frames if 500 < t <= 3000]
-        after = [f for t, f in frames if t > 3000 + 4000]
-        panel = range(96)
-        self.assertGreater(self.leaning(before, panel, 2), 0)          # the ordinary panel has its blue
-        self.assertEqual(self.leaning(after, panel, 2), 0)              # Christmas has none
-        self.assertGreater(self.leaning(after, panel, 0), 0)            # red
-        self.assertGreater(self.leaning(after, panel, 1), 0)            # and green
-        # Bar C, white on the ordinary panel, is green (its blinking tip takes any of the colours).
-        bar_c = [f[64 + i] for f in after for i in range(8) if lit(f[64 + i])]
-        self.assertTrue(bar_c)
-        self.assertGreater(sum(p[1] > p[0] and p[1] > p[2] for p in bar_c), .7 * len(bar_c))
-        # The two chest lights are never gold: each shows red at some moments and green at others.
+    @staticmethod
+    def hue(pixel):
+        """A bulb's colour by name, from its channels."""
+        r, g, b = pixel
+        if b > r and b > g: return 'blue'
+        if g > r: return 'green'
+        if r and g > .45 * r: return 'yellow'
+        if r and g > .12 * r: return 'orange'
+        return 'red'
+
+    def test_christmas_squares_are_steady_multicolour_bulbs_that_now_and_then_blink(self):
+        frames = self.play('cmd IDLE run 2000 cmd XMAS:1 run 8000 cmd XMAS:1 run 8000')
+        lights = [f for t, f in frames if t > 2000 + 1000]
+        colours = []
+        for start in BLOCK_STARTS:
+            shown = {self.hue(f[start]) for f in lights if lit(f[start])}
+            self.assertEqual(len(shown), 1, (start, shown))                 # each square keeps its own bulb colour
+            colours.append(shown.pop())
+            for f in lights:                                                # its four lights as one bulb
+                self.assertEqual(len({f[start + i] for i in range(4)}), 1)
+        self.assertEqual(set(colours), {'red', 'green', 'blue', 'orange', 'yellow'})
+        self.assertTrue(all(a != b for a, b in zip(colours, colours[1:])))  # no two neighbours alike
+        dark = [sum(not block_lit(f, s) for s in BLOCK_STARTS) for f in lights]
+        self.assertLess(sum(1 for d in dark if d) / len(dark), .4)          # mostly all on...
+        self.assertGreater(max(dark), 0)                                    # ...a blinker now and then
+        self.assertLessEqual(max(dark), 1)
+        self.assert_no_jump(frames, 2000)                                   # the change-over is blended
+
+    def test_christmas_bars_are_icicles_dropping_from_top_to_bottom(self):
+        frames = self.play('cmd IDLE cmd XMAS:1 run 8000 cmd XMAS:1 run 8000')
+        lights = [(t, f) for t, f in frames if t > 1000]
+        for start in BAR_STARTS:
+            with self.subTest(bar=start):
+                for _, f in lights:                                          # icy white-blue, never another colour
+                    for i in range(8):
+                        r, g, b = f[start + i]
+                        self.assertTrue(b >= g >= r, f[start + i])
+                # The brightest light of the bar, frame by frame: within one drop it only ever moves down.
+                heads = [max(range(8), key=lambda i: sum(f[start + i])) if max(sum(f[start + i]) for i in range(8)) > 150
+                         else None for _, f in lights]
+                drops, run = [], []
+                for h in heads:
+                    if h is None:
+                        if run: drops.append(run); run = []
+                    else:
+                        run.append(h)
+                drops.append(run)
+                drops = [d for d in drops if len(d) > 3]
+                self.assertGreaterEqual(len(drops), 4)                       # drop after drop
+                for d in drops:
+                    self.assertEqual(d, sorted(d))                           # top (pixel 0) to bottom (pixel 7)
+                    self.assertLessEqual(d[0], 2)
+                    self.assertGreaterEqual(d[-1], 5)
+                between = [sum(map(sum, (f[start + i] for i in range(8)))) for (_, f), h in zip(lights, heads) if h is None]
+                self.assertTrue(between and min(between) > 0)                # a faint glow between drops
+        # The three bars keep their own timing.
+        starts = []
+        for start in BAR_STARTS:
+            top = [t for t, f in lights if sum(f[start]) > 150]
+            starts.append(top[0])
+        self.assertGreater(max(starts) - min(starts), 60)
+        self.assertEqual(max(light(f, UNOWNED) for _, f in lights), 0)
+
+    def test_christmas_chest_lights_step_through_the_bulb_colours(self):
+        frames = self.play('cmd IDLE cmd XMAS:1 run 8000 cmd XMAS:1 run 8000')
+        after = [f for t, f in frames if t > 1500]
         for pixel in (96, 97):
-            shown = [f[pixel] for f in after if lit(f[pixel])]
-            self.assertTrue(any(p[0] > 2 * p[1] for p in shown), pixel)
-            self.assertTrue(any(p[1] > 2 * p[0] for p in shown), pixel)
-            self.assertFalse(any(p[0] > 0 and p[1] > 0 for p in shown), pixel)
-        # Nothing was wiped: the change-over is gradual, with no jump when the command arrives.
-        self.assert_no_jump(frames, 3000)
-        self.assertEqual(max(light(f, UNOWNED) for f in after), 0)
+            shown = {self.hue(f[pixel]) for f in after if lit(f[pixel])}
+            self.assertGreaterEqual(len(shown), 3, (pixel, shown))
 
     def test_christmas_ends_when_it_is_not_renewed_or_is_turned_off(self):
         for script in ('cmd IDLE cmd XMAS:1 run 6000 run 9000', 'cmd IDLE cmd XMAS:1 run 6000 cmd XMAS:0 run 5000'):
@@ -750,9 +798,9 @@ class ChestTransitionTests(unittest.TestCase):
                 frames = self.play(script)
                 last = frames[-1][0]
                 settled = [f for t, f in frames if t > last - 900]
-                self.assertEqual(self.leaning(settled, range(96), 1), 0)    # no green left
-                self.assertGreater(self.leaning(settled, range(96), 2), 0)  # the blue is back
-                self.assertFalse(any(f[96][1] > f[96][0] for f in settled))
+                self.assertEqual(self.leaning(settled, range(96), 1), 0)    # no green bulbs left
+                self.assertGreater(self.leaning(settled, range(96), 2), 0)  # the ordinary panel's blue is back
+                self.assertTrue(all(f[96][0] >= f[96][2] for f in settled if lit(f[96])))   # gold again, not a bulb
 
     def test_the_feelings_keep_their_own_colours_at_christmas(self):
         frames = self.play('cmd IDLE cmd XMAS:1 run 2000 cmd SPEAK:sad run 3000')
