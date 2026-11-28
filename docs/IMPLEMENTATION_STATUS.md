@@ -42,10 +42,12 @@ step, 54 in all, in his voice and tied to the moment ("I want a closer look at t
 effort nearby", "I am not going to badger a stranger who is clearly occupied"), none in system words. The
 performer passed a planned reason on to its pose call.
 
-Found in that probe, not caused by this change and not fixed: on a `look` step the performer chose
-`set_robot_pose look_left`; the existing `OnlyHisOwnVisorThisBeat` rule refuses that, and the refusal fails
-the whole turn (`turn_failed`, ValueError) instead of coming back as a rejected tool. The step was skipped and
-the goal went on.
+Found in that probe, not caused by this change: on a `look` step the performer chose `set_robot_pose
+look_left`; the existing `OnlyHisOwnVisorThisBeat` rule refuses that, and the refusal failed the whole turn
+(`turn_failed`, ValueError). Fixed the same day: a pose or joint move the state owner refuses on his own beat is
+let go quietly with its reason (`tool_refused`, step skipped as `ToolRejected:...`), as a refused look has been
+since October 22; nothing is said and the goal goes on. A refused pose on a person's turn already went back to
+the reply model. Two checks in `tests/test_own_reasons.py` (both fail without the fix); 1,456 touched checks pass.
 
 Not done: no robot run, and no probe of how he answers "why did you do that?" from the record.
 

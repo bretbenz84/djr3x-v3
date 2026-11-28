@@ -2408,9 +2408,12 @@ class Session:
                             if call.name == 'music' and result.outcome == 'ok':
                                 music_cue = result.data.get('cue')   # Queued after the line this turn says.
                     except ValueError as exc:
-                        if opportunity and agency_step and call.name == 'shift_attention':
+                        if opportunity and agency_step and call.name in {'shift_attention', 'set_robot_pose', 'set_robot_joints'}:
                             # October 22 (1072c10a): a look beat aimed at a person id failed its whole
                             # turn twice. The glance is let go with its reason; the goal goes on.
+                            # November 28 (probe, own-reasons): the same for a pose the state owner refuses on
+                            # his own beat (look_left on a look beat: OnlyHisOwnVisorThisBeat), which failed
+                            # the whole turn. He says nothing about it (nobody asked for it).
                             agency_revision_reason = 'ToolRejected:' + (str(exc) or type(exc).__name__)
                             self.trace.emit('tool_refused', turn_id=turn_id, name=call.name, reason=agency_revision_reason[13:])
                             delivery.status, delivery.medium = 'suppressed', 'none'

@@ -131,3 +131,45 @@ class RecordTests(MemoryFixture):
         with self.assertRaisesRegex(ValueError, 'InvalidAgencyPurpose'):
             self.state.agency.install(value, '[]', {}, capabilities_for({}), self.state.agency.revision,
                                       self.state.trace.clock())
+
+
+class RefusedOwnMoveTests(MemoryFixture):
+    """November 28 probe: on a look beat the performer chose set_robot_pose look_left; the state owner's
+    OnlyHisOwnVisorThisBeat refusal failed the whole turn instead of letting the beat go."""
+    setup_pose = PhysicalPlanTests.setup_pose
+
+    def run_beat(self, kind, poses):
+        self.setup_pose()
+        value = draft()
+        value['steps'] = [{**value['steps'][0], 'kind': kind, 'instruction': 'Quietly look left.',
+                           'purpose': 'I want to see what is over there.'}, value['steps'][1]]
+        planner = Planner()
+        planner.choose = lambda facts, cancel: deepcopy(value)
+        self.session.agency_planner = planner
+        self.brain.text = ToolCall('pose', 'set_robot_pose', {'poses': poses, 'look_after': None, 'say_before': None,
+                                                              'text': None, 'purpose': 'I want to see what is over there.'})
+        return self.session.process_opportunity(Opportunity('own', 'session', self.state.trace.clock(), None, None, (),
+                                                            float('-inf'), False, 'reconsideration'), 0, lambda: True)
+
+    def test_a_refused_pose_on_his_own_beat_is_let_go_quietly_and_the_goal_goes_on(self):
+        result = self.run_beat('pose', ['hand_take'])   # Holding something is only ever a person's request.
+        events = [r['event'] for r in self.state.trace.rows]
+        self.assertNotIn('turn_failed', events)
+        self.assertEqual((result.status, result.medium, result.completed_text), ('suppressed', 'none', []))
+        refused = [r for r in self.state.trace.rows if r['event'] == 'tool_refused']
+        self.assertEqual(refused[-1]['reason'], 'HandStepsOnlyWhenAsked')
+        record = self.state.agency.record
+        self.assertEqual((record['cursor'], record['outcomes'][0]['status']), (1, 'skipped'))
+        self.assertEqual(record['outcomes'][0]['revision_reason'], 'ToolRejected:HandStepsOnlyWhenAsked')
+        self.assertIsNone(self.state.agency.ending_reason(self.state.trace.clock()))   # The goal goes on.
+        self.assertEqual(self.state.actions.recent_acts('[]', self.state.trace.clock()), [])   # Nothing was done.
+
+    def test_a_head_pose_on_a_look_beat_is_the_probe_case(self):
+        from r3x.agency import capabilities_for
+        self.setup_pose()
+        if 'look' not in capabilities_for({'attention_enabled': True}):
+            self.skipTest('look beats unavailable')
+        result = self.run_beat('look', ['look_left'])
+        self.assertNotIn('turn_failed', [r['event'] for r in self.state.trace.rows])
+        self.assertEqual(result.status, 'suppressed')
+
