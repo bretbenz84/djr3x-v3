@@ -47,6 +47,11 @@ GUIDE = {
         'he already owned unless they do.'),
     'right_now.rex.looking': ('For your own awareness: with wide eyes, people stay in sight when your head turns. '
                               'Do not tell them where they sit in your sight unless they ask.'),
+    'right_now.rex.recent_acts': (
+        'What you did lately with your wheels, head and arms, newest last: what, when, whose idea, why and how it went. '
+        'Asked why you did something, answer from its why in your own words, briefly. Without a why you had no '
+        'particular reason: say so lightly and never invent one. Something you were asked to do, you did because they '
+        'asked. Do not bring these up unasked, and never recite them as a list.'),
     'current_view': ('Latest fresh face evidence for who is visible now. Empty means no fresh detected face, not '
                      'proof the room is empty. Separate from speech-time faces; never authorizes speaker '
                      'attribution or enrollment.'),

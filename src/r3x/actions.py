@@ -4,16 +4,66 @@ from collections import deque
 from copy import deepcopy
 
 
+RECENT_ACTS = 4              # Acts shown in the picture of the present.
+RECENT_ACTS_SECONDS = 600.   # Older ones are not "what I just did".
+DONE = {'completed', 'pulses_reached', 'observed', 'simulated', 'performed'}
+
+
+def how_it_went(row: dict) -> str:
+    """An act's outcome from its own receipts, in words; never a reason code."""
+    executor = row.get('motion') or row.get('executor') or {}
+    status = executor.get('status') or executor.get('outcome')
+    if status in DONE:
+        return 'done'
+    if row.get('disposition') == 'abandoned' or status == 'cancelled':
+        return 'stopped before it finished'
+    return "it didn't happen"
+
+
+def act_words(name: str, args: dict) -> str | None:
+    """What an act was, in plain words, from its tool call."""
+    if name == 'drive_base':
+        parts = []
+        for step in args.get('steps') or ():
+            action, target = step.get('action'), (step.get('description') or step.get('target') or '').replace('_', ' ')
+            parts.append({'turn': f"turned {step.get('direction') or ''} {round(step.get('degrees') or 0)} degrees",
+                          'move': f"rolled {step.get('direction') or ''} {step.get('meters') or 0:g} m",
+                          'face': f'turned to face {target or "someone"}',
+                          'approach': f'rolled over to {target or "someone"}',
+                          'find_person': 'turned looking for someone', 'seek': f'went looking for {target or "something"}',
+                          'go_to': f'went to {target or "another spot"}',
+                          'look_around': 'turned to look around the room'}.get(action, str(action)).replace('  ', ' '))
+        return ', then '.join(parts) or None
+    if name == 'set_robot_pose':
+        poses = [p.replace('_', ' ') for p in args.get('poses') or () if isinstance(p, str)]
+        return ('moved: ' + ', then '.join(poses)) if poses else None
+    if name == 'shift_attention':
+        target = args.get('target')
+        return (f'looked {target}' if target in {'left', 'right', 'up', 'down'} else 'looked back at the people'
+                if target == 'people' else 'looked straight ahead' if target == 'forward' else 'looked away')
+    if name == 'set_robot_joints':
+        return 'moved some joints'
+    if name == 'inspect_view':
+        return 'took a close look' + ('' if args.get('direction') in {None, 'current'} else f" {args['direction']}")
+    return None
+
+
 class Actions:
     def __init__(self) -> None:
         self.active: dict | None = None
         self.recent: deque[dict] = deque(maxlen=8)
 
-    def begin(self, request_id: str, kind: str, purpose: str, source_turn_id: str, audience: str, now: float) -> None:
+    def begin(self, request_id: str, kind: str, purpose: str, source_turn_id: str, audience: str, now: float, *,
+              did: str | None = None, why: str | None = None, own: bool = False, asked: str | None = None,
+              general: bool = False) -> None:
+        """did/why/own/asked (owner, November 28): what Rex did in words, his reason, whether it was his own
+        idea, and the person's words it answered. general: an impersonal beat of his own, whose reason any
+        audience may hear; everything else stays with the audience it happened in."""
         if self.active is not None:raise ValueError('ActionAlreadyActive')
         self.active = {'request_id':request_id,'kind':kind,'purpose':purpose,
                        'source_turn_id':source_turn_id,'audience':audience,'started_at':now,
-                       'stage':'executing','executor':None,'resume_policy':'never_automatic'}
+                       'stage':'executing','executor':None,'resume_policy':'never_automatic',
+                       'did':did,'why':why,'own':own,'asked':asked,'general':general}
 
     def observed(self, result: dict) -> None:
         if self.active is None:return
@@ -43,6 +93,24 @@ class Actions:
         return {'active':deepcopy(self.active) if self.active and self.active['audience']==audience else None,
                 'recent':deepcopy([r for r in self.recent if r['audience']==audience]),
                 'meaning':GUIDE['action_continuity']}
+
+    def recent_acts(self, audience: str, now: float, limit: int = RECENT_ACTS) -> list[dict]:
+        """What Rex did lately with his wheels, head and arms, why, and how it went, in words for the picture of
+        the present (owner, November 28). A spoken gesture with a line is the line's feeling, not an act."""
+        from .present import ago
+        rows = [r for r in self.recent if r.get('did') and r['kind'] != 'respond_with_gesture'
+                and now - r['ended_at'] <= RECENT_ACTS_SECONDS and (r['audience'] == audience or r.get('general'))]
+        acts = []
+        for row in rows[-limit:]:
+            act = {'did': row['did'], 'when': ago(now - row['ended_at']),
+                   'whose_idea': 'yours' if row['own'] else 'in reply to what someone said',
+                   'how_it_went': how_it_went(row)}
+            if row.get('why'):
+                act['why'] = row['why']
+            if row.get('asked') and not row['own']:
+                act['their_words'] = row['asked']
+            acts.append(act)
+        return acts
 
     def clear(self) -> None:
         self.active=None;self.recent.clear()

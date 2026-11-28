@@ -1,10 +1,53 @@
 # Current implementation status
 
-Updated November 27, 2026. This is the consolidated
+Updated November 28, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Why he did that: a reason with every move — November 28
+
+Owner, November 28: "if Rex decides to do a movement (lately it's been choosing to dance a lot) ... it can't
+really explain why it did so." Step 1 of the [own-thread proposal](OWN_THREAD_PROPOSAL.md). Nine days of logs
+(57 runs) showed the drive tool's `purpose` and the look tool's `reason` already written on every move but
+never shown back, and worded as system notes ("Follow the offered self-directed exploration beat"); the pose
+tool, which does the arm dances, had no reason at all, and the reply model never saw a step's direction.
+
+- **One reason per move, in his own words.** `drive_base.purpose` and `shift_attention.reason` are now asked
+  for as Rex's own first-person reason, the way he would answer if asked later, never system words.
+  `set_robot_pose` gains `purpose` (null when a person asked for that exact move; scripted poses such as the
+  toast carry none). Each planned step gains a required `purpose` in both planners' wording (OpenAI's in
+  `agency.PLANNER_INSTRUCTIONS`, Claude's in `claude_prompt.py`); the performer keeps it unless it does
+  something else.
+- **Kept with what happened.** The session's action record (`actions.Actions`) now keeps what he did in
+  plain words, his reason, whether it was his own idea, the person's words it answered, and how it went from
+  the receipts (done, stopped before it finished, didn't happen).
+- **Shown back.** The picture of the present carries `rex.recent_acts`: his last four moves within ten
+  minutes. Asked why, he answers from the reason; with none he had no particular reason and must not invent
+  one. A reason stays with the audience it happened in, except an impersonal beat of his own. Spoken
+  gestures (a nod with a line) are left out: they are the line's feeling. Head looks also take the new
+  reason for `rex.looking.why`.
+- Not changed: the looks-only "why" in `rex.looking` stays, because it answers a different question (why his
+  head points there now). No extra model call; a few output tokens per move.
+
+Evidence: synthetic only. 1,895 blocked-I/O checks touched by the change pass, ten new in
+`tests/test_own_reasons.py` (a planned dance's reason reaches the next reply; the performer's own reason
+replaces the planned one; a requested move keeps the person's words and no invented reason; ten-minute
+expiry; private reasons stay with their audience; outcomes in words; gestures left out; plain wording of
+drives and looks; the pose tool's optional reason; a bad planned reason refused). Paid, fictional
+(`tools/check_agency.py --live`, four cases, 11 Terra planner and 36 Luna calls, about $0.53 at most with
+Terra at list rate; private output in `local/validation/own-reasons/`): all 11 plans carried a reason on every
+step, 54 in all, in his voice and tied to the moment ("I want a closer look at the only living thing making an
+effort nearby", "I am not going to badger a stranger who is clearly occupied"), none in system words. The
+performer passed a planned reason on to its pose call.
+
+Found in that probe, not caused by this change and not fixed: on a `look` step the performer chose
+`set_robot_pose look_left`; the existing `OnlyHisOwnVisorThisBeat` rule refuses that, and the refusal fails
+the whole turn (`turn_failed`, ValueError) instead of coming back as a rejected tool. The step was skipped and
+the goal went on.
+
+Not done: no robot run, and no probe of how he answers "why did you do that?" from the record.
 
 ## The toast, Christmas lights, the fortune teller's voice, jingle bells — November 27 (night)
 

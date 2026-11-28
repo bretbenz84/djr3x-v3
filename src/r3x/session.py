@@ -566,13 +566,18 @@ class Session:
                                    'such as idle glance, view, edge or middle, and never claim a reason you were given none of.')
         return looking
 
-    def _right_now(self, faces=()):
-        """Rex's sense of the moment, from the picture of the present (October 14, step 1)."""
+    def _right_now(self, faces=(), audience=None):
+        """Rex's sense of the moment, from the picture of the present (October 14, step 1). audience is the
+        visual-memory audience key of this request: what he did, and why, stays with who was there."""
         names = {p['id']: p['name'] for p in self.state.store.people()}
         rex = {}
         looking = self._looking(faces, names)
         if looking:
             rex['looking'] = looking
+        acts = self.state.actions.recent_acts(audience, self.trace.clock()) if audience is not None else []
+        if acts:
+            # Owner, November 28: asked why he danced, he could not say. What he did lately, and why.
+            rex['recent_acts'] = {'acts': acts, 'meaning': GUIDE['right_now.rex.recent_acts']}
         drive = getattr(self.output, 'drive', None)
         if drive is not None and getattr(drive, 'moving', None) is not None:
             rex['driving_now'] = drive.moving.is_set()
@@ -1779,8 +1784,9 @@ class Session:
                 context['action_continuity'] = self.state.actions.context(visual_memory.audience(context))
             refresh_current_view(context)
             if self.state:
+                from .visual_memory import audience as act_audience
                 context['right_now'] = self._right_now(
-                    context.get('current_view', {}).get('faces', context.get('faces', [])))
+                    context.get('current_view', {}).get('faces', context.get('faces', [])), act_audience(context))
                 if sentry_kind:
                     context['right_now'].pop('someone_new', None)   # The guard deals with strangers its own way.
                 # Kept in the session log so a run can be read back the way Rex saw it.
@@ -2444,8 +2450,17 @@ class Session:
                         cancel.guard = intent_output_valid
                     if result.outcome=='ok' and call.name in {'inspect_view','shift_attention','respond_with_gesture','drive_base','set_robot_pose','set_robot_joints'}:
                         from .visual_memory import audience
+                        from .actions import act_words
+                        heard_words = None if opportunity else (context.get('current_utterance') or
+                                                                (transcript.text if transcript is not None else None))
                         self.state.actions.begin(result.request_id,call.name,call.arguments.get('question') or call.arguments.get('purpose') or
-                            (agency_step or {}).get('instruction') or call.arguments.get('text') or str(call.arguments.get('poses') or call.arguments.get('positions')),turn_id,audience(context),self.trace.clock())
+                            (agency_step or {}).get('instruction') or call.arguments.get('text') or str(call.arguments.get('poses') or call.arguments.get('positions')),turn_id,audience(context),self.trace.clock(),
+                            # Owner, November 28: what he did and why, so "why did you do that?" has an answer.
+                            did=act_words(call.name, call.arguments),
+                            why=(call.arguments.get('purpose') or (call.arguments.get('reason') if call.name == 'shift_attention' else None)
+                                 or (agency_step or {}).get('purpose')),
+                            own=opportunity is not None, asked=(heard_words or '')[:160] or None,
+                            general=bool(agency_step and agency_step.get('scope') == 'general'))
                         action_started=True
                         self.trace.emit('action_started',turn_id=turn_id,request_id=result.request_id,kind=call.name)
                 if agency_step and result.outcome != 'ok':
@@ -2936,7 +2951,8 @@ class Session:
                                 went_dark[0] = True
                             if moved and isinstance(step, str) and step.startswith(('look_', 'tilt_')):
                                 # Why his head is where it is, for when someone asks.
-                                why = ((agency_step or {}).get('instruction') or
+                                why = (call.arguments.get('purpose') or (agency_step or {}).get('purpose') or
+                                       (agency_step or {}).get('instruction') or
                                        ('asked to: ' + (context.get('current_utterance') or transcript.text) if transcript is not None else None))
                                 self.state.present.rex_looked(step.replace('_', ' '), why, self.trace.clock())
                                 if step in LOOK_STEPS and not opportunity and hasattr(self.output.robot, 'keep_requested_look'):

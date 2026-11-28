@@ -94,6 +94,9 @@ def plan_schema():
             'instruction': {'type': 'string', 'minLength': 1, 'maxLength': 240}, 'evidence_ids': refs,
             'wake': wake_schema(),
             'follows_previous': {'type': 'boolean'},
+            # Owner, November 28: asked why he danced, he had no reason to give. Rex's own reason for the
+            # beat, kept with what he did (session.Actions) and shown back in right_now.rex.recent_acts.
+            'purpose': {'type': 'string', 'minLength': 1, 'maxLength': 200},
             # Owner, October 24: a beat that asks one of subject.curiosity.still_unknown names its topic
             # id, so a question he was heard asking is not asked again for a while (curiosity.py).
             'curious_about': {'type': ['string', 'null'], 'maxLength': 80}})}})
@@ -281,6 +284,10 @@ BEATS (steps)
   self-deprecating joke about needing his help to navigate." Moves can be concrete ("Roll over to the painting
   on the left wall and look at it closely"). Put remembered facts the beat needs in its instruction
   (audience scope only). Say so when the beat is silent.
+- purpose is why Rex does the beat, in his own first-person words, the way he would answer if someone asked him
+  afterwards: something he noticed, wanted or felt, tied to this moment and these people. One short sentence,
+  never the instruction again and never system words (beat, plan, goal, lull). A move with no reason he could give
+  is a move not worth planning (owner, November 28: asked why he danced, Rex had nothing to say).
 - follows_previous is true when the beat only makes sense after the previous beat landed: it answers,
   continues or pays off that beat's question, topic or setup. A beat that opens its own topic is false. If
   the previous beat is never heard, a follow-up is dropped, so put anything a later beat relies on early.
@@ -660,8 +667,11 @@ class AgencyPlan:
                 raise ValueError('AgencyEvidenceNotOffered')
         for step in steps:
             if not {'kind', 'instruction', 'evidence_ids', 'wake'} <= set(step) <= {
-                    'kind', 'instruction', 'evidence_ids', 'wake', 'follows_previous', 'curious_about'} or step['kind'] not in capabilities:
+                    'kind', 'instruction', 'evidence_ids', 'wake', 'follows_previous', 'curious_about', 'purpose'} or step['kind'] not in capabilities:
                 raise ValueError('AgencyCapabilityUnavailable')
+            purpose = step.get('purpose')   # Optional for older callers; the planner schema requires it.
+            if purpose is not None and (not isinstance(purpose, str) or not 0 < len(purpose.strip()) <= 200):
+                raise ValueError('InvalidAgencyPurpose')
             if type(step.get('follows_previous', False)) is not bool:
                 raise ValueError('InvalidAgencyStepLink')
             topic = step.get('curious_about')

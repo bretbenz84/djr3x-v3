@@ -786,6 +786,10 @@ BEATS (steps)
   self-deprecating joke about needing his help to navigate." Moves can be concrete ("Roll over to the painting
   on the left wall and look at it closely"). Put remembered facts the beat needs in its instruction
   (audience scope only). Say so when the beat is silent.
+- purpose is why Rex does the beat, in his own first-person words, the way he would answer if someone asked him
+  afterwards: something he noticed, wanted or felt, tied to this moment and these people. One short sentence,
+  never the instruction again and never system words (beat, plan, goal, lull). A move with no reason he could give
+  is a move not worth planning (owner, November 28: asked why he danced, Rex had nothing to say).
 - follows_previous is true when the beat only makes sense after the previous beat landed: it answers,
   continues or pays off that beat's question, topic or setup. A beat that opens its own topic is false. If
   the previous beat is never heard, a follow-up is dropped, so put anything a later beat relies on early.
