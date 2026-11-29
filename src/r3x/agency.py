@@ -91,6 +91,7 @@ ENDED_WORDS = {
     'subject_left': 'the person it was about left',
     'replaced': 'you moved on to something new',
 }
+NEVER_GOT_ITS_MOMENT = 'it never got its moment, so you let it go'
 
 
 def plan_schema():
@@ -220,7 +221,7 @@ WHAT MAKES IT GOOD
   present with a silent beat: start with something they notice.
 - One act, several parts. A drive beat can begin or end with moves of his head, arms and visor: roll over to the
   person and hold out a hand when he gets there, wave and then swivel away, creep up on something and cock his head
-  at it, do a little arm dance on arrival. Write it as ONE drive beat whose instruction says the moves and when
+  at it. Write it as ONE drive beat whose instruction says the moves and when
   (before setting off, or on arrival), not as separate beats that may be let go in between. The arms stay still
   while the wheels turn. Moves on their own, with no trip, stay pose beats (owner, November 28).
 - Varied in pace. Drive steps take a pace (slow, easy, normal). Say in the instruction when a move is a slow
@@ -496,7 +497,9 @@ class AgencyPlan:
                 raise ValueError('MalformedAgencyMemory')
             record['needs_revalidation'] = True
             self.record = record
-            self.goals.extend(g for g in record.get('previous_goals', []) if isinstance(g, dict))
+            # Goals of an earlier run are context for variety only: never what he was "on before this"
+            # (review, November 28: yesterday's goal was offered as the one he had just dropped).
+            self.goals.extend({**g, 'earlier_run': True} for g in record.get('previous_goals', []) if isinstance(g, dict))
             self._retire('restart')
             self.ending = 'restart'  # Saved work informs the next goal; it never runs unrevalidated.
             self._emit('agency_restored', plan_id=record.get('id'))
@@ -586,6 +589,7 @@ class AgencyPlan:
         self.goals.append({'goal_kind': self.record.get('goal_kind'), 'subject': self.record.get('subject'),
             'objective': self.record.get('objective'), 'scope': self.record.get('scope'),
             'subject_person': self.record.get('subject_person'), 'ended': reason,
+            'beats_done': sum(1 for o in self.record.get('outcomes', []) if o.get('status') == 'completed'),
             'beats': [{'kind': o['kind'], 'status': o['status'], 'heard_text': o['heard_text']}
                       for o in self.record.get('outcomes', [])][-6:]})
 
@@ -670,8 +674,12 @@ class AgencyPlan:
         """The goal he finished or dropped last and why, in words; one about a person only on that person's turns."""
         for goal in reversed(self.goals):
             why = ENDED_WORDS.get(goal.get('ended'))
-            if why is None:
-                continue   # A restart or a new session says nothing about what he chose to do.
+            if why is None or goal.get('earlier_run'):
+                return None   # A restart, a new session or an earlier run: nothing he was on just before this.
+            if goal.get('ended') == 'beats_used' and not goal.get('beats_done'):
+                # Review, November 28: every beat skipped or talked over still read "you had done what you set
+                # out to do" (100 of 554 planned beats completed in nine days of runs).
+                why = NEVER_GOT_ITS_MOMENT
             person = goal.get('subject_person')
             if goal.get('scope') == 'audience' and (not person or person != audience_person):
                 return None

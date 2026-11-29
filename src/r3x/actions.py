@@ -15,9 +15,29 @@ def how_it_went(row: dict) -> str:
     status = executor.get('status') or executor.get('outcome')
     if status in DONE:
         return 'done'
+    if status == 'partial':
+        # Review, November 28: a trip blocked after half a metre read "it didn't happen" (10 of 68 baseline trips).
+        return 'got part of the way, then stopped'
     if row.get('disposition') == 'abandoned' or status == 'cancelled':
         return 'stopped before it finished'
     return "it didn't happen"
+
+
+def target_words(step: dict) -> str:
+    """Where a drive step was aimed, in words: its description, else what kind of target it was. Never an
+    internal label (review, November 28: "rolled over to face-7f3a91")."""
+    described, target = (step.get('description') or '').strip(), str(step.get('target') or '')
+    if described:
+        return described
+    if target.startswith('face') or target == 'nearest_person':
+        return 'the person there'
+    if target == 'speaker':
+        return 'the voice'
+    if target.startswith('radar'):
+        return 'someone out of view'
+    if target == 'sought':
+        return 'what you were looking for'
+    return 'something there' if target else ''
 
 
 def act_words(name: str, args: dict) -> str | None:
@@ -25,13 +45,13 @@ def act_words(name: str, args: dict) -> str | None:
     if name == 'drive_base':
         parts = []
         for step in args.get('steps') or ():
-            action, target = step.get('action'), (step.get('description') or step.get('target') or '').replace('_', ' ')
+            action, target = step.get('action'), target_words(step)
             parts.append({'turn': f"turned {step.get('direction') or ''} {round(step.get('degrees') or 0)} degrees",
                           'move': f"rolled {step.get('direction') or ''} {step.get('meters') or 0:g} m",
                           'face': f'turned to face {target or "someone"}',
                           'approach': f'rolled over to {target or "someone"}',
                           'find_person': 'turned looking for someone', 'seek': f'went looking for {target or "something"}',
-                          'go_to': f'went to {target or "another spot"}',
+                          'go_to': f"went to {(step.get('description') or '').strip() or 'another room'}",
                           'look_around': 'turned to look around the room'}.get(action, str(action)).replace('  ', ' '))
         before = [p.replace('_', ' ') for p in args.get('poses_before') or ()]
         after = [p.replace('_', ' ') for p in args.get('poses_after') or ()]
@@ -58,15 +78,16 @@ class Actions:
 
     def begin(self, request_id: str, kind: str, purpose: str, source_turn_id: str, audience: str, now: float, *,
               did: str | None = None, why: str | None = None, own: bool = False, asked: str | None = None,
-              general: bool = False) -> None:
+              general: bool = False, person: str | None = None) -> None:
         """did/why/own/asked (owner, November 28): what Rex did in words, his reason, whether it was his own
-        idea, and the person's words it answered. general: an impersonal beat of his own, whose reason any
-        audience may hear; everything else stays with the audience it happened in."""
+        idea, and the person's words it answered. person: whose private memory this turn could use (the private
+        audience, as for his goals), None when nobody's; general: an impersonal beat of his own with the planner's
+        own reason, which any audience may hear."""
         if self.active is not None:raise ValueError('ActionAlreadyActive')
         self.active = {'request_id':request_id,'kind':kind,'purpose':purpose,
                        'source_turn_id':source_turn_id,'audience':audience,'started_at':now,
                        'stage':'executing','executor':None,'resume_policy':'never_automatic',
-                       'did':did,'why':why,'own':own,'asked':asked,'general':general}
+                       'did':did,'why':why,'own':own,'asked':asked,'general':general,'person':person}
 
     def observed(self, result: dict) -> None:
         if self.active is None:return
@@ -97,12 +118,19 @@ class Actions:
                 'recent':deepcopy([r for r in self.recent if r['audience']==audience]),
                 'meaning':GUIDE['action_continuity']}
 
-    def recent_acts(self, audience: str, now: float, limit: int = RECENT_ACTS) -> list[dict]:
+    def recent_acts(self, person: str | None, now: float, limit: int = RECENT_ACTS) -> list[dict]:
         """What Rex did lately with his wheels, head and arms, why, and how it went, in words for the picture of
-        the present (owner, November 28). A spoken gesture with a line is the line's feeling, not an act."""
+        the present (owner, November 28). A spoken gesture with a line is the line's feeling, not an act.
+
+        person is the private audience of this request. Review, November 28: acts were filed under the faces
+        the camera saw that instant (recognized or a track number), and in ten days of logs that matched between
+        a move and the very next reply 54 of 107 times, so half his moves were already gone one turn later. An act
+        made while somebody's private memory was in play is shown only with that person, as his goals are; one
+        made with nobody's (or an impersonal beat with the planner's reason) holds nothing private."""
         from .present import ago
         rows = [r for r in self.recent if r.get('did') and r['kind'] != 'respond_with_gesture'
-                and now - r['ended_at'] <= RECENT_ACTS_SECONDS and (r['audience'] == audience or r.get('general'))]
+                and now - r['ended_at'] <= RECENT_ACTS_SECONDS
+                and (r.get('general') or r.get('person') is None or r.get('person') == person)]
         acts = []
         for row in rows[-limit:]:
             act = {'did': row['did'], 'when': ago(now - row['ended_at']),

@@ -704,7 +704,7 @@ WHAT MAKES IT GOOD
   present with a silent beat: start with something they notice.
 - One act, several parts. A drive beat can begin or end with moves of his head, arms and visor: roll over to the
   person and hold out a hand when he gets there, wave and then swivel away, creep up on something and cock his head
-  at it, do a little arm dance on arrival. Write it as ONE drive beat whose instruction says the moves and when
+  at it. Write it as ONE drive beat whose instruction says the moves and when
   (before setting off, or on arrival), not as separate beats that may be let go in between. The arms stay still
   while the wheels turn. Moves on their own, with no trip, stay pose beats (owner, November 28).
 - Varied in pace. Drive steps take a pace (slow, easy, normal). Say in the instruction when a move is a slow

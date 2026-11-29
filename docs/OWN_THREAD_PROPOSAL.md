@@ -127,8 +127,10 @@ list, or get company there, so it stops being the default physical bit.
 
 ## Decisions for the owner
 
-1. Go ahead with step 1 alone first? (Recommended: small, and it answers "can't explain why".)
-2. Step 3: is "one after the other in a single act" what was meant by wheels with an arm, or
-   arms moving during the roll?
-3. Step 4: acceptable that he raises more things unprompted, at some cost in planner calls?
-4. Paid probes for steps 1-3 are expected under $2 each; a figure will be quoted before each.
+1. Step 3 was built as "one after the other in a single act" (moves before the wheels start or on
+   arrival). Arms moving during the roll was not built; it would need a new ruling. The owner has not
+   yet said which he meant.
+2. Step 4: acceptable that he raises more things unprompted, at some cost in planner calls?
+
+Settled: steps 1-3 went ahead in order on November 28. Their paid probes cost about $1.45 together
+(figures per probe are in the status document).

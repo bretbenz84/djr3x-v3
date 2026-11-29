@@ -121,6 +121,20 @@ POSE_REFUSALS = {
 }
 
 
+def takes_an_arm(step):
+    """Whether a named move commands anything but the head and visor; unknown counts as an arm."""
+    from .servo_poses import GAZE, GESTURES, HEAD, HEAD_EXPRESSIONS, pose_channels
+    if step in GESTURES:
+        return step not in HEAD_EXPRESSIONS   # wave, arm_dance, finger_wiggle, raise_glass: gestures list no channels.
+    if step in GAZE:
+        return False
+    try:
+        channels = set(pose_channels(step))
+    except Exception:
+        return True
+    return not channels or not channels <= {*HEAD, 3}
+
+
 def pose_refusal(reason):
     """(line, meaning) for a refusal with its own explanation, or None for any other."""
     return next((told for start, told in POSE_REFUSALS.items() if (reason or '').startswith(start)), None)
@@ -491,6 +505,20 @@ class Session:
         self.state.present.rex_looked(where, why, self.trace.clock())
         return arrived
 
+    def _trip_without_unavailable_moves(self, call, context, turn_id):
+        """A trip written with head and arm moves while those are unavailable (a person's pose still held on his
+        own beat, the servos not awake) goes on without them. Review, November 28: the state owner refused the
+        whole plan, so he never rolled, and on his own beat the turn failed."""
+        args = call.arguments
+        if not (args.get('poses_before') or args.get('poses_after')) or context.get('robot_pose_enabled'):
+            return call
+        from dataclasses import replace
+        self.trace.emit('trip_moves_dropped', turn_id=turn_id, reason='RobotPoseUnavailable',
+                        poses_before=args.get('poses_before'), poses_after=args.get('poses_after'))
+        self.history.append({'role': 'developer', 'content': 'The head and arm moves written with this trip were not '
+                             'made: they are unavailable right now. The trip itself goes on.'})
+        return replace(call, arguments={**args, 'poses_before': None, 'poses_after': None})
+
     def _trip_poses(self, poses, when, call, cancel, turn_id, delivery):
         """Moves of the head, arms and visor made with a trip (owner, November 28, OWN_THREAD_PROPOSAL.md step 3):
         before the wheels start or once every step completed, never while they turn (October 24 ruling). Each
@@ -501,8 +529,10 @@ class Session:
         shown_all = []
         if not poses or robot is None:
             return shown_all
-        if when == 'after' and hasattr(robot, 'arms_returned'):
-            robot.arms_returned(cancel)   # The arms swing back from the drive stance first, or an arm move is busy.
+        if when == 'after' and hasattr(robot, 'arms_returned') and any(takes_an_arm(step) for step in poses):
+            # The arms swing back from the drive stance first, or an arm move is refused as busy. A move of the
+            # head or visor alone does not wait (review, November 28: it delayed the arrival line).
+            robot.arms_returned(cancel)
         for index, step in enumerate(poses):
             cancel.check()
             receipt = self.output.execute_pose(step, cancel, f'{turn_id}:{call.call_id}:{when}{index}', hold_pose=False,
@@ -594,18 +624,14 @@ class Session:
                                    'such as idle glance, view, edge or middle, and never claim a reason you were given none of.')
         return looking
 
-    def _right_now(self, faces=(), audience=None):
-        """Rex's sense of the moment, from the picture of the present (October 14, step 1). audience is the
-        visual-memory audience key of this request: what he did, and why, stays with who was there."""
+    def _right_now(self, faces=()):
+        """Rex's sense of the moment, from the picture of the present (October 14, step 1). What he did
+        lately joins it once the private audience of the request is known (_recent_acts)."""
         names = {p['id']: p['name'] for p in self.state.store.people()}
         rex = {}
         looking = self._looking(faces, names)
         if looking:
             rex['looking'] = looking
-        acts = self.state.actions.recent_acts(audience, self.trace.clock()) if audience is not None else []
-        if acts:
-            # Owner, November 28: asked why he danced, he could not say. What he did lately, and why.
-            rex['recent_acts'] = {'acts': acts, 'meaning': GUIDE['right_now.rex.recent_acts']}
         drive = getattr(self.output, 'drive', None)
         if drive is not None and getattr(drive, 'moving', None) is not None:
             rex['driving_now'] = drive.moving.is_set()
@@ -1812,9 +1838,8 @@ class Session:
                 context['action_continuity'] = self.state.actions.context(visual_memory.audience(context))
             refresh_current_view(context)
             if self.state:
-                from .visual_memory import audience as act_audience
                 context['right_now'] = self._right_now(
-                    context.get('current_view', {}).get('faces', context.get('faces', [])), act_audience(context))
+                    context.get('current_view', {}).get('faces', context.get('faces', [])))
                 if sentry_kind:
                     context['right_now'].pop('someone_new', None)   # The guard deals with strangers its own way.
                 # Kept in the session log so a run can be read back the way Rex saw it.
@@ -1885,6 +1910,14 @@ class Session:
                                    ('recent_exchanges','earlier_greetings','interests_and_facts','episodes','current_session_exchanges'))]
             self._audience_bound_output = bool(memory_subject and memory_accessed[0])
             self._memory_subject = memory_subject
+            if self.state and context.get('right_now') is not None:
+                # Owner, November 28: asked why he danced, he could not say. What he did lately, and why, for
+                # the private audience of this request (review: not the faces the camera saw that instant).
+                acts = self.state.actions.recent_acts(memory_subject, self.trace.clock())
+                if acts:
+                    context['right_now'].setdefault('rex', {})['recent_acts'] = {
+                        'acts': acts, 'meaning': GUIDE['right_now.rex.recent_acts']}
+                    self.trace.emit('recent_acts', turn_id=turn_id, acts=acts)   # After the right_now row above.
             if memory_subject and latest_faces:
                 previous_memory_guard = cancel.guard
                 from .faces import VISIBLE_FACE_MAX_AGE
@@ -2401,6 +2434,7 @@ class Session:
                         elif call.name == 'drive_base':
                             from .contracts import ToolResult
                             try:
+                                call = self._trip_without_unavailable_moves(call, context, turn_id)
                                 drive_plan = self.state.propose_drive(call,context,cancel)
                                 result = ToolResult(drive_plan.request_id,'ok','DriveProposed',self.state.store.revision)
                             except ValueError as exc:
@@ -2491,7 +2525,12 @@ class Session:
                             why=(call.arguments.get('purpose') or (call.arguments.get('reason') if call.name == 'shift_attention' else None)
                                  or (agency_step or {}).get('purpose')),
                             own=opportunity is not None, asked=(heard_words or '')[:160] or None,
-                            general=bool(agency_step and agency_step.get('scope') == 'general'))
+                            # Any audience may hear the planner's reason for an impersonal beat; one the performer
+                            # wrote itself, with someone's private memory in front of it, stays with that person.
+                            general=bool(agency_step and agency_step.get('scope') == 'general'
+                                         and call.arguments.get('purpose') in (None, agency_step.get('purpose'))
+                                         and call.name != 'shift_attention'),
+                            person=memory_subject)
                         action_started=True
                         self.trace.emit('action_started',turn_id=turn_id,request_id=result.request_id,kind=call.name)
                 if agency_step and result.outcome != 'ok':
@@ -2821,6 +2860,7 @@ class Session:
                                     from .contracts import ToolResult
                                     try:
                                         with self._lock:
+                                            chosen = self._trip_without_unavailable_moves(chosen, followup.context, turn_id)
                                             next_plan = self.state.propose_drive(chosen,followup.context,cancel)
                                         next_result = ToolResult(next_plan.request_id,'ok','DriveProposed',self.state.store.revision)
                                     except ValueError as exc:
@@ -2877,6 +2917,7 @@ class Session:
                                                 arguments=dict(chosen.arguments))
                                 try:
                                     with self._lock:
+                                        chosen = self._trip_without_unavailable_moves(chosen, followup.context, turn_id)
                                         next_plan = self.state.propose_drive(chosen,followup.context,cancel)
                                     next_result = ToolResult(next_plan.request_id,'ok','DriveProposed',self.state.store.revision)
                                 except ValueError as exc:

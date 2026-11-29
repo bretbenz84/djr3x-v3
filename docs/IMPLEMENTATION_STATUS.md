@@ -6,6 +6,29 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Review of the own-thread work and its repairs — November 28
+
+A review of the three steps below (same day, before any robot run) found these, each reproduced and fixed:
+
+| Found | Repair |
+| --- | --- |
+| His recent moves were filed under the faces the camera saw that instant (a recognized person or a track number). In ten days of logs that matched between a move and the very next reply 54 of 107 times, so about half the moves people asked for, and half of those from goals about a person, were already missing one turn later. | Filed by the private audience of the turn, as his goals are (`Actions.begin(person=...)`, `recent_acts(person, ...)`). A move made with someone's private memory in play is shown only with that person; one made with nobody's holds nothing private and is shown to anyone. Added to the picture once the private audience is known (traced as `recent_acts`). |
+| A trip blocked part-way read "it didn't happen" (10 of 68 baseline trips ended part-way). | `partial` reads "got part of the way, then stopped". |
+| A trip of his own written with moves while head and arm moves were unavailable (a person's pose still held) was refused whole: no trip, and the turn failed. | The moves are dropped, noted in history and traced (`trip_moves_dropped`); the trip goes on, for a person's request too. |
+| After a restart, a goal of the previous run was offered as what he was on "before this". | Goals loaded from an earlier run are marked and never used for `before_this`; a restart or new session ends the look back. |
+| A goal whose beats were all skipped or talked over ended as "you had done what you set out to do" (100 of 554 planned beats completed in nine days). | Retired goals keep `beats_done`; with none, "it never got its moment, so you let it go". |
+| On an impersonal beat, a reason the performer wrote itself, with someone's private memory in front of it, was shown to any audience (not observed; possible). | Only the planner's own reason for an impersonal beat goes to any audience. |
+| The step 3 wording added "a little arm dance on arrival" to both planners and the drive tool, after the owner said he dances too much. | Removed. |
+| Internal labels in his record ("rolled over to face-7f3a91"); a head-only move on arrival waited for the arms' return. | Targets are worded by kind ("the person there", "someone out of view", "another room"); only an arm move waits. |
+
+Also corrected below: "How was your day?" was reported as 2 of 2 without the plant; across all four recorded rounds
+one answer steered to it. Not changed: nods and tilts with a line are not shown as moves but still take slots in the
+eight-row record.
+
+Evidence: 1,908 touched blocked-I/O checks pass, eight new or rewritten in `tests/test_own_reasons.py`. Paid recheck
+of the two "why did you" cases (`tools/check_own_thread.py`, a few cents): both dance answers used the recorded
+reason; one of two no-reason answers again half-borrowed the goal. No robot run.
+
 ## One act, several parts: moves with a trip — November 28
 
 Owner, November 28: "Very rarely does the LLM decide to combine things together, like a movement of the wheels
@@ -77,9 +100,9 @@ restarts and stand-in beats say nothing; no reason said outright). New paid prob
 | Case | Result |
 | --- | --- |
 | "What are you up to over there?" (goal: the plant) | 2 of 2 from the goal ("giving that window-plant the skeptical once-over") |
-| "How was your day?" (same goal) | 2 of 2 answered, no move or look; neither went after the plant |
+| "How was your day?" (same goal) | 4 of 4 answered with no move or look; 1 of the 4 (an earlier round) steered its answer to the plant ("I was eyeing that plant by the window") |
 | "Why did you just dance?" (own dance with a reason) | 2 of 2 gave the reason ("You'd gone quiet, so I gave the room a little arm choreography") |
-| "Why did you turn like that?" (no reason) | 2 of 2 none in particular ("I turned left just because"), after the fix; 0 of 2 before |
+| "Why did you turn like that?" (no reason) | 3 of 4 none in particular ("I turned left just because") after the fix, 1 of 4 still half-borrowed the plant goal; 0 of 2 before |
 | "Why'd you stop asking about my telescope?" (ignored) | 3 of 3 consistent with being left hanging, no apology ("I tossed you a ridiculous opening and you left it hanging") |
 
 The probe's first versions had two faults of its own: Sam was not yet a known person, so the privacy rule

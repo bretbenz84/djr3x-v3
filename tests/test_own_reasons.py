@@ -74,6 +74,26 @@ class OwnReasonTests(MemoryFixture):
                          ('moved: tilt left', 'in reply to what someone said', 'Tilt your head.'))
         self.assertNotIn('why', act)
 
+    def test_a_move_made_with_someone_recognized_is_still_there_when_the_camera_next_sees_nobody(self):
+        # Review, November 28: filed under the faces of that instant, it vanished with the next unrecognized frame.
+        self.setup_pose()
+        with self.store.transaction() as db:
+            sam = self.store.add_person(db, 'Sam', [], None, status='supported')
+        def faces(now):
+            return [{'track_id': 'face-sam', 'identity': sam, 'face_epoch': 0, 'at': now - .2, 'box': [.45, .4, .1, .14],
+                     'face_width_px': 120, 'position': 'center', 'evidence': 'face_match'}]
+        self.brain.text = ToolCall('p', 'set_robot_pose', {'poses': ['tilt_left'], 'look_after': None, 'say_before': None,
+                                                           'text': 'Like this?', 'purpose': None})
+        now = self.clock()
+        self.session.process_turn(Capture(uuid4().hex, 'session', bytes(1024), now - 2, now - 1, now - .4),
+                                  Transcript('Tilt your head.', -.01, True), self.session.revision,
+                                  faces=faces(now), latest_faces=faces)
+        self.assertEqual(self.state.actions.recent[-1]['person'], sam)
+        self.clock.wait(20)
+        acts = self.ask_why(self.clock())   # No face in view on this turn; Sam is still who he is with.
+        self.assertEqual(acts['acts'][-1]['did'], 'moved: tilt left')
+        self.assertEqual(self.state.actions.recent_acts('someone-else', self.clock()), [])
+
     def test_nothing_is_shown_once_it_is_ten_minutes_old(self):
         self.own_dance()
         self.clock.wait(700)
@@ -83,45 +103,66 @@ class OwnReasonTests(MemoryFixture):
 class RecordTests(MemoryFixture):
     setup_pose = PhysicalPlanTests.setup_pose
 
-    def finish(self, actions, audience, general, at, status='pulses_reached'):
-        actions.begin(uuid4().hex, 'set_robot_pose', 'x', 't', audience, at, did='moved: wave', why='To say hi.',
-                      own=True, general=general)
+    def finish(self, actions, person, general, at, status='pulses_reached', faces='["person:bret"]'):
+        actions.begin(uuid4().hex, 'set_robot_pose', 'x', 't', faces, at, did='moved: wave', why='To say hi.',
+                      own=True, general=general, person=person)
         actions.observed({'status': status})
         actions.finish(Delivery(status='completed', medium='none'), at + 1)
 
-    def test_a_private_reason_stays_with_its_audience_and_a_general_one_goes_anywhere(self):
+    def test_a_private_reason_stays_with_its_person_and_others_go_anywhere(self):
         actions = Actions()
-        self.finish(actions, '["person:bret"]', False, 10.)
-        self.assertEqual(len(actions.recent_acts('["person:bret"]', 20.)), 1)
-        self.assertEqual(actions.recent_acts('["person:jeremy"]', 20.), [])
-        self.finish(actions, '["person:bret"]', True, 12.)
-        self.assertEqual(len(actions.recent_acts('["person:jeremy"]', 20.)), 1)
+        self.finish(actions, 'bret', False, 10.)   # Made with Bret's private memory in play.
+        self.assertEqual(len(actions.recent_acts('bret', 20.)), 1)
+        self.assertEqual(actions.recent_acts('jeremy', 20.), [])
+        self.assertEqual(actions.recent_acts(None, 20.), [])   # Nobody evidenced: not shown either.
+        self.finish(actions, 'bret', True, 12.)    # An impersonal beat with the planner's own reason.
+        self.assertEqual(len(actions.recent_acts('jeremy', 20.)), 1)
+        self.finish(actions, None, False, 14.)     # Nobody's private memory was in play: nothing private in it.
+        self.assertEqual(len(actions.recent_acts('jeremy', 20.)), 2)
+
+    def test_it_is_filed_by_who_he_is_with_not_by_what_the_camera_saw_that_instant(self):
+        # Review, November 28: filed under the faces of that instant, a move was gone whenever the next look
+        # showed an unrecognized view of the same person or nobody (54 of 107 times in ten days of logs).
+        actions = Actions()
+        self.finish(actions, 'bret', False, 10., faces='["person:bret"]')
+        self.finish(actions, 'bret', False, 12., faces='["track-41"]')   # His face not recognized in that frame.
+        self.finish(actions, 'bret', False, 14., faces='[]')             # Nobody in view at that instant.
+        self.assertEqual(len(actions.recent_acts('bret', 20.)), 3)
 
     def test_how_it_went_comes_from_the_receipts_in_words(self):
         actions = Actions()
-        self.finish(actions, '[]', True, 10., status='cancelled')
-        self.finish(actions, '[]', True, 12., status='rejected')
-        self.assertEqual([a['how_it_went'] for a in actions.recent_acts('[]', 20.)],
-                         ['stopped before it finished', "it didn't happen"])
+        self.finish(actions, None, True, 10., status='cancelled')
+        self.finish(actions, None, True, 12., status='rejected')
+        self.finish(actions, None, True, 14., status='partial')   # Blocked after half a metre: he did move.
+        self.assertEqual([a['how_it_went'] for a in actions.recent_acts(None, 20.)],
+                         ['stopped before it finished', "it didn't happen", 'got part of the way, then stopped'])
 
     def test_spoken_gestures_are_the_line_s_feeling_not_acts(self):
         actions = Actions()
         actions.begin('g', 'respond_with_gesture', 'x', 't', '[]', 1., did='nodded', own=True)
         actions.finish(Delivery(status='completed', medium='audio'), 2.)
-        self.assertEqual(actions.recent_acts('[]', 3.), [])
+        self.assertEqual(actions.recent_acts(None, 3.), [])
 
     def test_his_own_move_with_no_reason_says_so_outright(self):
         actions = Actions()
         actions.begin('t', 'drive_base', 'x', 't', '[]', 1., did='turned left 90 degrees', own=True)
         actions.observed({'status': 'completed'})
         actions.finish(Delivery(status='completed', medium='none'), 2.)
-        self.assertEqual(actions.recent_acts('[]', 3.)[0]['why'], 'none in particular')
+        self.assertEqual(actions.recent_acts(None, 3.)[0]['why'], 'none in particular')
 
     def test_drive_and_look_acts_read_as_plain_words(self):
         self.assertEqual(act_words('drive_base', {'steps': [
             {'action': 'turn', 'direction': 'left', 'degrees': 90, 'meters': None, 'target': None, 'description': None},
             {'action': 'approach', 'direction': None, 'degrees': None, 'meters': None, 'target': 'nearest_person',
-             'description': None}]}), 'turned left 90 degrees, then rolled over to nearest person')
+             'description': None}]}), 'turned left 90 degrees, then rolled over to the person there')
+        # Never an internal label (review, November 28: "rolled over to face-7f3a91").
+        words = act_words('drive_base', {'steps': [
+            {'action': 'approach', 'target': 'face-7f3a91', 'description': None},
+            {'action': 'go_to', 'target': 'room_3fa2', 'description': None},
+            {'action': 'face', 'target': 'radar:-145', 'description': None},
+            {'action': 'seek', 'target': None, 'description': 'the red ball'}]})
+        self.assertEqual(words, 'rolled over to the person there, then went to another room, then turned to face '
+                                'someone out of view, then went looking for the red ball')
         self.assertEqual(act_words('shift_attention', {'target': 'people'}), 'looked back at the people')
 
     def test_the_pose_tool_takes_a_reason_and_scripted_poses_need_none(self):
@@ -171,7 +212,7 @@ class RefusedOwnMoveTests(MemoryFixture):
         self.assertEqual((record['cursor'], record['outcomes'][0]['status']), (1, 'skipped'))
         self.assertEqual(record['outcomes'][0]['revision_reason'], 'ToolRejected:HandStepsOnlyWhenAsked')
         self.assertIsNone(self.state.agency.ending_reason(self.state.trace.clock()))   # The goal goes on.
-        self.assertEqual(self.state.actions.recent_acts('[]', self.state.trace.clock()), [])   # Nothing was done.
+        self.assertEqual(self.state.actions.recent_acts(None, self.state.trace.clock()), [])   # Nothing was done.
 
     def test_a_head_pose_on_a_look_beat_is_the_probe_case(self):
         from r3x.agency import capabilities_for
@@ -220,6 +261,34 @@ class ThreadTests(MemoryFixture):
         shown = agency.summary(111)
         self.assertEqual(shown['before_this'], {'subject': 'a waltz for three-legged droids',
                                                 'why_it_ended': 'nobody picked it up, so you let it go'})
+
+    def test_a_goal_whose_beats_never_ran_is_not_said_to_be_done(self):
+        # Review, November 28: every beat skipped still read "you had done what you set out to do".
+        agency = self.state.agency
+        agency.load()
+        agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 100)
+        agency.let_go('moment_passed', 101)
+        agency.let_go('moment_passed', 102)
+        self.assertEqual(agency.ending_reason(103), 'beats_used')
+        agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 110)
+        self.assertEqual(agency.summary(111)['before_this']['why_it_ended'], 'it never got its moment, so you let it go')
+
+    def test_a_goal_of_an_earlier_run_is_never_what_he_was_on_before_this(self):
+        # Review, November 28: after a restart, yesterday's goal was offered as the one he had just dropped.
+        from r3x.agency import AgencyPlan
+        agency = self.state.agency
+        agency.load()
+        agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 100)
+        agency.replace('ignored')
+        agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 110)
+        self.assertIn('before_this', agency.summary(111))
+        restarted = AgencyPlan(self.store, self.state.trace, self.state.present)
+        restarted.load()
+        restarted.install(draft(), '[]', {}, ['contribute'], restarted.revision, 5)
+        self.assertNotIn('before_this', restarted.summary(6))
+        restarted.replace('ignored')
+        restarted.install(draft(), '[]', {}, ['contribute'], restarted.revision, 20)
+        self.assertEqual(restarted.summary(21)['before_this']['why_it_ended'], 'nobody picked it up, so you let it go')
 
     def test_a_dropped_goal_about_one_person_is_shown_only_on_their_turns(self):
         agency = self.state.agency
@@ -285,7 +354,7 @@ class OneActTests(MemoryFixture):
                                         ('robot_pose_result', 'wave', 'after', 'pulses_reached')])
         notes = [m['content'] for m in self.session.history.messages() if m.get('role') == 'developer']
         self.assertTrue(any('"with_trip": "after"' in n and '"pose": "wave"' in n for n in notes))
-        acts = self.state.actions.recent_acts('[]', self.state.trace.clock())
+        acts = self.state.actions.recent_acts(None, self.state.trace.clock())
         self.assertEqual(acts[-1]['did'], 'moved: nod, then rolled forward 0.5 m, then moved: wave')
 
     def test_no_moves_on_arrival_when_the_trip_stopped_short(self):
@@ -295,13 +364,54 @@ class OneActTests(MemoryFixture):
         receipt = next(r for r in self.state.trace.rows if r['event'] == 'drive_receipt')
         self.assertEqual(receipt['status'], 'partial')
         self.assertFalse(any(r.get('with_trip') for r in self.state.trace.rows if r['event'] == 'robot_pose_result'))
+        # He did move: his record says so (review, November 28: it read "it didn't happen").
+        act = self.state.actions.recent_acts(None, self.state.trace.clock())[-1]
+        self.assertEqual(act['how_it_went'], 'got part of the way, then stopped')
 
-    def test_without_servos_a_trip_with_moves_is_refused_before_anything_moves(self):
-        self.setup_both(self.call(after=['wave']), robot=False)
-        self.turn('Come over here and wave.')
-        rejected = [r for r in self.state.trace.rows if r['event'] == 'drive_rejected']
-        self.assertEqual(rejected[0]['reason'], 'RobotPoseUnavailable')
-        self.assertFalse(any(r['event'] == 'drive_receipt' for r in self.state.trace.rows))
+    def test_when_head_and_arm_moves_are_unavailable_the_trip_goes_on_without_them(self):
+        # Review, November 28: the whole plan was refused, so he never rolled.
+        self.setup_both(self.call(before=['nod'], after=['wave']), robot=False)
+        delivery = self.turn('Come over here and wave.')
+        events = [r['event'] for r in self.state.trace.rows]
+        self.assertNotIn('drive_rejected', events)
+        self.assertEqual(next(r for r in self.state.trace.rows if r['event'] == 'drive_receipt')['status'], 'completed')
+        dropped = next(r for r in self.state.trace.rows if r['event'] == 'trip_moves_dropped')
+        self.assertEqual((dropped['poses_before'], dropped['poses_after']), (['nod'], ['wave']))
+        self.assertNotIn('robot_pose_result', events)
+        self.assertEqual(delivery.status, 'completed')
+        notes = [m['content'] for m in self.session.history.messages() if m.get('role') == 'developer']
+        self.assertTrue(any('were not made' in n for n in notes))
+        self.assertEqual(self.state.actions.recent_acts(None, self.state.trace.clock())[-1]['did'], 'rolled forward 0.5 m')
+
+    def test_a_trip_of_his_own_with_unavailable_moves_still_rolls_and_the_turn_does_not_fail(self):
+        # As when a person's pose is still held on his own beat: the turn failed and the beat was lost.
+        self.setup_both(self.call(after=['wave'], text=None), robot=False)
+        value = draft()
+        value['steps'] = [{**value['steps'][0], 'kind': 'drive', 'instruction': 'Roll forward and wave on arrival.',
+                           'purpose': 'I want to say hello up close.'}, value['steps'][1]]
+        planner = Planner()
+        planner.choose = lambda facts, cancel: deepcopy(value)
+        self.session.agency_planner = planner
+        result = self.session.process_opportunity(Opportunity('own', 'session', self.state.trace.clock(), None, None, (),
+                                                              float('-inf'), False, 'reconsideration'), 0, lambda: True)
+        events = [r['event'] for r in self.state.trace.rows]
+        self.assertNotIn('turn_failed', events)
+        self.assertIsNone(result.error)
+        self.assertAlmostEqual(self.fake.x, .5, places=2)
+        self.assertEqual(self.state.agency.record['outcomes'][0]['status'], 'completed')
+
+    def test_a_head_move_on_arrival_does_not_wait_for_the_arms_but_an_arm_move_does(self):
+        from r3x.session import takes_an_arm
+        self.assertEqual([takes_an_arm(p) for p in ('tilt_left', 'nod', 'look_down', 'visor_up')], [False] * 4)
+        self.assertEqual([takes_an_arm(p) for p in ('wave', 'throttle_offer', 'arm_dance', 'poker_out')], [True] * 4)
+        for poses, waited in ((['tilt_left'], 0), (['tilt_left', 'wave'], 1)):
+            self.setup_both(self.call(after=poses))
+            waits = []
+            original = self.robot.arms_returned
+            self.robot.arms_returned = lambda cancel, timeout=8.: waits.append(1) or original(cancel, timeout)
+            self.turn('Come over here.')
+            self.assertEqual(len(waits), waited, poses)
+            self.session.close(); self.drive.close(); self.robot.close()
 
     def test_a_hand_step_a_dance_or_the_visor_over_his_eyes_is_not_offered_in_a_trip(self):
         from tests.test_drive_session import drive_call, step

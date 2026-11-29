@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from r3x.adapters.hosted import OpenAIBrain
-from r3x.contracts import Capture, Cancellation, ToolCall, Transcript
+from r3x.contracts import Capture, Transcript
 from r3x.memory import Memory
 from r3x.output import Delivery, OutputOwner
 from r3x.scenario import SyntheticSink, SyntheticTTS
@@ -114,7 +114,7 @@ def run(case, key, folder, round_=0):
             if act:
                 now = trace.clock()
                 state.actions.begin(uuid4().hex, 'set_robot_pose', 'probe', 'probe', '[]', now - 8, did=act[0], why=act[1],
-                                    own=True, general=True)
+                                    own=True, person=sam)   # With Sam's private memory in play, as on a goal about him.
                 state.actions.observed({'status': 'pulses_reached'})
                 state.actions.finish(Delivery(status='completed', medium='none'), now - 6)
             time.sleep(2)
