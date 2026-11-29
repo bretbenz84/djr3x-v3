@@ -1,8 +1,9 @@
 # Rex's own thread (proposal)
 
-Status, November 28, 2026: **steps 1 and 2 are implemented in software**
+Status, November 28, 2026: **steps 1-3 are implemented in software**
 ([step 1](IMPLEMENTATION_STATUS.md#why-he-did-that-a-reason-with-every-move--november-28),
-[step 2](IMPLEMENTATION_STATUS.md#what-hes-up-to-his-own-thread-on-every-reply--november-28)); steps 3-4 remain a proposal. It
+[step 2](IMPLEMENTATION_STATUS.md#what-hes-up-to-his-own-thread-on-every-reply--november-28),
+[step 3](IMPLEMENTATION_STATUS.md#one-act-several-parts-moves-with-a-trip--november-28)); step 4 remains a proposal. It
 follows the owner's November 28 review request ("a missing intelligence that can tie everything
 together ... it's always reacting ... it can't really explain why it did so"). Each step needs
 the owner's go-ahead; the open decisions are listed at the end.
@@ -93,6 +94,13 @@ Arms in motion during a drive would need a new ruling and clearance work, and is
 
 Check: the full action probe (wording changes to the wheel tool have broken turns before), then
 a floor run. Measure: combined acts the model composes itself (today: none possible).
+
+As built: rather than pose steps inside the wheel list, the drive tool gained `poses_before` (moves just
+before the wheels start) and `poses_after` (moves once every step completed), up to four each. That keeps the
+drive plan, its limits, receipts and replans untouched, and matches the ruling exactly: nothing moves an arm
+mid-roll. Hand steps, the toast, a dance and the visor over his eyes are not offered in a trip. A move that
+cannot run is skipped and the trip goes on; after the trip the arms' return from their drive stance is waited
+for first, or an arm move would be refused as busy.
 
 ## Step 4: things he noticed
 

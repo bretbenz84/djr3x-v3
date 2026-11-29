@@ -491,6 +491,34 @@ class Session:
         self.state.present.rex_looked(where, why, self.trace.clock())
         return arrived
 
+    def _trip_poses(self, poses, when, call, cancel, turn_id, delivery):
+        """Moves of the head, arms and visor made with a trip (owner, November 28, OWN_THREAD_PROPOSAL.md step 3):
+        before the wheels start or once every step completed, never while they turn (October 24 ruling). Each
+        goes through the one servo owner and its checks and runs after the previous arrives; the first that
+        cannot run ends these moves, and the trip itself goes on. Receipts go to history like a pose's."""
+        from dataclasses import asdict
+        robot = getattr(self.output, 'robot', None)
+        shown_all = []
+        if not poses or robot is None:
+            return shown_all
+        if when == 'after' and hasattr(robot, 'arms_returned'):
+            robot.arms_returned(cancel)   # The arms swing back from the drive stance first, or an arm move is busy.
+        for index, step in enumerate(poses):
+            cancel.check()
+            receipt = self.output.execute_pose(step, cancel, f'{turn_id}:{call.call_id}:{when}{index}', hold_pose=False,
+                                               delivery=delivery, turn_id=turn_id)
+            shown = {'pose': step, 'with_trip': when, **asdict(receipt)}
+            if pose_refusal(receipt.reason):
+                shown['meaning'] = pose_refusal(receipt.reason)[1]
+            self.trace.emit('robot_pose_result', turn_id=turn_id, pose=step, with_trip=when, **asdict(receipt))
+            self.history.append({'role': 'developer', 'content': 'Robot pose controller receipt: ' + json.dumps(shown)})
+            shown_all.append(shown)
+            if receipt.status != 'pulses_reached':
+                break
+            if step.startswith(('look_', 'tilt_')):
+                self.state.present.rex_looked(step.replace('_', ' '), call.arguments.get('purpose'), self.trace.clock())
+        return shown_all
+
     def _looking(self, faces, names):
         """Where Rex's head points, why, and what sits in the middle of his view and where the people
         are in it. October 14 (1662b007): his own plan tipped his head up; asked "what are you looking
@@ -2720,6 +2748,10 @@ class Session:
                             if rolling_line and len(plain_text(rolling_line).split()) > ROLLING_WORDS:
                                 speak(rolling_line)
                                 rolling_line = None
+                            if args.get('poses_before'):
+                                # One act of several parts (owner, November 28): a wave as he sets off.
+                                self.motion_committed = True   # His own moves may reframe his view, as the trip will.
+                                self._trip_poses(args['poses_before'], 'before', call, cancel, turn_id, delivery)
                             drive_action = DriveAction(drive_plan)
                             drive_noted = False
                             # Once started, re-identified faces from the moving camera no longer
@@ -2752,6 +2784,9 @@ class Session:
                             self.history.append({'role':'developer','content':
                                 'Drive controller receipt (firmware/odometry/IMU, not visual confirmation): '+json.dumps(receipt)})
                             cancel.check()
+                        if receipt and receipt['status'] == 'completed' and args.get('poses_after'):
+                            # A hand held out on reaching someone (owner, November 28), before any look or arrival line.
+                            self._trip_poses(args['poses_after'], 'after', call, cancel, turn_id, delivery)
                         if receipt and receipt['status'] in {'completed','partial'} and args['look_after']:
                             from .inspection import InspectionRequest
                             with self._lock:

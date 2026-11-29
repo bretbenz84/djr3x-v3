@@ -421,6 +421,10 @@ class CoreState:
         origin = drive['origin']
         limits = LIMITS[origin]
         args = call.arguments
+        if (args.get('poses_before') or args.get('poses_after')) and not context.get('robot_pose_enabled'):
+            # Owner, November 28 (one act of several parts): moves with a trip need the servos, as a pose does;
+            # a person's held pose blocks his own, as it does for set_robot_pose.
+            raise ValueError('RobotPoseUnavailable')
         offered = {t['target_id']: t for t in drive['targets']}
         if origin == 'self_initiated' and self._keeping_requested_position(drive, args['steps'], offered):
             raise ValueError('KeepingRequestedPosition')

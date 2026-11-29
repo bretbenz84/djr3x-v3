@@ -6,6 +6,49 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## One act, several parts: moves with a trip — November 28
+
+Owner, November 28: "Very rarely does the LLM decide to combine things together, like a movement of the wheels
+with an arm. We tend to have to program that as python." Step 3 of the [own-thread proposal](OWN_THREAD_PROPOSAL.md).
+The model makes one tool call per turn, the wheel tool had no arms in it and the pose tool never moves the wheels,
+so a roll ending in a reach could not be written.
+
+- **The drive tool takes moves.** `drive_base` gains `poses_before` (moves that belong to leaving, made just before
+  the wheels start: a wave goodbye) and `poses_after` (moves for when he gets there, made once every step
+  completed: the high five or held-out hand, a head tilt at what he rolled to). Up to four each, from the named
+  poses, gestures and looks. Not offered: hand steps (holding things), the toast, the dance and the visor over his
+  eyes, which have lifecycles of their own or would blind him. The pose tool's description says a move together
+  with a trip is one drive plan.
+- **Nothing moves an arm mid-roll** (October 24 ruling): moves come before or after, never while the wheels turn.
+  After a trip the arms' return from their drive stance is waited for first; without that an arm move was refused
+  as busy. Moves on arrival are never made when the trip stopped short.
+- **Same owners and checks.** Each move goes through the one servo owner after the previous arrives; an arm kept
+  tucked beside an obstacle stays tucked; a move that cannot run is skipped, its receipt in history, and the trip
+  goes on. Without servos a trip with moves is refused before anything moves (`RobotPoseUnavailable`). The drive
+  plan, its limits, receipts and replans are unchanged. His recent acts read "moved: nod, then rolled forward
+  0.5 m, then moved: wave".
+- **Planner wording** (both copies): a drive beat may begin or end with moves, written as one beat, not two that may
+  be let go in between.
+
+Evidence: 1,902 touched blocked-I/O checks pass, four new in `tests/test_own_reasons.py` with the simulated base and
+servos (a nod before, the trip, a wave after, in that order; no arrival moves after a stopped trip; refused without
+servos; the excluded moves are not accepted). Paid, fictional, `gpt-6-luna` and `gpt-5.6-terra`, about $0.72 in all:
+
+- `tools/check_drive_planning.py`, which now offers the pose tool as on the robot (stand-in servos) and has three
+  composed requests. Turns: 15 of 15 "turn left" requests across both runs were wheel turns with no extra moves.
+  Composed: 4 of 6 on the first wording; after the slot and pose-tool sentences, the move was in the right place 9
+  of 9 times ("Come over here and give me a high five" -> approach, then `throttle_high_five` after), with 7 of 9
+  passing in full; the two others were trips refused for targets this synthetic room does not offer. Older cases
+  that fail (`stacked_spin_back_come`, `come_here_from_behind`, `closer_look_path_blocked`, `why_did_you_do_that`,
+  `question_about_driving`) failed as often on the last commit without this change (2 of 10 both ways); several of
+  their scores expect turn-by-turn plans the drive tool no longer asks for.
+- `tools/check_agency.py --live`: 2 of 11 planned drive beats carried a move ("Roll easily toward the visitor and
+  stop about 1.2 meters away; offer a hand on arrival"); the performer wrote it as one `drive_base` with
+  `poses_after: ['throttle_offer']`, and the hand went out after the trip (`pulses_reached` on stand-in servos).
+
+Not done: no robot run. Whether the arm-return wait is long enough on the real arms, how a held-out hand after an
+approach reads to a person, and how often he composes in a real room are unmeasured.
+
 ## What he's up to: his own thread on every reply — November 28
 
 Step 2 of the [own-thread proposal](OWN_THREAD_PROPOSAL.md). The planner has written a first-person

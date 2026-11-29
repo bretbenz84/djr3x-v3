@@ -33,6 +33,9 @@ def act_words(name: str, args: dict) -> str | None:
                           'find_person': 'turned looking for someone', 'seek': f'went looking for {target or "something"}',
                           'go_to': f'went to {target or "another spot"}',
                           'look_around': 'turned to look around the room'}.get(action, str(action)).replace('  ', ' '))
+        before = [p.replace('_', ' ') for p in args.get('poses_before') or ()]
+        after = [p.replace('_', ' ') for p in args.get('poses_after') or ()]
+        parts = [*(['moved: ' + ', '.join(before)] if before else []), *parts, *(['moved: ' + ', '.join(after)] if after else [])]
         return ', then '.join(parts) or None
     if name == 'set_robot_pose':
         poses = [p.replace('_', ' ') for p in args.get('poses') or () if isinstance(p, str)]

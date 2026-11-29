@@ -218,6 +218,11 @@ WHAT MAKES IT GOOD
   seem alive. He can also talk while he rolls: a drive beat may ask for a short line on the move (a boast
   mid-lap, a whispered aside while creeping up on something). Do not open a goal for a person who is
   present with a silent beat: start with something they notice.
+- One act, several parts. A drive beat can begin or end with moves of his head, arms and visor: roll over to the
+  person and hold out a hand when he gets there, wave and then swivel away, creep up on something and cock his head
+  at it, do a little arm dance on arrival. Write it as ONE drive beat whose instruction says the moves and when
+  (before setting off, or on arrival), not as separate beats that may be let go in between. The arms stay still
+  while the wheels turn. Moves on their own, with no trip, stay pose beats (owner, November 28).
 - Varied in pace. Drive steps take a pace (slow, easy, normal). Say in the instruction when a move is a slow
   stroll, a lazy swivel or a careful creep instead of a brisk roll; not every move is the same speed.
 - Eyes. By himself Rex follows people's faces. A look_* pose or a look beat points his head where you choose,

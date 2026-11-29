@@ -243,3 +243,71 @@ class ThreadTests(MemoryFixture):
         shown = agency.summary(111)
         self.assertNotIn('in_your_words', shown)
         self.assertNotIn('before_this', shown)
+
+
+class OneActTests(MemoryFixture):
+    """Step 3 (owner, November 28): one act of several parts. A trip may begin and end with moves of the head, arms
+    and visor, through the one servo owner; the arms never move while the wheels turn (October 24 ruling)."""
+    from tests import test_drive_session as _drive
+    setup_drive = _drive.DriveSessionTests.setup_drive
+    turn = _drive.DriveSessionTests.turn
+
+    def setup_both(self, call, robot=True):
+        from r3x.robot_servos import RobotServos
+        from tests.test_servos import Clock as ServoClock, PulsePort
+        self.setup_drive(call)
+        if robot:
+            servo_clock, self.port = ServoClock(), PulsePort()
+            self.robot = RobotServos('fake', open_port=lambda: self.port, clock=servo_clock, wait=servo_clock.wait)
+            self.robot.owner.wait = servo_clock.wait
+            self.robot.start()
+            self.robot.open_eyes()
+            self.addCleanup(self.robot.close)
+            self.output.robot = self.robot
+            self.drive.servos = self.robot
+
+    def order(self):
+        return [(r['event'], r.get('pose'), r.get('with_trip'), r.get('status')) for r in self.state.trace.rows
+                if r['event'] in {'robot_pose_result', 'drive_receipt'}]
+
+    def call(self, before=None, after=None, meters=.5, text='On my way.'):
+        from tests.test_drive_session import drive_call, step
+        call = drive_call(step('move', meters=meters), text=text)
+        call.arguments.update(poses_before=before, poses_after=after)
+        return call
+
+    def test_a_nod_as_he_sets_off_and_a_wave_on_arrival_come_in_order_around_the_trip(self):
+        self.setup_both(self.call(before=['nod'], after=['wave']))
+        delivery = self.turn('Come over here and say hi.')
+        self.assertEqual(delivery.status, 'completed')
+        self.assertEqual(self.order(), [('robot_pose_result', 'nod', 'before', 'pulses_reached'),
+                                        ('drive_receipt', None, None, 'completed'),
+                                        ('robot_pose_result', 'wave', 'after', 'pulses_reached')])
+        notes = [m['content'] for m in self.session.history.messages() if m.get('role') == 'developer']
+        self.assertTrue(any('"with_trip": "after"' in n and '"pose": "wave"' in n for n in notes))
+        acts = self.state.actions.recent_acts('[]', self.state.trace.clock())
+        self.assertEqual(acts[-1]['did'], 'moved: nod, then rolled forward 0.5 m, then moved: wave')
+
+    def test_no_moves_on_arrival_when_the_trip_stopped_short(self):
+        self.setup_both(self.call(after=['wave'], meters=1.))
+        self.fake.block_after = .2   # Something in the way after a few inches.
+        self.turn('Come over here.')
+        receipt = next(r for r in self.state.trace.rows if r['event'] == 'drive_receipt')
+        self.assertEqual(receipt['status'], 'partial')
+        self.assertFalse(any(r.get('with_trip') for r in self.state.trace.rows if r['event'] == 'robot_pose_result'))
+
+    def test_without_servos_a_trip_with_moves_is_refused_before_anything_moves(self):
+        self.setup_both(self.call(after=['wave']), robot=False)
+        self.turn('Come over here and wave.')
+        rejected = [r for r in self.state.trace.rows if r['event'] == 'drive_rejected']
+        self.assertEqual(rejected[0]['reason'], 'RobotPoseUnavailable')
+        self.assertFalse(any(r['event'] == 'drive_receipt' for r in self.state.trace.rows))
+
+    def test_a_hand_step_a_dance_or_the_visor_over_his_eyes_is_not_offered_in_a_trip(self):
+        from tests.test_drive_session import drive_call, step
+        args = drive_call(step('move', meters=.5)).arguments
+        validate('drive_base', {**args, 'poses_before': ['wave'], 'poses_after': ['throttle_offer', 'tilt_left']})
+        validate('drive_base', args)   # Older callers send neither.
+        for bad in (['hand_take'], ['dance'], ['visor_down'], ['glass_up'], ['wave'] * 5):
+            with self.assertRaises(ValueError, msg=bad):
+                validate('drive_base', {**args, 'poses_after': bad})

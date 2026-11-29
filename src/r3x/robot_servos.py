@@ -724,6 +724,17 @@ class RobotServos:
         self._start_arm_return(kept & frozenset(still_blocked))
         return True
 
+    def arms_returned(self, cancel, timeout=8.):
+        """Wait for the arms' return from their drive stance, so a move made on arrival is not refused as busy
+        (owner, November 28: a trip that ends in a held-out hand). True once they are back; a stop ends the wait."""
+        worker = self._arm_return
+        for _ in range(max(1, round(timeout / .05))):   # Counted in joins: a test clock may not advance.
+            if worker is None or not worker.is_alive():
+                return True
+            cancel.check()
+            worker.join(.05)
+        return worker is None or not worker.is_alive()
+
     def _start_arm_return(self, keep):
         import threading
         self.owner.begin_arm_return()

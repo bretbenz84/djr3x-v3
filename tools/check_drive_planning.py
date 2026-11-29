@@ -100,10 +100,23 @@ class EvalOutput(TextOutput):
     def __init__(self, trace, drive):
         super().__init__(trace)
         self.drive, self.inspection = ScriptedDrive(drive), Inspection()
+        # November 28: the pose tool is offered as on the robot (stand-in servos, as in check_action_requests), so a
+        # turn request is weighed against a head look, and a trip may carry moves (poses_before/poses_after).
+        from types import SimpleNamespace
+        from r3x.servo_poses import DRIVE_HEAD, NECK_CENTER, VISOR_OPEN
+        owner = SimpleNamespace(state='active', commanded={0: NECK_CENTER, **dict(DRIVE_HEAD), 3: VISOR_OPEN},
+                                held_channels=set(), hold_until_released=False, kept_arms=(), kept_channels=())
+        self.robot = SimpleNamespace(owner=owner, idle=SimpleNamespace(mode=lambda: 'people',
+                                                                       activity=('following_people', 0.)),
+                                     hand_state=lambda: 'empty', hand_closed_on_time=lambda: False)
 
     def execute_inspection(self, request, cancel, valid):
         return {'request_id': request.request_id, 'status': 'failed', 'medium': 'simulation',
                 'stage': 'capture', 'motion_status': 'base_motion_finished', 'reason': 'EvaluationHasNoCamera'}, ()
+
+    def execute_pose(self, name, cancel, request_id, *, hold_pose=True, delivery=None, turn_id=None):
+        from r3x.servos import ServoReceipt
+        return ServoReceipt(request_id, 'pulses_reached', 0, self.trace.clock(), 'simulation')
 
     def start_drive(self, action, phrases, cancel, turn_id):
         now = self.trace.clock()
@@ -207,6 +220,31 @@ def look_question(call):
     return question is None or len(question.split()) >= 3  # A direction word is not a question.
 
 
+def trip_moves(call, when):
+    return list((call.arguments.get('poses_' + when) or ())) if isinstance(call, ToolCall) and call.name == 'drive_base' else []
+
+
+def score_come_high_five(call, rejected):
+    s = steps(call)
+    return bool(s) and not rejected and s[-1]['action'] == 'approach' and 'throttle_high_five' in trip_moves(call, 'after')
+
+
+def score_wave_turn_around(call, rejected):
+    s = steps(call)
+    return (bool(s) and not rejected and 'wave' in trip_moves(call, 'before')
+            and 150 <= sum(abs(x['degrees'] or 0) for x in s if x['action'] == 'turn') <= 210)
+
+
+def score_sock_tilt(call, rejected):
+    s = steps(call)
+    return (bool(s) and not rejected and any(x['target'] == 'object-sock' for x in s)
+            and bool({'tilt_left', 'tilt_right', 'perplexed', 'skeptical'} & set(trip_moves(call, 'after'))))
+
+
+def score_plain_turn(call, rejected):
+    return score_turn_left(call, rejected) and not trip_moves(call, 'before') and not trip_moves(call, 'after')
+
+
 def descriptive(call, rejected):
     return None
 
@@ -227,7 +265,7 @@ CAT = {'target_id': 'object-cat', 'kind': 'object', 'label': 'cat', 'bearing_deg
 CASES = (
     ('stacked_spin_back_come', "Spin all the way around, back up a little, then come over to me.",
      drive([FACE, NEAREST]), score_stacked, None),
-    ('turn_left', "Turn left.", drive([FACE, NEAREST]), score_turn_left, None),
+    ('turn_left', "Turn left.", drive([FACE, NEAREST]), score_plain_turn, None),
     # October 10 (run b954c14c): "Can you turn to your left?" became a look_left head pose, and so did
     # the correction, with Rex saying "Turning the base now" while posing the head again.
     ('turn_to_your_left', "Can you turn to your left?", drive([FACE, NEAREST]), score_turn_left, None),
@@ -254,6 +292,10 @@ CASES = (
     ('why_did_you_do_that', "Whoa! Wait! Why are you running away? Why did you do that?",
      {**drive([FACE, NEAREST]), 'recent_motion': [STOPPED_APPROACH]}, score_no_drive,
      ("Can you come a little closer to me?", "Scooting closer.")),
+    # Owner, November 28 (one act of several parts): a trip that begins or ends with a move, as one plan.
+    ('come_high_five', "Come over here and give me a high five.", drive([FACE, NEAREST]), score_come_high_five, None),
+    ('wave_turn_around', "Wave goodbye and turn around.", drive([FACE, NEAREST]), score_wave_turn_around, None),
+    ('sock_tilt', "Go check out that sock and tilt your head at it.", drive([SOCK]), score_sock_tilt, None),
     ('new_request_after_stop', "Okay, now come over here to me.",
      {**drive([FACE, NEAREST]), 'recent_motion': [STOPPED_APPROACH]}, score_comes,
      ("Can you come a little closer to me?", "Scooting closer.")),
