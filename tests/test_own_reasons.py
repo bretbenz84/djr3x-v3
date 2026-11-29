@@ -4,6 +4,7 @@ What he did with his wheels, head and arms is kept with his reason and how it we
 in right_now.rex.recent_acts. Fake serial, fake clock and scripted model calls only: whether the reply model
 answers "why?" well from it is a paid probe's job."""
 from copy import deepcopy
+import json
 from uuid import uuid4
 
 from r3x.actions import Actions, act_words
@@ -14,6 +15,7 @@ from r3x.proactive import Opportunity
 from r3x.semantics import validate
 from tests.test_agency_companion import PhysicalPlanTests
 from tests.test_memory_core import MemoryFixture
+from tests import test_agency_plan
 from tests.test_agency_plan import Planner, draft
 
 REASON = 'Bret had gone quiet, so I tried to cheer the room up with my moves.'
@@ -52,7 +54,7 @@ class OwnReasonTests(MemoryFixture):
         self.assertEqual((act['did'], act['whose_idea'], act['why'], act['how_it_went']),
                          ('moved: arm dance', 'yours', REASON, 'done'))
         self.assertNotIn('their_words', act)
-        self.assertIn('never invent one', acts['meaning'])
+        self.assertIn('never borrow one', acts['meaning'])
         self.assertIn('purpose', plan_schema()['properties']['steps']['items']['required'])
         self.assertEqual(len(planner.requests), 1)
 
@@ -107,6 +109,13 @@ class RecordTests(MemoryFixture):
         actions.begin('g', 'respond_with_gesture', 'x', 't', '[]', 1., did='nodded', own=True)
         actions.finish(Delivery(status='completed', medium='audio'), 2.)
         self.assertEqual(actions.recent_acts('[]', 3.), [])
+
+    def test_his_own_move_with_no_reason_says_so_outright(self):
+        actions = Actions()
+        actions.begin('t', 'drive_base', 'x', 't', '[]', 1., did='turned left 90 degrees', own=True)
+        actions.observed({'status': 'completed'})
+        actions.finish(Delivery(status='completed', medium='none'), 2.)
+        self.assertEqual(actions.recent_acts('[]', 3.)[0]['why'], 'none in particular')
 
     def test_drive_and_look_acts_read_as_plain_words(self):
         self.assertEqual(act_words('drive_base', {'steps': [
@@ -173,3 +182,64 @@ class RefusedOwnMoveTests(MemoryFixture):
         self.assertNotIn('turn_failed', [r['event'] for r in self.state.trace.rows])
         self.assertEqual(result.status, 'suppressed')
 
+
+
+class ThreadTests(MemoryFixture):
+    """Step 2 (owner, November 28): the reply sees what Rex is up to in his own words, how long, and what he dropped
+    before it and why. Never a beat's direction: shown one on October 3, he performed it instead of answering."""
+    setup_owner = test_agency_plan.PlanTests.setup_owner
+    tick = test_agency_plan.PlanTests.tick
+
+    def human(self, text):
+        at = self.trace.at + 10
+        self.trace.at = at
+        self.session.process_turn(Capture(uuid4().hex, 'session', bytes(1024), at - 2, at - 1, at - .4),
+                                  Transcript(text, -.01, True), self.session.revision)
+        return self.executor.snapshots[-1].context.get('agency_plan')
+
+    def test_a_reply_sees_what_he_is_up_to_in_his_own_words_but_never_a_beat(self):
+        self.setup_owner()
+        self.tick(100)
+        shown = self.human('What are you up to over there?')
+        self.assertEqual(shown['in_your_words'], draft()['narrative'])
+        self.assertEqual(shown['since'], 'under a minute ago')
+        self.assertIn('Never something to do now instead of answering them', shown['meaning'])
+        text = json.dumps(shown)
+        for step in draft()['steps']:
+            self.assertNotIn(step['instruction'], text)
+        self.assertNotIn('before_this', shown)
+
+    def test_what_he_dropped_and_why_comes_with_the_next_goal(self):
+        agency = self.state.agency
+        agency.load()
+        agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 100)
+        agency.replace('ignored')
+        nxt = draft()
+        nxt['subject'] = 'the plant by the window'
+        agency.install(nxt, '[]', {}, ['contribute'], agency.revision, 110)
+        shown = agency.summary(111)
+        self.assertEqual(shown['before_this'], {'subject': 'a waltz for three-legged droids',
+                                                'why_it_ended': 'nobody picked it up, so you let it go'})
+
+    def test_a_dropped_goal_about_one_person_is_shown_only_on_their_turns(self):
+        agency = self.state.agency
+        agency.load()
+        agency.present.saw_faces([{'track_id': 'a', 'identity': 'one', 'at': 100}], 100)
+        private = draft()
+        private['scope'] = 'audience'
+        agency.install(private, '["person:one"]', {}, ['contribute'], agency.revision, 100, subject_person='one')
+        agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 102)   # Replaces it.
+        self.assertEqual(agency.summary(103, audience_person='one', recognized=['one'])['before_this']['why_it_ended'],
+                         'you moved on to something new')
+        self.assertNotIn('before_this', agency.summary(103, audience_person=None, recognized=[None]))
+        self.assertNotIn('before_this', agency.summary(103, audience_person='two', recognized=['two']))
+
+    def test_a_restart_and_a_stand_in_beat_say_nothing_he_chose(self):
+        agency = self.state.agency
+        agency.load()
+        agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 100)
+        agency.replace('new_session')
+        agency.install_recovery_step('[]', agency.revision, 110, ['contribute'])
+        shown = agency.summary(111)
+        self.assertNotIn('in_your_words', shown)
+        self.assertNotIn('before_this', shown)

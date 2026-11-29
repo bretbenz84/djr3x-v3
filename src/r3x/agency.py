@@ -80,6 +80,19 @@ OVERTAKEN_TURNS = 2
 MAX_STEPS = 10
 
 
+# Why a finished goal ended, in words for the reply model (owner, November 28). Restarts and new sessions are
+# left out: nothing he chose.
+ENDED_WORDS = {
+    'beats_used': 'you had done what you set out to do',
+    'person_arrived': 'someone arrived and you turned to them',
+    'ignored': 'nobody picked it up, so you let it go',
+    'revised': "it turned out not to work, so you dropped it",
+    'participant_boundary': 'they asked you to drop it',
+    'subject_left': 'the person it was about left',
+    'replaced': 'you moved on to something new',
+}
+
+
 def plan_schema():
     def obj(properties):
         return {'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}
@@ -347,7 +360,9 @@ SCOPE AND PRIVACY
   in a beat, not in the objective or narrative, not even as "without mentioning it". Every beat is read
   by the performer, and naming the topic there brought it back (October 22: "I was going to ask about
   the wine run, but apparently I enjoy surviving").
-- The narrative is a short first-person character perspective, never hidden reasoning or evidence.
+- The narrative is what Rex is up to and why, in his own first-person words, the way he would tell someone who
+  asked "what are you up to?": short, never hidden reasoning or evidence. The reply model sees it and may answer
+  from it (owner, November 28).
 For a repair, correct the rejected proposal using its validation error and the offered IDs and capabilities.
 Return only compose_agency_plan. Nothing here is spoken or saved as a personal fact.
 """
@@ -629,11 +644,34 @@ class AgencyPlan:
         # (October 3: "how you doing over there?" was answered by inspecting a clock).
         # The objective of a goal about a thing reads like a script too ("approach the clock,
         # inspect it closely"); only a goal about this person carries its objective.
-        return {'goal_kind': record['goal_kind'], 'subject': record['subject'],
-                **({'objective': record['objective']} if record['scope'] == 'audience' else {}),
-                'scope': record['scope'],
-                'beats_left': len(record['steps']) - record['cursor'],
-                'meaning': GUIDE['agency_plan']}
+        # Owner, November 28 (OWN_THREAD_PROPOSAL.md, step 2): what he is up to, in his own words, and what he
+        # dropped before it and why, so "what are you up to?" and "why did you stop asking about X?" have an
+        # answer. Never the next beat's direction (October 3: shown one, he performed it instead of answering).
+        from .present import ago
+        summary = {'goal_kind': record['goal_kind'], 'subject': record['subject'],
+                   **({'objective': record['objective']} if record['scope'] == 'audience' else {}),
+                   'scope': record['scope'],
+                   # An improvised stand-in beat's narrative is a placeholder, not something he chose.
+                   **({'in_your_words': record['narrative']} if record.get('origin') != 'recovery' else {}),
+                   'since': ago(now - record.get('created_at', now)),
+                   'beats_left': len(record['steps']) - record['cursor'],
+                   'meaning': GUIDE['agency_plan']}
+        before = self._before_this(audience_person)
+        if before:
+            summary['before_this'] = before
+        return summary
+
+    def _before_this(self, audience_person):
+        """The goal he finished or dropped last and why, in words; one about a person only on that person's turns."""
+        for goal in reversed(self.goals):
+            why = ENDED_WORDS.get(goal.get('ended'))
+            if why is None:
+                continue   # A restart or a new session says nothing about what he chose to do.
+            person = goal.get('subject_person')
+            if goal.get('scope') == 'audience' and (not person or person != audience_person):
+                return None
+            return {'subject': goal.get('subject'), 'why_it_ended': why}
+        return None
 
     def goal_history(self, now):
         """Recent finished goals; private ones only while their person is present."""

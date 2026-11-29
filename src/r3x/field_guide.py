@@ -49,8 +49,8 @@ GUIDE = {
                               'Do not tell them where they sit in your sight unless they ask.'),
     'right_now.rex.recent_acts': (
         'What you did lately with your wheels, head and arms, newest last: what, when, whose idea, why and how it went. '
-        'Asked why you did something, answer from its why in your own words, briefly. Without a why you had no '
-        'particular reason: say so lightly and never invent one. Something you were asked to do, you did because they '
+        'Asked why you did something, answer from its why in your own words, briefly. Why none in particular: you had no '
+        'particular reason; say so lightly, and never borrow one from what you are up to or invent one. Something you were asked to do, you did because they '
         'asked. Do not bring these up unasked, and never recite them as a list.'),
     'current_view': ('Latest fresh face evidence for who is visible now. Empty means no fresh detected face, not '
                      'proof the room is empty. Separate from speech-time faces; never authorizes speaker '
@@ -168,7 +168,10 @@ GUIDE = {
                  'them. status stopped: switched off when someone asked; never use it, it is listed only for resume. '
                  'It is your material, never a fact about them.'),
     'agency_plan': ('The goal Rex chose for himself. Answer the human first; let the reply move the goal along '
-                    'only when it fits naturally. Never recite it or force it.'),
+                    'only when it fits naturally. Never recite it or force it. in_your_words is what you are up to and '
+                    'why, and since how long; before_this is what you were on before it and why that ended. They are '
+                    'for when someone asks what you are up to, why you keep at something or why you dropped something: '
+                    'answer in fresh words of your own. Never something to do now instead of answering them.'),
     'reconsideration': 'Invitation review metadata only; agency plans own periodic advancement.',
     # Owner, October 22: closing the visor "effectively blinds him"; he should know it and make light of it.
     'visor_over_eyes': ('Your visor is shut over your eyes: you see nothing until it is raised. Faces and the room '

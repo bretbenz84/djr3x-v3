@@ -849,7 +849,9 @@ SCOPE AND PRIVACY
   in a beat, not in the objective or narrative, not even as "without mentioning it". Every beat is read
   by the performer, and naming the topic there brought it back (October 22: "I was going to ask about
   the wine run, but apparently I enjoy surviving").
-- The narrative is a short first-person character perspective, never hidden reasoning or evidence.
+- The narrative is what Rex is up to and why, in his own first-person words, the way he would tell someone who
+  asked "what are you up to?": short, never hidden reasoning or evidence. The reply model sees it and may answer
+  from it (owner, November 28).
 For a repair, correct the rejected proposal using its validation error and the offered IDs and capabilities.
 Return only compose_agency_plan. Nothing here is spoken or saved as a personal fact.
 """

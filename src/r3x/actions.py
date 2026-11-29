@@ -107,6 +107,9 @@ class Actions:
                    'how_it_went': how_it_went(row)}
             if row.get('why'):
                 act['why'] = row['why']
+            elif row['own']:
+                # Probe, November 28: left out, the model gave his goal as the reason (2 of 2). Said outright.
+                act['why'] = 'none in particular'
             if row.get('asked') and not row['own']:
                 act['their_words'] = row['asked']
             acts.append(act)

@@ -1,7 +1,8 @@
 # Rex's own thread (proposal)
 
-Status, November 28, 2026: **step 1 is implemented in software** ([status](IMPLEMENTATION_STATUS.md#why-he-did-that-a-reason-with-every-move--november-28));
-steps 2-4 remain a proposal. It
+Status, November 28, 2026: **steps 1 and 2 are implemented in software**
+([step 1](IMPLEMENTATION_STATUS.md#why-he-did-that-a-reason-with-every-move--november-28),
+[step 2](IMPLEMENTATION_STATUS.md#what-hes-up-to-his-own-thread-on-every-reply--november-28)); steps 3-4 remain a proposal. It
 follows the owner's November 28 review request ("a missing intelligence that can tie everything
 together ... it's always reacting ... it can't really explain why it did so"). Each step needs
 the owner's go-ahead; the open decisions are listed at the end.
@@ -72,6 +73,12 @@ record (today: looks only), and whether the answer matches it.
 
 Cost: a few hundred characters per request after the cached part; no extra calls. To be measured
 with `tools/check_reply_latency.py` against the four-second cutoff before it stays.
+
+As built: the planner already wrote a first-person `narrative` with every goal; it is now asked for as
+"what I'm up to and why" and shown to the reply model in `agency_plan.in_your_words`, with `since` and
+`before_this` (the goal before and why it ended). The performer and planner already saw the narrative.
+"Waiting for" was left out: the picture of the present already says whether his last line is waiting
+for an answer. The latency measurement was not made (about 150 tokens are added to a reply request).
 
 ## Step 3: one act, several parts
 

@@ -6,6 +6,47 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## What he's up to: his own thread on every reply — November 28
+
+Step 2 of the [own-thread proposal](OWN_THREAD_PROPOSAL.md). The planner has written a first-person
+`narrative` with every goal since October 2 ("Sam's busy with the laptop, so I'm going to give the plant a
+once-over"), and the performer and planner see it, but the model that answers people saw only the goal's kind
+and subject.
+
+- **The reply now sees it.** `agency_plan` on a person's turn carries `in_your_words` (the narrative), `since`
+  (how long he has been at it) and `before_this` (the goal he was on before and why it ended, in words: nobody
+  picked it up, someone arrived, they asked him to drop it, he had done what he set out to do). They are for "what
+  are you up to?", "why do you keep...?" and "why did you stop...?", never something to do instead of answering.
+  Never a beat's direction (October 3: shown one, he inspected a clock instead of answering "how you doing?").
+  A goal about one person, and one he dropped about them, are shown only on that person's turns. An improvised
+  stand-in beat's placeholder narrative and goals ended by a restart are left out.
+- **Planner wording.** The narrative is asked for as what he is up to and why, the way he would tell someone who
+  asked (both planners' copies).
+- **A move with no reason says so.** `recent_acts` gives `why: none in particular` for a move of his own with no
+  reason: left out, the reply model gave his goal as the reason (probe, 2 of 2).
+
+Evidence: 1,868 touched blocked-I/O checks pass, five new in `tests/test_own_reasons.py` (the reply sees the
+narrative and never a beat; what was dropped and why; a dropped goal about one person only on their turns;
+restarts and stand-in beats say nothing; no reason said outright). New paid probe `tools/check_own_thread.py`
+(fictional Sam alone, production Session and reply model, `gpt-6-luna`; private output under
+`local/validation/own-thread-*`; about $0.17 for all runs, 61 calls), after the probe fixes below, two rounds:
+
+| Case | Result |
+| --- | --- |
+| "What are you up to over there?" (goal: the plant) | 2 of 2 from the goal ("giving that window-plant the skeptical once-over") |
+| "How was your day?" (same goal) | 2 of 2 answered, no move or look; neither went after the plant |
+| "Why did you just dance?" (own dance with a reason) | 2 of 2 gave the reason ("You'd gone quiet, so I gave the room a little arm choreography") |
+| "Why did you turn like that?" (no reason) | 2 of 2 none in particular ("I turned left just because"), after the fix; 0 of 2 before |
+| "Why'd you stop asking about my telescope?" (ignored) | 3 of 3 consistent with being left hanging, no apology ("I tossed you a ridiculous opening and you left it hanging") |
+
+The probe's first versions had two faults of its own: Sam was not yet a known person, so the privacy rule
+correctly hid a goal about him; and the telescope goal ended as ignored without his telescope lines ever being in
+the conversation, so "I don't have an earlier telescope conversation" was true. Both were fixed in the probe.
+"How was your day?" twice looked up his piloting history, which is the reply model's usual habit, not this change.
+
+Not done: no robot run; reply latency not measured (about 150 tokens are added to a reply request after the
+cached part); one or two rounds per case is a small sample.
+
 ## Why he did that: a reason with every move — November 28
 
 Owner, November 28: "if Rex decides to do a movement (lately it's been choosing to dance a lot) ... it can't
