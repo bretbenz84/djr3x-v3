@@ -51,6 +51,8 @@ running.
 - If you ignore him he moves on, usually with a joke at his own expense.
 - He can bring up news headlines, local weather and stories about things you've told him you're
   interested in, but only when a conversation has run out of steam.
+- Ask him to look something up ("search the web for...", "who won the World Series?", "there was an
+  earthquake today") and he searches the web and tells you what he found and where.
 
 ### Put on a show
 - **Impressions.** "Do an impression of Jimmy Carter" (or of someone he knows, or of you) and he
@@ -342,6 +344,7 @@ request before carrying it out.
 **Information and the house**
 - `weather`: look up current weather and the forecast.
 - `news_today`: read the headlines and stories already fetched today.
+- `search_web`: search the web right now for what someone asked (one paid search per question).
 - `use_observation`: bring up a news story or the weather in a lull.
 - `calendar`: work out dates, weekdays and times exactly ("how many days until Christmas?").
 - `systems_status`: read his battery, charging, tilt and the room's temperature and humidity.

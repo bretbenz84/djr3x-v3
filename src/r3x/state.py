@@ -132,6 +132,7 @@ class CoreState:
         self.attention = AttentionState(trace.clock)
         self.observations = None
         self.weather = None          # weather.Weather: on-request lookups.
+        self.web_search = None       # web_search.WebSearch: a web search when someone asks.
         self.systems_status = None   # Callable: battery and room readings (systems.report).
         self.house = None            # house.House: Homebridge devices, checked and changed on request.
         self.music = None            # music.AppleMusic: songs from the owner's library, on request.
@@ -1200,7 +1201,7 @@ class CoreState:
         revision = self.store.revision
         try:
             validate(call.name,call.arguments)
-            if self.frozen and call.name not in {"recall","recall_conversations","personal_history","news_today","weather","calendar","systems_status","ask_question","ask_face_question","settle_question","remain_silent"}:
+            if self.frozen and call.name not in {"recall","recall_conversations","personal_history","news_today","weather","search_web","calendar","systems_status","ask_question","ask_face_question","settle_question","remain_silent"}:
                 raise ValueError("FrozenEvaluationDisallowsMutation")
             if call.name == 'house_devices':
                 # The house, not the store (owner, November 17): nothing is saved here, and a change counts
@@ -1239,7 +1240,7 @@ class CoreState:
                     result = self._pet_fact(call, pet)
                     self.trace.emit("tool_result", name=call.name, **asdict(result))
                     return result
-            if call.name in {'weather','calendar','systems_status'}:
+            if call.name in {'weather','search_web','calendar','systems_status'}:
                 # Read-only lookups: nothing is written, and a network wait never holds the store.
                 cancel.check()
                 result = ToolResult(request_id,'ok','executed',revision,self._lookup(call.name,call.arguments,cancel))
@@ -1296,6 +1297,10 @@ class CoreState:
             if self.weather is None:
                 raise ValueError('WeatherUnavailable')
             return self.weather.lookup(args['city'], args['region'], args['country'], cancel)
+        if name == 'search_web':
+            if self.web_search is None:
+                raise ValueError('WebSearchUnavailable')
+            return self.web_search.lookup(args['query'], cancel)
         if self.systems_status is None:
             raise ValueError('SystemsStatusUnavailable')
         return self.systems_status()

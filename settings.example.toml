@@ -81,6 +81,11 @@ news_feed_urls = ["https://feeds.bbci.co.uk/news/rss.xml"]
 # local/cache/news.json so a same-day restart does not search again. false disables both.
 news_search_enabled = true
 
+# Rex searches the web when someone asks him to look something up or asks about something
+# current he has not read (V2's web search). One paid hosted search per question, a cent or
+# two each, at most 40 a day; the same question within ten minutes is not searched again.
+web_search_enabled = true
+
 # Rex's home location: Sacramento, CA, per the user's request. No geolocation lookup.
 # Open-Meteo (Fahrenheit/mph/inches, no credential): occasional current-conditions
 # remarks, and the weather tool's lookups for any named place and seven-day forecasts.

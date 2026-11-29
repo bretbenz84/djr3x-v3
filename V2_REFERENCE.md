@@ -1464,3 +1464,24 @@ gives a field of about 1,580 counts where it measured 156, so the robot's iron h
 Not ported: the gyro/compass fusion service, turn verification and cardinal-direction commands (V2's regex
 classifier); nothing in V3 consumes them. Checks: 12 synthetic in `tests/test_compass.py`. Live: a calibration
 turn on the robot, then `read` against a known direction.
+
+## Web search when asked — November 28, 2026
+
+Owner request ("web search was part of V2"). Source HEAD `95f2403`, unchanged since the October 11 news
+extraction; its uncommitted changes are firmware only, and `intelligence/web_search.py` (SHA-256 `7e23b199…`) is
+clean. Read, not copied; its `config.py` WEB_SEARCH settings and the `_maybe_web_search_reply` branch in
+`intelligence/interaction.py` were read for behaviour only. No V2 data was read.
+
+Preserved: OpenAI's hosted `web_search` on the Responses API with the existing key; a search always runs when
+one is asked for (V2 `tool_choice="required"` on an explicit request); a short line said at once covers the
+wait (V2's stall line); a 20 s limit; links and markdown never read aloud; an answer without citations
+discarded as ungrounded; a short spoken answer; the model can ask for a search itself (V2 `web.search`, August 2,
+after "What's going on with the Iran War?" was refused from stale knowledge).
+
+Adapted: V2 started a search from trigger phrases and a keyword prefilter, and its search model wrote Rex's
+spoken answer from the persona prompt. V3 has no regex trigger. The one conversation model calls `search_web`
+and answers from a structured result. A source must be among the pages the search returned (news.py's
+grounding rule). V3 adds a ten-minute same-question reuse and a 40-a-day limit. Not ported: V2's fallback model
+(`gpt-4o-mini`), its second "condense" call, its offline refusal, and its two-minute inquisitive follow-up after
+a search. Checks: 19 synthetic in `tests/test_web_search.py`; paid probe `tools/check_web_search.py`. Live: use
+on the robot.

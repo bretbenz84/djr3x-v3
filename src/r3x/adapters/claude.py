@@ -499,33 +499,37 @@ class ClaudeVisualLocator(OpenAIVisualLocator):
 
 
 class ClaudeNewsSearch(HTTPProvider):
-    """One hosted web search returning structured stories plus the pages actually searched.
+    """One hosted web search returning structured JSON plus the pages actually searched.
 
-    Runs only in the public-observation worker (once a day, plus budgeted interest topics),
-    never on a reply. It neither speaks nor saves anything; news.stories() validates the answer.
+    The public-observation worker's searches (once a day, plus budgeted interest topics) and, with
+    its own capability, web_search.WebSearch's lookups for a person's question (owner, November 28).
+    It neither speaks nor saves anything; news.stories() or web_search.grounded() validates the answer.
     """
     # The plain search. On November 10 the newer filtering one (web_search_20260209) returned 1 and 2 of the 5
     # daily stories asked for, twice; this returned all 5, sooner, on the same request.
     SEARCH = {'type': 'web_search_20250305', 'name': 'web_search', 'max_uses': 6}
 
-    def __init__(self, key: str, model: str = HELPER_MODEL):
+    def __init__(self, key: str, model: str = HELPER_MODEL, capability: Capability | None = None,
+                 timeout: float = 180, max_uses: int = 6, effort: str = 'medium'):
         super().__init__()
-        self.key, self.trace = key, None
-        self.capability = Capability('news_search', 'Anthropic Messages web_search',
+        self.key, self.trace, self.timeout, self.effort = key, None, timeout, effort
+        self.tool = {**self.SEARCH, 'max_uses': max_uses}
+        self.capability = capability or Capability('news_search', 'Anthropic Messages web_search',
                                      'daily searched stories and interest news', model, ('httpx',),
                                      ('network; at most a few searches a day',), required=False)
 
-    def search(self, prompt: str) -> tuple[dict, list[str], dict]:
+    def search(self, prompt: str, schema: dict | None = None, name: str = 'stories') -> tuple[dict, list[str], dict]:
         from ..news import STORY_SCHEMA
         if self.client is None:
             raise ProviderFailure('NewsSearchNotStarted')
         model = self.capability.model
-        request = {'model': model, 'max_tokens': 8000, 'thinking': THINKING[model], 'tools': [self.SEARCH],
-                   'output_config': {'effort': 'medium', 'format': {'type': 'json_schema', 'schema': plain(STORY_SCHEMA)}},
+        request = {'model': model, 'max_tokens': 8000, 'thinking': THINKING[model], 'tools': [self.tool],
+                   'output_config': {'effort': self.effort,
+                                     'format': {'type': 'json_schema', 'schema': plain(schema or STORY_SCHEMA)}},
                    'messages': [{'role': 'user', 'content': prompt}]}
         sources, usage, searches, answer = [], {}, 0, ''
         for _ in range(4):   # A long search pauses and is resumed as it stands.
-            body = _post(self.client, self.key, request, 180)
+            body = _post(self.client, self.key, request, self.timeout)
             content = body.get('content') or []
             for block in content:
                 if block.get('type') == 'web_search_tool_result' and isinstance(block.get('content'), list):
@@ -558,6 +562,19 @@ def news_search(settings, secrets, switch=None):
     openai = OpenAINewsSearch(secrets.openai_api_key)
     if settings.llm_provider == 'claude':
         return _with_fallback(ClaudeNewsSearch(secrets.anthropic_api_key), openai, secrets, switch)
+    return openai
+
+
+def web_search(settings, secrets, switch=None):
+    """The search behind search_web (owner, November 28): one question, a few seconds, while he waits."""
+    from .hosted import OpenAINewsSearch
+    from ..web_search import TIMEOUT_SECONDS, capability
+    openai = OpenAINewsSearch(secrets.openai_api_key, capability=capability('gpt-6-luna'),
+                              timeout=TIMEOUT_SECONDS, reasoning_effort='low', always_search=True)
+    if settings.llm_provider == 'claude':
+        claude = ClaudeNewsSearch(secrets.anthropic_api_key, capability=capability(HELPER_MODEL),
+                                  timeout=TIMEOUT_SECONDS, max_uses=3, effort='low')
+        return _with_fallback(claude, openai, secrets, switch)
     return openai
 
 

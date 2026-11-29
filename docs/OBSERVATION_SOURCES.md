@@ -151,6 +151,17 @@ for daily stories, up to about $4.50 with four interest topics every day. One sp
 day is not a measure of variety or AI bias; whether Rex brings these up well in
 conversation is untested.
 
+## Searching the web when asked (November 28, 2026)
+
+V2's web search, which the October 11 port left out. `search_web` (`src/r3x/web_search.py`) runs one hosted
+search, the search forced, for what the person asked, given the date and Rex's home city. It returns
+`found`, up to three plain sentences, the outlets and, for one event, its day relative to today. The answer is
+dropped when no page the search returned backs it, and kept as "did not settle it" when the pages do not answer
+the question. It is offered only on a person's turn, never in a lull or to the goal planner. The same question
+within ten minutes reads the last answer; 40 searches a local day at most; `web_search_enabled = false`
+removes it. Nothing is cached on disk or saved to memory. Evidence and limits are in
+[the status entry](IMPLEMENTATION_STATUS.md#searching-the-web-when-asked--november-28-night).
+
 ## Implementation references
 
 The image request uses the documented Responses `input_image` data-URL path in the

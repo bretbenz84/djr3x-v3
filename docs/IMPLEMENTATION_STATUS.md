@@ -6,6 +6,31 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Searching the web when asked — November 28 (night)
+
+Owner request after run `9a1c31ab`: told of a 5.0 earthquake in Los Angeles and asked to "search the web", Rex
+re-read the morning's fetched stories (`news_today`) five times, said "proper search this time" over a search that
+never ran, and at last said he could not search. V2 had a web search; V3 had ported only its daily news.
+
+- New tool `search_web` (`src/r3x/web_search.py`), offered on a person's turn: one hosted search for what they
+  asked (OpenAI Responses `web_search`, `gpt-6-luna`, the search forced, 20 s limit; the Claude search when
+  `llm_provider = "claude"`). It returns a few plain sentences, the outlets, and the event's day relative to today.
+  An answer is kept only when a page the search returned backs it; links are stripped. Nothing is saved.
+- The one reply model asks and answers (V2's search model wrote the spoken answer itself). The lead-in is said at
+  once and covers the search.
+- The same question within ten minutes is not searched again; at most 40 searches a local day.
+  `web_search_enabled` (default on) turns it off.
+- `news_today` no longer says "no web search", and sends a "check it" or "it happened" to `search_web` instead of
+  another read of the same list. One line in each provider's prompt.
+
+Checks: 2,463 blocked-I/O checks pass, 19 new (`tests/test_web_search.py`). Paid probe `tools/check_web_search.py
+--live` (real reply model and real searches, synthetic audio, about $0.10): all six cases right. "Search the web."
+after the run's exchange, "There was a 5.0 earthquake in LA today." (it found the 9:30 AM Manhattan Beach 5.0 in
+USGS and AP reports), the Star Wars 50th and the World Series each searched and answered with outlets. "Did you
+read any news today?" used the fetched list, and "How was your day?" searched nothing. The lead-in was heard
+1.1-2.4 s after speech; the search took 6.1-7.5 s, so the answer came 9-12 s after speech. Each lookup used about
+13,000-21,000 input tokens and one or two search calls, about one to three cents. **Not yet run on the robot.**
+
 ## First robot run of the own-thread work, and what it changed — November 28 (evening)
 
 Run `7813a081` (6.6 minutes, the owner and Max, Rex on the charger; real hardware). What the log shows:

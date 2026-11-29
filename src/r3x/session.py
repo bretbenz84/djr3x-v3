@@ -1851,6 +1851,8 @@ class Session:
                     context['news_available'] = True   # news_today reads the fetched headlines.
                 if not opportunity and getattr(self.state, 'weather', None) is not None:
                     context['weather_available'] = True
+                if not opportunity and getattr(self.state, 'web_search', None) is not None:
+                    context['web_search_available'] = True
                 if not opportunity and getattr(self.state, 'systems_status', None) is not None:
                     context['systems_status_available'] = True
                 if not opportunity and getattr(self.state, 'house', None) is not None:

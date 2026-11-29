@@ -78,6 +78,11 @@ class App:
         scene = SceneObserver(camera) if camera and self.settings.scene_observations_enabled else None
         from .weather import Weather
         weather = Weather(self.settings) if self.settings.weather_enabled else None
+        web = None
+        if self.settings.web_search_enabled:
+            # Looking something up when asked (owner, November 28; V2's web search).
+            from .web_search import WebSearch
+            web = WebSearch(hosted_models.web_search(self.settings, secrets, self.model_switch), self.settings)
         house = None
         if self.settings.homebridge_url:
             # The house's devices through Homebridge (owner, November 17), with Rex's own non-admin account.
@@ -149,7 +154,7 @@ class App:
         for provider,requires in ((scene,('camera',)),(inspection,('scene_observations',)),(objects,('camera',)),(places,('camera',)),(camera_depth,('camera',))):
             if provider:
                 provider.capability = replace(provider.capability,requires=requires)
-        self.live_components = (asr, vad, encoder, brain, tts, sink, mic) + tuple(p for p in (camera,expressions,public,weather,house,music,scene,inspection,direction,objects,places,camera_depth,locator,agency_planner,joke_writer,self.cloner,self.voice_clones,keywords,turn,voice_check,room_sounds) if p)
+        self.live_components = (asr, vad, encoder, brain, tts, sink, mic) + tuple(p for p in (camera,expressions,public,weather,web,house,music,scene,inspection,direction,objects,places,camera_depth,locator,agency_planner,joke_writer,self.cloner,self.voice_clones,keywords,turn,voice_check,room_sounds) if p)
         # Audio output is ready for failure notices before device startup.
         # Servo wake/settle completes before microphone or camera starts. Keep
         # tuple indexing stable for core composition; only lifecycle order changes.
@@ -204,7 +209,7 @@ class App:
         beside = (
             Alongside(present(self.cloner, asr, vad, encoder, brain, turn, voice_check, room_sounds, keywords,
                               agency_planner, locator, self.early), after=self.startup_audio, before=mic),
-            Alongside(present(public, weather, house, music, self.voice_clones), after=self.startup_audio),
+            Alongside(present(public, weather, web, house, music, self.voice_clones), after=self.startup_audio),
             Alongside(present(self.robot), after=lit),
             Alongside(wheels, after=lit),
             Alongside(present(camera, scene, inspection), after=mic),
@@ -339,6 +344,7 @@ class App:
         camera = next((p for p in optional if p.capability.name=='camera'),None)
         public = next((p for p in optional if p.capability.name=='public_observations'),None)
         weather = next((p for p in optional if p.capability.name=='weather_lookup'),None)
+        web = next((p for p in optional if p.capability.name=='web_search'),None)
         house = next((p for p in optional if p.capability.name=='house_devices'),None)
         music = next((p for p in optional if p.capability.name=='apple_music'),None)
         scene = next((p for p in optional if p.capability.name=='scene_observations'),None)
@@ -346,7 +352,7 @@ class App:
         places = next((p for p in optional if p.capability.name=='places'),None)
         camera_depth = next((p for p in optional if p.capability.name=='camera_depth'),None)
         room_sounds = next((p for p in optional if p.capability.name=='room_sounds'),None)
-        for provider in (public,house,music,scene,objects,places,room_sounds):
+        for provider in (public,web,house,music,scene,objects,places,room_sounds):
             if provider:provider.trace=trace
         if music:
             music.clock = trace.clock   # Its pauses are timed against the listening loop's clock.
@@ -566,6 +572,7 @@ class App:
                 if self.robot:
                     self.robot.talking.flair = pride
                 state.weather = weather if weather and 'weather_lookup' in active else None
+                state.web_search = web if web and 'web_search' in active else None
                 state.house = house if house and 'house_devices' in active else None
                 state.music = output.music = music if music and 'apple_music' in active else None
                 if self.drive:

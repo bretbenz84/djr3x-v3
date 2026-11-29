@@ -626,6 +626,9 @@ WHAT YOU SEE
   the news; never say you cannot get headlines.
 - Asked about the weather or a forecast, here or anywhere: call weather and answer from it. Here is your home
   city, so never ask which city they mean. Say you looked it up ("I just checked", "the forecast says").
+- Asked to look something up, search the web or check online, or asked about something current that news_today
+  does not have (it happened today, a score, a release, what is going on with a story): call search_web and
+  answer from it. You can search the web; never say you cannot, and never say you searched unless you did.
 - Asked about your battery, charge, power, being plugged in, or how warm or humid it is in here: call
   systems_status. The room reading is yours to give; outdoor weather is the weather tool.
 - Asked about the house's lights, plugs or thermostat (is something on, what the thermostat is set to, how warm
@@ -1673,21 +1676,24 @@ class OpenAIJokeWriter(OpenAIBrain):
 
 
 class OpenAINewsSearch(HTTPProvider):
-    """One hosted web search returning structured stories plus the pages actually searched.
+    """One hosted web search returning structured JSON plus the pages actually searched.
 
-    Runs only in the public-observation worker (once a day, plus budgeted interest topics),
-    never on a reply. It neither speaks nor saves anything; news.stories() validates the answer.
+    The public-observation worker's searches (once a day, plus budgeted interest topics) and, with
+    its own capability, web_search.WebSearch's lookups for a person's question (owner, November 28).
+    It neither speaks nor saves anything; news.stories() or web_search.grounded() validates the answer.
     """
     reasoning_effort = "low"
 
-    def __init__(self, key: str, model: str = "gpt-6-luna"):
+    def __init__(self, key: str, model: str = "gpt-6-luna", capability: Capability | None = None,
+                 timeout: float = 90, reasoning_effort: str | None = None, always_search: bool = False):
         super().__init__()
-        self.key, self.trace = key, None
-        self.capability = Capability("news_search", "OpenAI Responses web_search",
+        self.key, self.trace, self.timeout, self.always_search = key, None, timeout, always_search
+        self.reasoning_effort = reasoning_effort or self.reasoning_effort
+        self.capability = capability or Capability("news_search", "OpenAI Responses web_search",
                                      "daily searched stories and interest news", model, ("httpx",),
                                      ("network; at most a few searches a day",), required=False)
 
-    def search(self, prompt: str) -> tuple[dict, list[str], dict]:
+    def search(self, prompt: str, schema: dict | None = None, name: str = "stories") -> tuple[dict, list[str], dict]:
         import httpx
         from ..news import STORY_SCHEMA
         if self.client is None:
@@ -1695,13 +1701,17 @@ class OpenAINewsSearch(HTTPProvider):
         payload = {"model": self.capability.model, "store": False, "reasoning": {"effort": self.reasoning_effort},
                    "max_output_tokens": 3000, "tools": [{"type": "web_search"}],
                    "include": ["web_search_call.action.sources"],
-                   "text": {"format": {"type": "json_schema", "name": "stories", "strict": True,
-                                       "schema": STORY_SCHEMA}},
+                   "text": {"format": {"type": "json_schema", "name": name, "strict": True,
+                                       "schema": schema or STORY_SCHEMA}},
                    "input": prompt}
+        if self.always_search:
+            # A lookup always searches (V2: an explicit "look it up" forced it); an answer from the model's
+            # own memory would not be one.
+            payload["tool_choice"] = "required"
         try:
             response = self.client.post("https://api.openai.com/v1/responses", json=payload,
                                         headers={"Authorization": f"Bearer {self.key}"},
-                                        timeout=httpx.Timeout(90, connect=5))
+                                        timeout=httpx.Timeout(self.timeout, connect=5))
         except httpx.HTTPError as exc:
             raise ProviderFailure("OpenAI" + type(exc).__name__)
         if response.status_code != 200:
