@@ -13,6 +13,7 @@ from r3x.contracts import Capture, ToolCall, Transcript
 from r3x.output import Delivery
 from r3x.proactive import Opportunity
 from r3x.semantics import validate
+from r3x.servos import ServoReceipt
 from tests.test_agency_companion import PhysicalPlanTests
 from tests.test_memory_core import MemoryFixture
 from tests import test_agency_plan
@@ -137,6 +138,45 @@ class RecordTests(MemoryFixture):
         self.assertEqual([a['how_it_went'] for a in actions.recent_acts(None, 20.)],
                          ['stopped before it finished', "it didn't happen", 'got part of the way, then stopped'])
 
+    def test_why_a_move_did_not_happen_is_in_words_and_never_a_code(self):
+        # Run 7813a081: asked "Why not?" after a refused dance he said "The controller rejected the whole-body routine".
+        actions = Actions()
+        for at, status, reason in ((10., 'failed', 'ServoBusy'), (12., 'partial', 'turn_path_blocked: ring@270 near rb'),
+                                   (14., 'failed', 'ArmKeptClearOfObstacle:poker'), (16., 'failed', 'SomethingNew:x9')):
+            actions.begin(uuid4().hex, 'set_robot_pose', 'x', 't', '[]', at, did='moved: wave', own=True)
+            actions.motion_observed({'status': status, 'reason': reason})
+            actions.finish(Delivery(status='completed', medium='none'), at + 1)
+        went = [a['how_it_went'] for a in actions.recent_acts(None, 20.)]
+        self.assertEqual(went, ["it didn't happen: you were in the middle of another move",
+                                'got part of the way, then stopped: something was in the way',
+                                "it didn't happen: something was too close for that arm", "it didn't happen"])
+        for code in ('Servo', 'ring@', 'ArmKept', 'SomethingNew'):
+            self.assertNotIn(code, json.dumps(went))
+
+    def test_a_refused_move_someone_asked_for_keeps_why_it_was_refused(self):
+        self.setup_pose()
+        refused = lambda step, *a, **k: ServoReceipt(str(step), 'rejected', 1, self.clock(), 'fake', reason='ServoBusy')
+        self.session.output.execute_pose = refused
+        self.brain.text = ToolCall('p', 'set_robot_pose', {'poses': ['wave'], 'look_after': None, 'say_before': None,
+                                                           'text': None, 'purpose': None})
+        now = self.clock()
+        self.session.process_turn(Capture(uuid4().hex, 'session', bytes(1024), now - 2, now - 1, now - .4),
+                                  Transcript('Give us a wave.', -.01, True), self.session.revision)
+        act = self.state.actions.recent_acts(None, self.clock())[-1]
+        self.assertEqual((act['did'], act['how_it_went']),
+                         ('moved: wave', "it didn't happen: you were in the middle of another move"))
+
+    def test_lines_said_with_a_nod_do_not_push_his_moves_out_of_the_record(self):
+        # Run 7813a081: five such lines in three and a half minutes, and the dance he was asked for was gone.
+        actions = Actions()
+        self.finish(actions, None, True, 10.)
+        for index in range(12):
+            actions.begin(f'g{index}', 'respond_with_gesture', 'x', 't', '[]', 20. + index, did='nodded', own=False)
+            actions.finish(Delivery(status='completed', medium='audio'), 20.5 + index)
+        self.assertEqual([a['did'] for a in actions.recent_acts(None, 40.)], ['moved: wave'])
+        actions.clear()
+        self.assertEqual(actions.recent_acts(None, 40.), [])
+
     def test_spoken_gestures_are_the_line_s_feeling_not_acts(self):
         actions = Actions()
         actions.begin('g', 'respond_with_gesture', 'x', 't', '[]', 1., did='nodded', own=True)
@@ -259,7 +299,9 @@ class ThreadTests(MemoryFixture):
         nxt['subject'] = 'the plant by the window'
         agency.install(nxt, '[]', {}, ['contribute'], agency.revision, 110)
         shown = agency.summary(111)
+        # Run 7813a081: for a goal about a person the subject is only their name; his own words say what it was.
         self.assertEqual(shown['before_this'], {'subject': 'a waltz for three-legged droids',
+                                                'in_your_words': draft()['narrative'],
                                                 'why_it_ended': 'nobody picked it up, so you let it go'})
 
     def test_a_goal_whose_beats_never_ran_is_not_said_to_be_done(self):

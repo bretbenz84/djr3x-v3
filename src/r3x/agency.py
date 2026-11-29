@@ -587,6 +587,7 @@ class AgencyPlan:
         """Keep a finished goal as context for variety; private text stays with its person."""
         if not self.record or self.record.get('origin') == 'recovery': return
         self.goals.append({'goal_kind': self.record.get('goal_kind'), 'subject': self.record.get('subject'),
+            'narrative': self.record.get('narrative'),
             'objective': self.record.get('objective'), 'scope': self.record.get('scope'),
             'subject_person': self.record.get('subject_person'), 'ended': reason,
             'beats_done': sum(1 for o in self.record.get('outcomes', []) if o.get('status') == 'completed'),
@@ -683,7 +684,10 @@ class AgencyPlan:
             person = goal.get('subject_person')
             if goal.get('scope') == 'audience' and (not person or person != audience_person):
                 return None
-            return {'subject': goal.get('subject'), 'why_it_ended': why}
+            # Run 7813a081 (November 28): the subject of a goal about a person is their name, so this read
+            # "Bret Benziger: you had done what you set out to do". What he was up to is in the goal's own words.
+            return {'subject': goal.get('subject'), **({'in_your_words': goal['narrative']} if goal.get('narrative') else {}),
+                    'why_it_ended': why}
         return None
 
     def goal_history(self, now):

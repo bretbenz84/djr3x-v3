@@ -177,7 +177,10 @@ class Dance:
     # What people asked ------------------------------------------------
     def start(self, seconds=DANCE_SECONDS, reason='asked') -> str:
         with self._lock:
-            if self.closed or self.owner.state != 'active':
+            # Run 7813a081 (November 28): "Can you do a little dance?" was refused because his idle head movement
+            # had restarted two hundredths of a second before, as it does whenever a line of his ends. A small
+            # move under way is not a reason to say no: tick() waits for the servos before each phrase.
+            if self.closed or self.owner.state not in ('active', 'moving'):
                 return 'unavailable'
             now = self.owner.clock()
             was = self.wanted(now)

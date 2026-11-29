@@ -133,4 +133,5 @@ list, or get company there, so it stops being the default physical bit.
 2. Step 4: acceptable that he raises more things unprompted, at some cost in planner calls?
 
 Settled: steps 1-3 went ahead in order on November 28. Their paid probes cost about $1.45 together
-(figures per probe are in the status document).
+(figures per probe are in the status document). The first robot run that evening (steps 1 and 2 only; he was on
+the charger) and the repairs it led to are in the status document; step 3 has still not run on the robot.

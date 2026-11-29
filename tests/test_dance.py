@@ -131,6 +131,23 @@ class AskedDanceTests(DanceRobot):
         self.assertEqual(self.lights.calls[-1], ('settle',))               # The lights are plain again.
         self.assertFalse(self.robot.owner.held_channels - self.robot.owner.kept_channels)
 
+    def test_asked_while_another_small_move_is_under_way_he_still_dances(self):
+        # Run 7813a081: idle movement had just restarted, the dance was refused and he said he could not move.
+        before = {ch: self.port.pose[ch] for ch in ARMS}
+        self.robot.owner.state = 'moving'
+        receipt = self.robot.execute_pose('dance', Cancellation(), 'd')
+        self.assertEqual((receipt.status, receipt.reason), ('pulses_reached', 'DanceStarted'))
+        packets = len(self.port.packets)
+        self.frames(1)
+        self.assertFalse(sent(self.port, packets))                         # It waits for that move to end.
+        self.robot.owner.state = 'active'
+        self.frames(5)
+        self.assertNotEqual({ch: self.port.pose[ch] for ch in ARMS}, before)
+        self.robot.owner.state = 'parked'
+        self.robot.dance.stop()
+        self.assertEqual(self.robot.execute_pose('dance', Cancellation(), 'd2').reason, 'ServoUnavailableOrParked')
+        self.robot.owner.state = 'active'
+
     def test_a_person_speaking_pauses_it_and_it_carries_on(self):
         self.robot.execute_pose('dance', Cancellation(), 'd')
         self.frames(3)

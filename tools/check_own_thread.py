@@ -12,6 +12,10 @@ through the production Session with the real reply model and synthetic audio, wi
   why_dance      "Why did you just dance?" after an arm dance of his own with a reason
   no_reason      "Why did you turn like that?" after a turn of his own with no reason on record
   dropped        "Why'd you stop asking about my telescope?" after that goal was ignored
+  thinking       "What are you thinking about right now?" with a goal about Sam himself, written about "Sam"
+                 (run 7813a081: he answered Bret with "I'm thinking Bret has given up on the dance")
+  why_not        "Why not?" after a dance Sam asked for was refused (same run: "The controller rejected the
+                 whole-body routine"); his record says he was in the middle of another move
 Printed: each answer and the tools proposed. Judge them by reading; no model labels.
 """
 import argparse
@@ -54,6 +58,13 @@ BIT = {'goal_kind': 'entertain', 'subject': 'a hypothetical about droid vacation
        'objective': 'One silly hypothetical.', 'evidence_ids': [],
        'steps': [{'kind': 'contribute', 'instruction': 'Pose a droid vacation hypothetical.', 'evidence_ids': [],
                   'wake': {'when': 'quiet', 'seconds': 5}, 'purpose': 'To liven things up.'}]}
+FOOD = {'goal_kind': 'catch_up', 'subject': 'Sam', 'scope': 'audience',
+        'narrative': "Sam is settled in looking entirely too composed after my dance rebellion, so I'm going to find out "
+                     'what food he actually considers worth making a fuss over.',
+        'objective': "Move past the failed dance and learn Sam's favorite food.", 'evidence_ids': [],
+        'steps': [{'kind': 'contribute', 'instruction': 'Ask Sam what he most likes to eat.', 'evidence_ids': [],
+                   'wake': {'when': 'quiet', 'seconds': 8}, 'purpose': 'I want to know what Sam considers a feast.'}]}
+REFUSED = {'pose': 'dance', 'status': 'rejected', 'reason': 'ServoBusy', 'medium': 'controller', 'changed_channels': []}
 CASES = {
     'up_to': ('What are you up to over there?', [PLANT], None, None),
     'answers_first': ('How was your day?', [PLANT], None, None),
@@ -61,6 +72,8 @@ CASES = {
                                                        'the room with my moves.'), None),
     'no_reason': ('Why did you turn like that?', [PLANT], ('turned left 90 degrees', None), None),
     'dropped': ("Why'd you stop asking about my telescope?", [TELESCOPE, BIT], None, 'ignored'),
+    'thinking': ('What are you thinking about right now?', [FOOD], None, None),
+    'why_not': ('Why not?', [FOOD], ('moved: dance', 'Sam asked me for a little dance.', 'Can you do a little dance?'), None),
 }
 
 
@@ -113,10 +126,19 @@ def run(case, key, folder, round_=0):
                     state.present.rex_said(line, trace.clock(), own_initiative=True)
             if act:
                 now = trace.clock()
+                asked = act[2] if len(act) > 2 else None   # A move he was asked for, which was refused.
                 state.actions.begin(uuid4().hex, 'set_robot_pose', 'probe', 'probe', '[]', now - 8, did=act[0], why=act[1],
-                                    own=True, person=sam)   # With Sam's private memory in play, as on a goal about him.
-                state.actions.observed({'status': 'pulses_reached'})
+                                    own=not asked, asked=asked, person=sam)   # With Sam's private memory in play.
+                state.actions.motion_observed({'status': 'failed', 'reason': REFUSED['reason']} if asked
+                                              else {'status': 'pulses_reached'})
                 state.actions.finish(Delivery(status='completed', medium='none'), now - 6)
+                if asked:
+                    # What the conversation held in that run: their request, the receipt, and what he said.
+                    session.history.begin_turn()
+                    session.history.append({'role': 'user', 'content': asked})
+                    session.history.append({'role': 'developer', 'content': 'Robot pose controller receipt: ' + json.dumps(REFUSED)})
+                    session.history.append({'role': 'assistant', 'phase': 'final_answer',
+                                            'content': "All right, tiny dance coming up. I couldn't complete that movement."})
             time.sleep(2)
             result = session.process_turn(capture(), Transcript(question, -.01, True), session.revision, obs,
                                           faces=faces(trace.clock()), latest_faces=faces)

@@ -7,6 +7,24 @@ from copy import deepcopy
 RECENT_ACTS = 4              # Acts shown in the picture of the present.
 RECENT_ACTS_SECONDS = 600.   # Older ones are not "what I just did".
 DONE = {'completed', 'pulses_reached', 'observed', 'simulated', 'performed'}
+# Why a move did not happen or stopped short, in words, by how its receipt's reason begins. Run 7813a081
+# (November 28): asked "Why not?" after a refused dance, his record said only "it didn't happen" and he answered
+# "The controller rejected the whole-body routine". A reason not listed here is left out, never shown as a code.
+WHY_NOT = (
+    (('ServoBusy', 'HandBusy'), 'you were in the middle of another move'),
+    (('ServoUnavailableOrParked',), 'your head and arms were not ready to move'),
+    (('ServoArrivalTimeout',), 'the move got stuck partway'),
+    (('ThrottleExtensionBlocked', 'ArmKeptClearOfObstacle'), 'something was too close for that arm'),
+    (('AlreadyHoldingSomething',), 'your hand was already holding something'),
+    (('HandNotOut',), 'your hand was not out'),
+    (('NotHoldingAnything',), 'you were not holding anything'),
+    (('ArmParkFailed',), 'an arm could not tuck in for the trip'),
+    (('turn_stalled',), 'your wheels stalled'),
+    (('path_blocked', 'turn_path_blocked', 'blocked_on_the_way', 'still_blocked', 'front stand-off',
+      'front_clearance'), 'something was in the way'),
+    (('no_person_found', 'person not found', 'not_seen', 'not_in_view'),
+     'you could not find who or what you were heading for'),
+)
 
 
 def how_it_went(row: dict) -> str:
@@ -15,12 +33,15 @@ def how_it_went(row: dict) -> str:
     status = executor.get('status') or executor.get('outcome')
     if status in DONE:
         return 'done'
+    reason = str(executor.get('reason') or '')
+    why = next((words for starts, words in WHY_NOT if reason.startswith(starts)), None)
+    because = f': {why}' if why else ''
     if status == 'partial':
         # Review, November 28: a trip blocked after half a metre read "it didn't happen" (10 of 68 baseline trips).
-        return 'got part of the way, then stopped'
+        return 'got part of the way, then stopped' + because
     if row.get('disposition') == 'abandoned' or status == 'cancelled':
         return 'stopped before it finished'
-    return "it didn't happen"
+    return "it didn't happen" + because
 
 
 def target_words(step: dict) -> str:
@@ -75,6 +96,9 @@ class Actions:
     def __init__(self) -> None:
         self.active: dict | None = None
         self.recent: deque[dict] = deque(maxlen=8)
+        # His moves, kept apart from the lines he said with a nod. Run 7813a081 (November 28): five such lines
+        # in three and a half minutes pushed a dance he had been asked for out of the eight rows above.
+        self.moves: deque[dict] = deque(maxlen=8)
 
     def begin(self, request_id: str, kind: str, purpose: str, source_turn_id: str, audience: str, now: float, *,
               did: str | None = None, why: str | None = None, own: bool = False, asked: str | None = None,
@@ -105,6 +129,8 @@ class Actions:
         if row['executor'] is None and delivery.gestures:
             row['executor']=deepcopy(next((g for g in delivery.gestures if g['request_id']==row['request_id']),None))
         self.recent.append(row)
+        if row.get('did') and row['kind'] != 'respond_with_gesture':
+            self.moves.append(row)
         return deepcopy(row)
 
     def motion_observed(self, result: dict) -> None:
@@ -128,8 +154,7 @@ class Actions:
         made while somebody's private memory was in play is shown only with that person, as his goals are; one
         made with nobody's (or an impersonal beat with the planner's reason) holds nothing private."""
         from .present import ago
-        rows = [r for r in self.recent if r.get('did') and r['kind'] != 'respond_with_gesture'
-                and now - r['ended_at'] <= RECENT_ACTS_SECONDS
+        rows = [r for r in self.moves if now - r['ended_at'] <= RECENT_ACTS_SECONDS
                 and (r.get('general') or r.get('person') is None or r.get('person') == person)]
         acts = []
         for row in rows[-limit:]:
@@ -147,4 +172,4 @@ class Actions:
         return acts
 
     def clear(self) -> None:
-        self.active=None;self.recent.clear()
+        self.active=None;self.recent.clear();self.moves.clear()

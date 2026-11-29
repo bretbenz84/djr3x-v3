@@ -6,6 +6,37 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## First robot run of the own-thread work, and what it changed — November 28 (evening)
+
+Run `7813a081` (6.6 minutes, the owner and Max, Rex on the charger; real hardware). What the log shows:
+
+- His record of moves worked: each move was kept with its reason, and one made while the camera did not recognize
+  the owner was still shown on the next turn. Nobody asked "why did you do that?" about a move of his own.
+- Reply speed was unchanged: median 2.6 s from end of speech to first audio over 14 replies (2.4-2.8 s in the three
+  runs before); the two over 4 s were a voice switch and a remark made while he was talking.
+- The trip-with-moves work (step 3) was not exercised: the wheels were unavailable (charging) for the whole run.
+- Cost about $0.41 (three plans, 16 turns of his own; cost per reply call unchanged).
+
+| Found in the run | Repair |
+| --- | --- |
+| "Can you do a little dance?" was refused and he said "I couldn't complete that movement." `Dance.start` refused whenever any other servo request was under way; idle head movement had restarted two hundredths of a second earlier, as it does after each of his lines. (Dance code of November 25; one earlier request happened to land in a gap.) | A dance starts while a small move is under way and waits for the servos before its first phrase, as it already did between phrases. Still refused when the servos are parked, stopped or faulted. |
+| Asked "Why not?", he said "The controller rejected the whole-body routine": his record said only "it didn't happen". | A refused pose's reason reaches the record, and `actions.WHY_NOT` puts the known ones in words ("it didn't happen: you were in the middle of another move", "got part of the way, then stopped: something was in the way"). An unlisted reason is left out, never shown as a code; the note says to admit not knowing. |
+| The dance was gone from his record after about three and a half minutes: lines said with a nod filled the eight rows. | His moves are kept in their own eight rows (`Actions.moves`); the action-continuity rows are unchanged. |
+| "What are you thinking about right now?" was answered to the owner as "I'm thinking Bret has given up on the dance and is still here anyway": the goal note is written about people by name, and he left out what he was after. | The `agency_plan` note says these are thoughts he had to himself, to be said to the person as "you", with what he is after as well as what set it off. |
+| "Before this" for a goal about a person was only the person's name and "you had done what you set out to do". | A retired goal keeps its narrative, shown as `before_this.in_your_words`. |
+
+Also seen in the run and not changed (not part of this work): a sentence that looks like the owner's ("I don't
+remember.") was dropped by the voice check (score 0.09) while eleven phantom sounds were correctly ignored; four
+camping questions in under two minutes, one tacked onto a reply; a curiosity topic (telescopes) marked as asked by a
+line that asked nothing.
+
+Evidence: 1,916 touched blocked-I/O checks pass, five new (one in `tests/test_dance.py`, four in
+`tests/test_own_reasons.py`). Paid probe, real reply model, fictional input (`tools/check_own_thread.py`, two new
+cases, about $0.14 in all): "what are you thinking about" spoke to the person and named the food he was after 3 of 3;
+"why not?" gave the recorded reason 6 of 6 ("the controller" in 2 of the first 3, in none of 3 after a wording
+change; "servo" in 2 of those 3); the five earlier cases held on two rounds each (one "how was your day?" drifted to
+the plant, one telescope answer gave a reason of its own). The dance fix has not run on the robot.
+
 ## Review of the own-thread work and its repairs — November 28
 
 A review of the three steps below (same day, before any robot run) found these, each reproduced and fixed:

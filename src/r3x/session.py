@@ -3053,7 +3053,9 @@ class Session:
                             look_data, look_images = capture_look(last_at)
                     with self._lock:
                         self.state.actions.motion_observed({'status':'pulses_reached' if moved else 'failed',
-                            'stage':'complete','medium':'controller','changed_channels':sorted(changed_channels)})
+                            'stage':'complete','medium':'controller','changed_channels':sorted(changed_channels),
+                            # Why it did not happen, for his record of the move (actions.WHY_NOT puts it in words).
+                            **({'reason':refusal} if refusal and not moved else {})})
                     if not moved:
                         if opportunity:
                             delivery.status,delivery.medium='suppressed','none'
