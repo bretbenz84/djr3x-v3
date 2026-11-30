@@ -178,29 +178,68 @@ class RelayIntroductionTests(RelayFixture):
         self.assertNotIn('for_someone_here', self.state.relay_context({}) or {})
         return bret, jeremy, message_id
 
-    def its_jt(self, session_id='s3'):
+    def its_jt(self, said="It's JT.", introduction=None, session_id='s3'):
         bret, jeremy, message_id = self.jt()
         line = "JT! Bret wanted me to tell you: he loves you."
         stranger = face(self.at, (0., 0., 1.), key='face-jt', sole=True)
         brain = InSequence(
-            ToolCall('i', 'introduce_person', {'name': 'JT', 'aliases': [], 'subject': 'other', 'person_id': None,
-                                               'face_track_id': 'face-jt'}),
+            ToolCall('i', 'introduce_person', introduction(jeremy) if introduction else {
+                'name': 'JT', 'aliases': [], 'subject': 'other', 'person_id': None, 'face_track_id': 'face-jt'}),
             ToolCall('d', 'deliver_message', {'message_id': message_id, 'text': line}))
         session = Session(session_id, brain, OutputOwner(SyntheticTTS(), SyntheticSink(), self.state.trace),
                           self.state.trace, self.state)
         self.addCleanup(session.close)
         capture = Capture(uuid4().hex, session_id, bytes(96000), 400., 402., 402., voiced_intervals=((0., 2.),))
-        result = session.process_turn(capture, Transcript("It's JT.", -.01, True), 0, observation(C), [stranger])
+        result = session.process_turn(capture, Transcript(said, -.01, True), 0, observation(C), [stranger])
         return jeremy, message_id, line, brain, result
+
+    def offered_by_openai(self, snapshot):
+        """The tools the production OpenAI request offers for this snapshot."""
+        from r3x.adapters.hosted import OpenAIBrain
+        from r3x.contracts import Cancellation
+        from tests.test_adapters import Client, Response
+        brain = OpenAIBrain('synthetic')
+        brain.client = Client(Response([{'type': 'response.output_text.delta', 'delta': 'Hi.'},
+                                        {'type': 'response.completed'}]))
+        list(brain.reply(snapshot, Cancellation()))
+        choice = brain.client.calls[0][1]['json']['tool_choice']
+        return choice if choice == 'none' else [t['name'] for t in choice['tools']]
 
     def test_its_jt_at_a_face_he_does_not_know_passes_on_jeremys_message(self):
         jeremy, message_id, line, brain, result = self.its_jt()
         self.assertNotIn('for_someone_here', brain.snapshots[0].context.get('messages') or {})
         offered = brain.snapshots[1].context['messages']['for_someone_here'][0]
         self.assertEqual((offered['message_id'], offered['for']), (message_id, 'Jeremy Thomas'))
+        # November 29 (6904a69a): the reply after the introduction went out with no tool at all.
+        self.assertEqual(self.offered_by_openai(brain.snapshots[1]), ['deliver_message'])
         self.assertEqual(result.completed_text, [line])
         self.assertEqual(self.status(message_id), 'delivered')
         self.assertEqual([p['id'] for p in self.store.people() if p['name'] in {'JT', 'Jeremy Thomas'}], [jeremy])
+
+    def test_my_name_is_j_t_passes_it_on_in_the_reply_to_the_introduction(self):
+        # November 29 (6904a69a): his own introduction, under the name with a space, answered with a hello only.
+        jeremy, message_id, line, brain, result = self.its_jt(
+            'Say one more time. Hi Rex. My name is J T.',
+            lambda jeremy: {'name': 'J T', 'aliases': ['JT'], 'subject': 'self', 'person_id': jeremy,
+                            'face_track_id': None})
+        self.assertEqual(self.offered_by_openai(brain.snapshots[1]), ['deliver_message'])
+        self.assertEqual(result.completed_text, [line])
+        self.assertEqual(self.status(message_id), 'delivered')
+
+    def test_an_introduction_with_nothing_waiting_offers_no_tool_after_it(self):
+        bret = self.enroll('Bret')
+        brain = InSequence(ToolCall('i', 'introduce_person', {'name': 'Casey', 'aliases': [], 'subject': 'self',
+                                                              'person_id': None, 'face_track_id': None}))
+        brain.calls.append(None)
+        session = Session('s4', brain, OutputOwner(SyntheticTTS(), SyntheticSink(), self.state.trace),
+                          self.state.trace, self.state)
+        self.addCleanup(session.close)
+        brain.reply = lambda snapshot, cancel: (brain.snapshots.append(snapshot) or iter(
+            [brain.calls.pop(0)] if len(brain.snapshots) == 1 else ['Nice to meet you, Casey.']))
+        capture = Capture(uuid4().hex, 's4', bytes(96000), 400., 402., 402., voiced_intervals=((0., 2.),))
+        session.process_turn(capture, Transcript("Hi Rex, I'm Casey.", -.01, True), 0, observation(C), ())
+        self.assertNotIn('introduced_with_message', brain.snapshots[1].context)
+        self.assertEqual(self.offered_by_openai(brain.snapshots[1]), 'none')
 
     def test_an_introduction_in_person_counts_for_ten_minutes(self):
         bret, jeremy, message_id = self.jt()

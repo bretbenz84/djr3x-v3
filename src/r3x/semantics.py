@@ -614,6 +614,10 @@ def grounded_tools(context):
         names={'remember_object','edit_object_memory'}
         if context['photo_inspection'].get('intent')=='teach':names={'remember_object','defer_photo_teaching'}
         definitions = copy.deepcopy([d for d in TOOLS if d['name'] in names])
+    elif context.get('introduced_with_message'):
+        # November 29 (6904a69a): "Hi Rex, my name is J T" was answered with a hello only, because the reply after a
+        # result offered no tool. Right after an introduction, a message waiting for them can be passed on.
+        definitions = copy.deepcopy([d for d in TOOLS if d['name']=='deliver_message'])
     if context.get('photo_inspection_failed'):
         definitions = []
     if context.get('visual_arrival',{}).get('startup_greeting'):

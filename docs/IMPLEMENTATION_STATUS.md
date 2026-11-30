@@ -474,8 +474,15 @@ The records were merged by hand into "Jeremy Thomas" (also Jeremy, JT, J T; back
 at a face in view) counts as here for messages for ten minutes, and the reply right after the introduction may
 pass the message on (`deliver_message` is the one tool allowed after an introduction's result). A nickname told
 about someone away does not count. Still open: on September 30 "J T, which is short for Jeremy Thomas" was tried
-as a fact about Bret (and refused, his voice unsure) instead of a name for Jeremy. 2 new synthetic checks; not
-yet run with a live model or on the robot.
+as a fact about Bret (and refused, his voice unsure) instead of a name for Jeremy.
+
+Same evening (run 6904a69a): "Hi Rex. My name is J T." was linked to Jeremy, but Rex only said hello; the
+message went out twenty seconds later, after Bret asked. The reply after any result was sent with no tool at all,
+so `deliver_message` could not be used there (the scripted check had not caught it). Now, when the person just
+introduced has a message waiting, that reply offers `deliver_message` alone, with a note to pass it on. Checks
+now go through the production OpenAI request. Paid probe `tools/check_message_introduction.py` (about $0.20,
+OpenAI): "I'm JT" passed it on in the hello; "My name is J T" 2 of 3 (once the model mis-copied Jeremy's record
+id, which was refused, and he said hello only); "I'm Casey" a plain hello. Not yet on the robot.
 
 ## Dancing, to music and on request; wiggling his fingers — November 25
 

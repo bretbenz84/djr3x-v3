@@ -3330,9 +3330,12 @@ class Session:
                     if offered_callouts:
                         context['callouts'] = offered_callouts
                     if result.outcome == 'ok' and call.name == 'introduce_person':
-                        # The person just introduced may have a message waiting (November 29, "It's JT").
+                        # The person just introduced may have a message waiting (November 29, "It's JT"); the
+                        # reply to the introduction may then pass it on, the one tool after a result.
                         messages = self.state.relay_context(context)
                         if messages: context['messages'] = messages
+                        if (messages or {}).get('for_someone_here') and self.state.message_waiting_for(result.data['person_id']):
+                            context['introduced_with_message'] = True
                     if not self.state.frozen:
                         with self._lock:self.state.intent_context(context)
                     if call.name=='recall_conversations':
@@ -3355,7 +3358,7 @@ class Session:
                         from .jeopardy import request_view
                         context = request_view(context)
                     followup = Snapshot(self.session_id,turn_id,self.revision,self.history_messages(),
-                                        snapshot.speaker,context,False,continuation)
+                                        snapshot.speaker,context,bool(context.get('introduced_with_message')),continuation)
                     if streamed.get(call.call_id, '').strip():
                         from dataclasses import replace
                         followup=replace(followup,messages=(*followup.messages,{'role':'developer','content':
@@ -3373,6 +3376,12 @@ class Session:
                             'failed or that you could not save, note, add or remember something, and do not bring up '
                             'saving or memory at all. Reply to what they told you the way a friend would. Only when '
                             'the result means you cannot tell who or which pet or thing they mean, ask that plainly.'}))
+                    if context.get('introduced_with_message'):
+                        from dataclasses import replace
+                        followup=replace(followup,messages=(*followup.messages,{'role':'developer','content':
+                            'The person just introduced has a message waiting for them (messages.for_someone_here). '
+                            'Pass it on now with deliver_message: its text is your whole reply, greeting them and '
+                            'saying who it is from and what they said.'}))
                     if result.outcome!='ok' and call.name=='respond_with_intent':
                         from dataclasses import replace
                         followup=replace(followup,messages=(*followup.messages,{'role':'developer','content':

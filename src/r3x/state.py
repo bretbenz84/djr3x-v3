@@ -2249,6 +2249,14 @@ class CoreState:
             raise ValueError('MessageNotWaitingForAnyoneHere')
         return {'message_id': args['message_id'], 'text': args['text']}
 
+    def message_waiting_for(self, person_id):
+        """Whether a message someone left with Rex is waiting for this person."""
+        if self.store.connection is None:
+            return False
+        from . import relay
+        with self.store.lock:
+            return bool(relay.waiting_for(self.store.connection, [person_id]))
+
     def relay_context(self, context):
         """Messages left with Rex: those for someone here now, and the speaker's own latest."""
         if self.frozen or self.sentry.active or self.store.connection is None:

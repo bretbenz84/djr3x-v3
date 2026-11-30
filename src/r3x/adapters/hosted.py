@@ -1256,7 +1256,8 @@ class OpenAIBrain(HTTPProvider):
             at = payload['input'].index(images_message) if images_message in payload['input'] else len(payload['input'])
             payload['input'].insert(at, {'role':'developer','content':game})
         offered = None
-        if snapshot.tools_enabled and (not snapshot.continuation or snapshot.context.get('inspection_description_allowed') or snapshot.context.get('photo_inspection')):
+        if snapshot.tools_enabled and (not snapshot.continuation or snapshot.context.get('inspection_description_allowed') or snapshot.context.get('photo_inspection')
+                                       or snapshot.context.get('introduced_with_message')):
             # Prompt caching matches the rendered prefix, and tool definitions precede the
             # persona. Per-turn identifier enums in the transmitted tools left every call
             # uncached. Send the byte-identical static list, restrict the offered subset
