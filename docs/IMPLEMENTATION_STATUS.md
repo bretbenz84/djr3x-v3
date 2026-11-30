@@ -482,7 +482,10 @@ so `deliver_message` could not be used there (the scripted check had not caught 
 introduced has a message waiting, that reply offers `deliver_message` alone, with a note to pass it on. Checks
 now go through the production OpenAI request. Paid probe `tools/check_message_introduction.py` (about $0.20,
 OpenAI): "I'm JT" passed it on in the hello; "My name is J T" 2 of 3 (once the model mis-copied Jeremy's record
-id, which was refused, and he said hello only); "I'm Casey" a plain hello. Not yet on the robot.
+id, which was refused, and he said hello only); "I'm Casey" a plain hello. Not yet on the robot. An introduction
+whose record id names nobody now falls back to the exact name heard when it names one person (refused for no one
+or two); one new synthetic check. Three more paid "My name is J T" runs passed the message on, each with the
+right id, so the fallback has not yet been needed live.
 
 ## Dancing, to music and on request; wiggling his fingers — November 25
 

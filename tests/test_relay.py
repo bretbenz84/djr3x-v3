@@ -226,6 +226,26 @@ class RelayIntroductionTests(RelayFixture):
         self.assertEqual(result.completed_text, [line])
         self.assertEqual(self.status(message_id), 'delivered')
 
+    def test_a_mis_copied_record_id_falls_back_to_the_name_heard(self):
+        # November 29 (probe): the model wrote a record id nobody has, and "My name is J T" was refused.
+        bret, jeremy, message_id = self.jt()
+        self.begin('Hi Rex. My name is J T.', C)
+        args = {'name': 'JT', 'aliases': [], 'subject': 'self', 'person_id': 'f' * 32, 'face_track_id': None}
+        result = self.call('introduce_person', args)
+        self.assertEqual((result.outcome, result.data.get('person_id')), ('ok', jeremy), result)
+        self.assertEqual(self.state.relay_context({})['for_someone_here'][0]['message_id'], message_id)
+        # A name that fits nobody, or two people, is still refused: no guess.
+        self.begin("Hi Rex, I'm Dana.", B)
+        refused = self.call('introduce_person', {**args, 'name': 'Dana'})
+        self.assertEqual((refused.outcome, refused.reason), ('rejected', 'UnknownPersonId'))
+        with self.store.transaction() as conn:
+            self.store.add_person(conn, 'Jeremy Benziger', ['Jeremy'], 'fixture')
+            conn.execute("UPDATE people SET aliases=? WHERE id=?", ('["JT", "Jeremy"]', jeremy))
+        self.begin("Hi Rex, I'm Jeremy.", B)
+        refused = self.call('introduce_person', {**args, 'name': 'Jeremy'})
+        self.assertEqual((refused.outcome, refused.reason), ('rejected', 'UnknownPersonId'))
+        self.assertEqual(len(self.store.people()), 3)   # Bret, Jeremy Thomas, Jeremy Benziger: nobody new.
+
     def test_an_introduction_with_nothing_waiting_offers_no_tool_after_it(self):
         bret = self.enroll('Bret')
         brain = InSequence(ToolCall('i', 'introduce_person', {'name': 'Casey', 'aliases': [], 'subject': 'self',

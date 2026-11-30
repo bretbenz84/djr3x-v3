@@ -1874,6 +1874,15 @@ class CoreState:
                 # October 3: "This is Max" about the dog on the couch created a person named Max
                 # beside the saved pet. The catalog, not the wording, decides this.
                 raise ValueError("NameBelongsToSavedPet")
+            if person_id and self.store.person(person_id) is None:
+                # November 29 (probe): the model mis-copied Jeremy Thomas's record id for "My name is J T" and the
+                # introduction was refused. An id that names nobody falls back to the exact name heard, only when
+                # it names one person.
+                live = [p for p in matches if p["status"]!="retracted"]
+                if len(live)!=1:
+                    raise ValueError("UnknownPersonId")
+                self.trace.emit("introduction_id_corrected", given=person_id, person_id=live[0]["id"])
+                person_id = live[0]["id"]
             if person_id:
                 self._person(person_id)
             elif len(matches)==1:
