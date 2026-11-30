@@ -467,6 +467,16 @@ says it in Rex's words, on an arrival hello or beside an answer; it counts as pa
 heard in full. Whoever left it can take it back; forgetting either person removes it. Not offered on Rex's
 own turns except to pass one on. 9 synthetic checks; not yet tried in a conversation or with a live model.
 
+November 29 (run 6871e737): Bret left Jeremy Thomas a message; "It's JT" at a face Rex did not know made a new
+person "JT" and the message stayed waiting (Jeremy had no saved face or voice, and JT was not one of his names).
+The records were merged by hand into "Jeremy Thomas" (also Jeremy, JT, J T; backup
+`local/core.before-jt-merge-20261129.sqlite3`). Now someone introduced in person (saying their own name, or named
+at a face in view) counts as here for messages for ten minutes, and the reply right after the introduction may
+pass the message on (`deliver_message` is the one tool allowed after an introduction's result). A nickname told
+about someone away does not count. Still open: on September 30 "J T, which is short for Jeremy Thomas" was tried
+as a fact about Bret (and refused, his voice unsure) instead of a name for Jeremy. 2 new synthetic checks; not
+yet run with a live model or on the robot.
+
 ## Dancing, to music and on request; wiggling his fingers — November 25
 
 Owner: asked to dance with no music he dances for 30 seconds; while a song from the Music app plays he dances

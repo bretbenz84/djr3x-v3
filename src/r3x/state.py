@@ -166,6 +166,7 @@ class CoreState:
         self.named_pets = {}     # photo-memory pet id -> when a person last said its name.
         self.pets_rex_named = {}  # photo-memory pet id -> when a heard line of Rex's own last said its name.
         self.newcomers = {}      # person_id -> an introduced person's face and voice still being gathered.
+        self.introduced_here = {}  # person_id -> when introduced in person (their own name, or a face in view).
         self.voices_taken = {}   # track_id -> whom presence or the carry took this voice for.
         from .agency import AgencyPlan
         self.agency = AgencyPlan(store, trace, self.present)
@@ -2230,12 +2231,14 @@ class CoreState:
             raise ValueError('NoCalloutForThem')
         return 'person', found[0]
 
-    @staticmethod
-    def _messages_here(context):
-        """The people recognized here now, for messages left with Rex: faces, the speaker's voice, an arrival."""
+    def _messages_here(self, context):
+        """The people here now, for messages left with Rex: recognized faces, the speaker's voice, an arrival,
+        and anyone introduced in person in the last ten minutes (their face or voice may not be saved yet)."""
         here = {f['identity'] for f in (context or {}).get('faces') or () if f.get('identity')}
         here.add(((context or {}).get('speaker') or {}).get('speaker_id'))
         here.add(((context or {}).get('visual_arrival') or {}).get('person_id'))
+        now = self.trace.clock()
+        here.update(p for p, at in self.introduced_here.items() if 0 <= now - at <= MENTION_SECONDS)
         return here - {None}
 
     def _message_to_pass_on(self, conn, args, context):
@@ -2503,8 +2506,13 @@ class CoreState:
             self.present.note_stranger_asked(self.trace.clock(), start_visit=False)
         if name=="introduce_person" and data["subject"]=="other":
             self._welcome(data)
+        if name=="introduce_person" and (data["subject"]=="self" or data.get("face_track_id")):
+            # November 29 (6871e737): "It's JT" at a face Rex did not know named Jeremy Thomas, who had a
+            # message waiting and no saved face or voice. Someone introduced in person is here for messages.
+            self.introduced_here[data["person_id"]] = self.trace.clock()
         if name in {"cancel_association","forget_person"}:
             self.newcomers.pop(data.get("person_id"), None)
+            self.introduced_here.pop(data.get("person_id"), None)
         if name=='cancel_association':
             self.initiative.discard_association(data.get('person_id'),data.get('track_id'))
             if self.voice_clones is not None and data.get('track_id'):

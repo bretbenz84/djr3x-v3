@@ -3329,6 +3329,10 @@ class Session:
                         self.state.store,context,self.session_id,self.state.wall_clock())
                     if offered_callouts:
                         context['callouts'] = offered_callouts
+                    if result.outcome == 'ok' and call.name == 'introduce_person':
+                        # The person just introduced may have a message waiting (November 29, "It's JT").
+                        messages = self.state.relay_context(context)
+                        if messages: context['messages'] = messages
                     if not self.state.frozen:
                         with self._lock:self.state.intent_context(context)
                     if call.name=='recall_conversations':
@@ -3377,8 +3381,27 @@ class Session:
                             'work, claim a save or action succeeded, or use unsupported facts from the rejected note.'}))
                     self.trace.emit("model_request",turn_id=turn_id,primary_calls=0,purpose="tool_result_continuation",
                                     reasoning_effort=getattr(self.brain,"reasoning_effort",None))
-                    if generate(followup):
-                        raise ProviderFailure("ToolContinuationLimit")
+                    more = generate(followup)
+                    if more:
+                        # Only one thing may follow a result: someone just introduced in person is passed
+                        # the message waiting for them (November 29, "It's JT"), as the reply's own line.
+                        passing = more[0]
+                        if not (len(more) == 1 and passing.name == 'deliver_message' and
+                                call.name == 'introduce_person' and result.outcome == 'ok' and
+                                isinstance(passing.arguments.get('text'), str) and passing.arguments['text'].strip()):
+                            raise ProviderFailure("ToolContinuationLimit")
+                        passed = self.state.execute(passing, context["state_revision"], cancel, context=context)
+                        self.trace.emit('tool_executed', turn_id=turn_id, request_id=passed.request_id,
+                                        outcome=passed.outcome)
+                        if passed.outcome == 'ok':
+                            message_selected = passed.data   # Passed on once this line is heard in full.
+                            self.history.extend((
+                                {"type":"function_call","call_id":passing.call_id,"name":passing.name,
+                                 "arguments":json.dumps(passing.arguments)},
+                                {"type":"function_call_output","call_id":passing.call_id,
+                                 "output":json.dumps(asdict(passed))}))
+                            generated += passed.data['text']
+                            put_phrase(phrases, passed.data['text'], cancel)
                     if not generated.strip():
                         # Recover an empty tool-result answer once, without re-executing
                         # the tool or adding another call to ordinary streamed replies.

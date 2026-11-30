@@ -14,6 +14,7 @@ from r3x.semantics import grounded_tools
 from r3x.session import Session
 from tests.test_memory_core import B, C, MemoryFixture, observation
 from tests.test_proactive import event
+from tests.test_face_identity import face
 
 
 class Scripted:
@@ -43,6 +44,7 @@ class RelayFixture(MemoryFixture):
         """Bret leaves Jeremy a message; returns (bret, jeremy, message id)."""
         bret = self.enroll('Bret')
         jeremy = self.enroll('Jeremy', B)
+        self.state.trace.at += 601   # They met another day: Jeremy is not here now.
         self.begin("When Jeremy gets here, tell him dinner's in the fridge.")
         result = self.leave('Jeremy', "Dinner's in the fridge.")
         self.assertEqual(result.outcome, 'ok', result)
@@ -147,6 +149,71 @@ class RelayDeliveryTests(RelayFixture):
         context, result = self.greet(joy, ToolCall('d', 'deliver_message', {'message_id': message_id, 'text': 'Psst.'}))
         self.assertNotIn('for_someone_here', context.get('messages') or {})
         self.assertEqual(self.status(message_id), 'waiting')
+
+
+class InSequence:
+    """Answers each model call with the next scripted tool call and records what it was shown."""
+    def __init__(self, *calls):
+        self.calls, self.snapshots = list(calls), []
+
+    def reply(self, snapshot, cancel):
+        self.snapshots.append(snapshot)
+        yield self.calls.pop(0)
+
+
+class RelayIntroductionTests(RelayFixture):
+    """November 29 (run 6871e737): Bret left a message for Jeremy Thomas; "It's JT" at a face Rex did not
+    know was not passed it, because Jeremy had no saved face or voice and JT was not one of his names."""
+
+    def jt(self):
+        bret = self.enroll('Bret')
+        self.begin('Next time you see Jeremy Thomas, tell him that Bret said he loves him.')
+        message_id = self.leave('Jeremy Thomas', 'Bret said he loves you.').data['message_id']
+        jeremy = self.person('Jeremy Thomas')
+        self.begin('My partner J T, which is short for Jeremy Thomas.')
+        told = self.call('introduce_person', {'name': 'Jeremy Thomas', 'aliases': ['JT'], 'subject': 'other',
+                                              'person_id': jeremy, 'face_track_id': None})
+        self.assertEqual(told.outcome, 'ok', told)
+        # A nickname told about someone away is not them being here.
+        self.assertNotIn('for_someone_here', self.state.relay_context({}) or {})
+        return bret, jeremy, message_id
+
+    def its_jt(self, session_id='s3'):
+        bret, jeremy, message_id = self.jt()
+        line = "JT! Bret wanted me to tell you: he loves you."
+        stranger = face(self.at, (0., 0., 1.), key='face-jt', sole=True)
+        brain = InSequence(
+            ToolCall('i', 'introduce_person', {'name': 'JT', 'aliases': [], 'subject': 'other', 'person_id': None,
+                                               'face_track_id': 'face-jt'}),
+            ToolCall('d', 'deliver_message', {'message_id': message_id, 'text': line}))
+        session = Session(session_id, brain, OutputOwner(SyntheticTTS(), SyntheticSink(), self.state.trace),
+                          self.state.trace, self.state)
+        self.addCleanup(session.close)
+        capture = Capture(uuid4().hex, session_id, bytes(96000), 400., 402., 402., voiced_intervals=((0., 2.),))
+        result = session.process_turn(capture, Transcript("It's JT.", -.01, True), 0, observation(C), [stranger])
+        return jeremy, message_id, line, brain, result
+
+    def test_its_jt_at_a_face_he_does_not_know_passes_on_jeremys_message(self):
+        jeremy, message_id, line, brain, result = self.its_jt()
+        self.assertNotIn('for_someone_here', brain.snapshots[0].context.get('messages') or {})
+        offered = brain.snapshots[1].context['messages']['for_someone_here'][0]
+        self.assertEqual((offered['message_id'], offered['for']), (message_id, 'Jeremy Thomas'))
+        self.assertEqual(result.completed_text, [line])
+        self.assertEqual(self.status(message_id), 'delivered')
+        self.assertEqual([p['id'] for p in self.store.people() if p['name'] in {'JT', 'Jeremy Thomas'}], [jeremy])
+
+    def test_an_introduction_in_person_counts_for_ten_minutes(self):
+        bret, jeremy, message_id = self.jt()
+        self.begin("It's JT.", C)
+        self.call('introduce_person', {'name': 'JT', 'aliases': [], 'subject': 'other', 'person_id': None,
+                                       'face_track_id': None})
+        self.assertNotIn('for_someone_here', self.state.relay_context({}) or {})   # No face pointed at.
+        self.begin("Hi Rex, I'm JT.", C)
+        self.assertEqual(self.call('introduce_person', {'name': 'JT', 'aliases': [], 'subject': 'self',
+                                                        'person_id': None, 'face_track_id': None}).outcome, 'ok')
+        self.assertEqual(self.state.relay_context({})['for_someone_here'][0]['message_id'], message_id)
+        self.state.trace.at += 601
+        self.assertNotIn('for_someone_here', self.state.relay_context({}) or {})
 
 
 class RelayToolTests(unittest.TestCase):
