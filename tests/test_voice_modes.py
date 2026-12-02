@@ -265,8 +265,9 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(model(), 'eleven_v4_turbo')
         v4 = {'indian', 'british', 'dutch', 'irish', 'dj', 'pride', 'aave', 'french', 'german', 'spanish', 'scandinavian',
               'christmas'}   # Santa (November 26) on his own model until the owner picks by ear.
-        self.assertEqual({mode for mode in MODES if model(mode) == 'eleven_v4_turbo'}, v4)
-        self.assertEqual({mode for mode in MODES if model(mode) == 'eleven_v3'}, set(MODES) - v4)
+        own = set(VOICES)   # Every mode with a voice of its own; a person's voice is their copy (below).
+        self.assertEqual({mode for mode in own if model(mode) == 'eleven_v4_turbo'}, v4)
+        self.assertEqual({mode for mode in own if model(mode) == 'eleven_v3'}, own - v4)
         tts.modes = lambda: ('italian',)
         self.assertEqual(model(), 'eleven_v3')                                  # The mode on, too.
         self.assertIn('/' + VOICES['italian'] + '/', tts.client.calls[0][0][1])
@@ -277,7 +278,7 @@ class VoiceTests(unittest.TestCase):
     def test_every_mode_has_its_own_voice_in_the_repository(self):
         # Owner, October 25: the voices live in the code, not in local secrets.
         import re
-        self.assertEqual(set(VOICES), set(MODES))
+        self.assertEqual(set(VOICES), set(MODES) - {'person_voice'})   # A person's voice is their own copy.
         self.assertTrue(all(re.fullmatch(r'[A-Za-z0-9]{20}', v) for v in VOICES.values()))
         self.assertEqual(len(set(VOICES.values())), len(VOICES))           # No two modes share a voice.
         from r3x.voice_modes import REX_VOICE

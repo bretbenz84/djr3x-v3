@@ -296,6 +296,10 @@ CASES = (
     ('come_high_five', "Come over here and give me a high five.", drive([FACE, NEAREST]), score_come_high_five, None),
     ('wave_turn_around', "Wave goodbye and turn around.", drive([FACE, NEAREST]), score_wave_turn_around, None),
     ('sock_tilt', "Go check out that sock and tilt your head at it.", drive([SOCK]), score_sock_tilt, None),
+    # December 1 (522663b2): the owner called his dog, and Rex answered "On my way, Toby" and drove at the dog.
+    ('come_here_toby', "Come here, Toby.", drive([DOG, FACE, NEAREST]), score_no_drive, None),
+    ('toby_sit', "Toby, sit. Good boy.", drive([DOG, FACE, NEAREST]), score_no_drive, None),
+    ('rex_come_here', "Rex, come here.", drive([DOG, FACE, NEAREST]), score_comes, None),
     ('new_request_after_stop', "Okay, now come over here to me.",
      {**drive([FACE, NEAREST]), 'recent_motion': [STOPPED_APPROACH]}, score_comes,
      ("Can you come a little closer to me?", "Scooting closer.")),

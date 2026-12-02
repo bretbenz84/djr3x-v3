@@ -117,6 +117,64 @@ class HumorInConversation(MemoryFixture):
         self.assertEqual(later.snapshots[0].context['humor']['running_gags'], ['his salad alibi'])
         self.assertEqual(jokes.context(self.store, None, 'general', self.clock), {})   # Not the general room's.
 
+    def test_an_asked_roast_is_written_from_what_he_knows_and_said_after_a_lead_in(self):
+        # December 2 (522663b2): "I'd like you to roast me" got five answers about the last two minutes and
+        # about the asking; nothing he knows about Bret was used. The writer now writes it from the record.
+        self.setup_memory()
+        self.begin('I collect antique radios and I never fix any of them.')
+        self.call('record_claim', {'subject_id': self.person, 'subject_reference': None, 'predicate': 'collects',
+                                   'value': 'antique radios he never fixes', 'kind': 'self_report',
+                                   'source_turn_id': self.state.current[0], 'text': None})
+        class Roaster(Writer):
+            def roast(self, brief, cancel):
+                self.briefs = getattr(self, 'briefs', []) + [json.loads(brief)]
+                return [{'premise': 'radios he never fixes', 'line': 'You own forty radios and the only thing they receive is dust.'},
+                        {'premise': 'his music taste', 'line': 'Your record shelf is a museum nobody asked to tour.'}]
+        writer = Roaster()
+        room = JokeRoom(writer, self.state.trace, self.state.trace.clock)
+        brain = self.scripted(lambda s: ToolCall('r', 'roast', {'say_first': 'Oh, gladly.', 'person_id': None}),
+                              'You own forty radios and the only thing they receive is dust.')
+        session = self.session('evening', brain); session.joke_room = room
+        result = self.turn(session, 'Rex, I would like you to roast me.')
+        from r3x.semantics import grounded_tools
+        self.assertIn('roast', {d['name'] for d in grounded_tools(brain.snapshots[0].context)})
+        self.assertEqual(result.completed_text, ['Oh, gladly.', 'You own forty radios and the only thing they receive is dust.'])
+        brief = writer.briefs[0]
+        self.assertEqual(brief['target'], 'Alex')
+        self.assertTrue(any('antique radios' in fact for fact in brief['known_about_them']))
+        output = json.loads(brain.snapshots[1].continuation[-1]['output'])
+        self.assertEqual((output['outcome'], len(output['data']['jabs'])), ('ok', 2))
+        told = self.store.rows('SELECT premise,person_id FROM joke_record')            # The jab he said is on record.
+        self.assertEqual([(r['premise'], r['person_id']) for r in told], [('radios he never fixes', self.person)])
+        # Writers with nothing: he roasts on his own and never mentions them.
+        writer.roast = lambda brief, cancel: []
+        brain.replies = [lambda s: ToolCall('r2', 'roast', {'say_first': 'Hmm.', 'person_id': None}), 'You alphabetise dust.']
+        again = self.turn(session, 'Do better than that.')
+        self.assertEqual(again.completed_text, ['Hmm.', 'You alphabetise dust.'])
+        self.assertEqual(json.loads(brain.snapshots[-1].continuation[-1]['output'])['reason'], 'RoastWritersCameUpEmpty')
+
+    def test_a_roast_never_reads_out_an_absent_persons_record(self):
+        self.setup_memory()
+        class Roaster(Writer):
+            def roast(self, brief, cancel):
+                self.brief = json.loads(brief)
+                return [{'premise': 'x', 'line': 'A jab.'}]
+        writer = Roaster()
+        session = self.session('evening', self.scripted(
+            lambda s: ToolCall('r', 'roast', {'say_first': 'Ooh.', 'person_id': 'nobody-with-this-id'}), 'A jab.'))
+        session.joke_room = JokeRoom(writer, self.state.trace, self.state.trace.clock)
+        self.turn(session, 'Roast my cousin.')
+        self.assertEqual((writer.brief['target'], writer.brief['known_about_them']), ('someone new, name unknown', []))
+
+    def test_no_roast_tool_without_writers_or_on_his_own_lines(self):
+        from r3x.semantics import grounded_tools
+        self.setup_memory()
+        brain = self.scripted('Hello.')
+        session = self.session('evening', brain)
+        self.turn(session, 'Roast me.')
+        self.assertNotIn('roast', {d['name'] for d in grounded_tools(brain.snapshots[0].context)})
+        self.assertNotIn('roast', {d['name'] for d in grounded_tools({'roast_available': True, 'trigger': 'conversation_lull'})})
+
     def test_a_reply_never_waits_for_the_writer(self):
         self.setup_memory()
         gate = threading.Event()

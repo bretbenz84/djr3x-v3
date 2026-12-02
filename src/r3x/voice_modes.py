@@ -1,5 +1,5 @@
-"""Speaking modes: pride, AAVE, the accents, a pirate, a DJ and Christmas (Santa), each in its own voice,
-switched by the reply model.
+"""Speaking modes: pride, AAVE, the accents, a pirate, a DJ, Christmas (Santa) and a person's own voice, each in
+its own voice, switched by the reply model.
 
 Ported October 25 from V2's intelligence/pride.py ("queeny mode": asked whether he is gay, Rex says a
 delighted yes and goes full camp) and intelligence/homie.py (owner request, August 23: greeted "wassup
@@ -104,10 +104,21 @@ DIRECTIVES['christmas'] = (
 # rate); without the file the mode comes on as before and the trace says the sound is missing.
 JINGLE_FILE = Path(__file__).resolve().parents[2] / 'assets' / 'audio' / 'effects' / 'christmas-jingle-bells.wav'
 JINGLE_SECONDS, JINGLE_FADE = 5., 2.5
-UNTIL_OFF = frozenset({'christmas'})   # Modes that last until turned off instead of MODE_SECONDS.
+# Someone's own voice, kept on (owner, December 2, run 522663b2: "Can you speak in Bret's voice from now on?" got
+# one more parody take instead). While it is on, everything Rex says comes out in that person's ElevenLabs copy
+# (the one "impersonate me" made, or made now from their saved recording); the words stay his. "From now on"
+# means until someone turns it off, another mode is asked for or Rex restarts.
+PERSON_VOICE = 'person_voice'
+DIRECTIVES[PERSON_VOICE] = (
+    "BORROWED VOICE: they asked you to speak in {name}'s voice from now on, so every line you say is heard in a copy "
+    'of their voice. Only the sound changed: you are still Rex, with your own words, opinions and jokes, talking '
+    'to them as yourself. Never speak as {name}, never say "I" meaning them, and no impression of how they talk. '
+    'The joke of sounding like them is worth a line now and then, not every line. Reply as you are; voice_mode only '
+    'switches.')
+UNTIL_OFF = frozenset({'christmas', PERSON_VOICE})   # Modes that last until turned off instead of MODE_SECONDS.
 LINE_MODES = (*ACCENTS, 'pirate', 'dj')   # What a single line can be said in.
 OWN_LINE_MODES = (*ACCENTS, 'pirate')    # ...and what one of his own can be (never the DJ).
-MODES = ('pride', 'aave', *LINE_MODES, 'christmas')
+MODES = ('pride', 'aave', *LINE_MODES, 'christmas', PERSON_VOICE)
 
 # Every ElevenLabs voice Rex speaks in is kept in the repository, not in local secrets (owner, October 25).
 REX_VOICE = 'no5jvDWvnx2leN3dFOS7'   # His own.
@@ -152,19 +163,26 @@ class VoiceModes:
     def __init__(self):
         self.until = {}   # mode -> end time
         self.line_at = float('-inf')   # When he last chose a line in an accent himself.
+        self.borrowed = None           # Whose voice person_voice speaks in: {'key': clone key, 'name': theirs}.
 
-    def switch(self, mode, on, now):
+    def switch(self, mode, on, now, borrowed=None):
         if mode not in MODES:
             raise ValueError('UnknownVoiceMode')
         if on:
+            if mode == PERSON_VOICE and not borrowed:
+                raise ValueError('PersonVoiceNeedsAVoice')
             # One mode at a time (owner, October 25): asked to be someone else, he stops being the last.
             self.clear()
             self.until[mode] = float('inf') if mode in UNTIL_OFF else now + MODE_SECONDS
+            self.borrowed = dict(borrowed) if mode == PERSON_VOICE else None
         else:
             self.until.pop(mode, None)
+            if mode == PERSON_VOICE:
+                self.borrowed = None
 
     def clear(self):
         self.until.clear()
+        self.borrowed = None
 
     def on(self, mode, now) -> bool:
         return now < self.until.get(mode, float('-inf'))
@@ -176,8 +194,9 @@ class VoiceModes:
     def context(self, now) -> dict | None:
         """{mode: {'minutes_left': n}} for the reply context, or None when nothing is on."""
         modes = self.active(now)
-        return {m: {'until': 'turned off'} if m in UNTIL_OFF else
-                {'minutes_left': max(1, round((self.until[m] - now) / 60))} for m in modes} or None
+        return {m: ({'until': 'turned off', **({'voice_of': self.borrowed['name']} if m == PERSON_VOICE else {})}
+                    if m in UNTIL_OFF else {'minutes_left': max(1, round((self.until[m] - now) / 60))})
+                for m in modes} or None
 
     def line_allowed(self, now) -> bool:
         """A line in an accent of his own: nothing on, and none of his own in the last LINE_SECONDS."""
@@ -192,7 +211,9 @@ def directive(context) -> str | None:
     def left(m):
         return ('It stays on until someone turns it off' if 'minutes_left' not in context[m] else
                 f'About {context[m]["minutes_left"]} more minutes')
-    return ' '.join(DIRECTIVES[m] + f' ({left(m)}; voice_mode off ends it. '
+    def text(m):
+        return DIRECTIVES[m].format(name=context[m].get('voice_of') or 'that person') if m == PERSON_VOICE else DIRECTIVES[m]
+    return ' '.join(text(m) + f' ({left(m)}; voice_mode off ends it. '
                     'Asked to be someone else: switch, and that very line drops every word of this mode.)' for m in modes)
 
 

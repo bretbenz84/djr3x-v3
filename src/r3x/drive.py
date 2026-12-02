@@ -4109,7 +4109,23 @@ class DriveBase:
         mv, ma, soc = known(telemetry.get('batt_mv')), telemetry.get('batt_ma'), known(telemetry.get('batt_soc'))
         imu, env = telemetry.get('imu') or {}, telemetry.get('env') or {}
         celsius = env.get('t') if env.get('ok') else None
+        # December 1 (522663b2): "Are all of your sensors working properly?" got "I can't confirm every sensor
+        # from here", because nothing about them was reported. What each one last sent, nothing judged.
+        tof = telemetry.get('tof_mm') or {}
+        ring = {'front-left': 'fl', 'front-right': 'fr', 'rear-left': 'rl', 'rear-right': 'rr', 'left-front': 'lf',
+                'left-back': 'lb', 'right-front': 'rf', 'right-back': 'rb'}
+        ranged = {name: (round(tof[key] / 1000., 2) if isinstance(tof.get(key), (int, float)) and tof[key] >= 0 else None)
+                  for name, key in ring.items()}
+        _, front = self.link.snapshot()
+        rear = self.link.rear_snapshot() if hasattr(self.link, 'rear_snapshot') else None
+        def depth(frame):
+            age = now - frame['received_at'] if frame and isinstance(frame.get('received_at'), (int, float)) else None
+            return 'reporting' if age is not None and 0 <= age <= 2. else 'silent'
+        sensors = {'range_sensors_m': ranged, 'front_depth_sensor': depth(front), 'rear_depth_sensor': depth(rear),
+                   'gyro': 'reporting' if imu.get('ok') else 'silent',
+                   'climate_sensor': 'reporting' if env.get('ok') else 'silent'}
         return {
+            'sensors': sensors,
             'connected': self.state == 'ready', 'reading_age_s': round(max(0., now - telemetry['received_at']), 1),
             'battery': {'percent': soc, 'volts': round(mv/1000, 2) if mv else None,
                         # Positive draws from the pack; negative flows into it (V2 menu-bar convention).

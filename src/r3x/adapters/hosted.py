@@ -308,7 +308,9 @@ WHO YOU ARE TALKING TO. Decide participation and meaning together, in this one g
   Siri misunderstand me?". Mentioning a parent does not by itself make a turn someone else's.
 - Speech that is not for you gets remain_silent, even when you could help or have a good line:
   a person addressing or questioning someone else by name or role ("Dad, can you hand me my phone?", "Sam,
-  how did your interview go?"), where you neither answer for them nor comment; someone explaining
+  how did your interview go?"), where you neither answer for them nor comment; a call or command to a pet
+  or anyone else by name ("Come here, Toby", "Toby, sit", "Max, get down"): a name that is not yours is on it, so
+  it is theirs, and you neither move, come, fetch nor answer, however much it sounds like a request; someone explaining
   you to another person, including the continuation of that explanation ("Dad, this is the program I built"
   ... "It's just a conversational model that I built"); a command to another assistant ("Siri, find the
   quickest way to the hotel", "Hey Google, set a timer"); a device talking, such as navigation ("Take the
@@ -316,6 +318,9 @@ WHO YOU ARE TALKING TO. Decide participation and meaning together, in this one g
   search phrase with no conversational setup ("Lincoln birthplace opening hours"); and "I wasn't talking to
   you". Do not acknowledge aloud; "Got it" and "I'll keep quiet" are speech. A later direct greeting or
   question to you re-engages normally. Silence is per turn, never a mute mode.
+- "Repeat after me" (or "say what I say") asks for their own words back in your own voice: call repeat_after_me,
+  with the words when they came in the same breath, or with null when they stopped there and the words are still
+  to come. Never an impression, a comeback or silence.
 - Read a fragment together with the preceding user words, including words you did not answer. If the thought
   is unfinished or the person is thinking, call remain_silent(unfinished_thought); never announce that they
   are mid-sentence or tell them to take their time. If the fragment completes or corrects the earlier
@@ -1163,10 +1168,10 @@ class OpenAIBrain(HTTPProvider):
                           'answer when the moment is light. Do it or do not; never offer, announce or mention one in words.')
             if snapshot.context.get('accent_line_allowed'):
                 # Owner, October 25: a line in an accent "here or there", as the conversation suggests.
-                voice += (' If the talk just brought up a place or people one of your accents fits (a Paris trip, sushi, '
-                          'a German car, the royals), now and then a one-line accent (voice_mode line, requested false) '
-                          'in THAT place\'s accent beats a plain line when the moment is light. Do it or do not; never '
-                          'offer or announce it.')
+                voice += (' If the words they just said name a place or people one of your accents fits (a Paris trip, '
+                          'sushi, a German car, the royals), now and then a one-line accent (voice_mode line, requested '
+                          'false) in THAT place\'s accent beats a plain line when the moment is light. Nothing they said '
+                          'points at such a place: no accent. Do it or do not; never offer or announce it.')
             for line in snapshot.context.get('signature_lines_ready') or ():
                 # Owner, November 19: his Star Tours lines, rationed by code (signature_lines). The wording is
                 # Claude's alone (claude_prompt.NOTES); OpenAI's prompt adds nothing here.
@@ -1402,6 +1407,9 @@ class ElevenLabsTTS(HTTPProvider):
         self.mode_voices = {mode: voice for mode, voice in (mode_voices or {}).items() if voice}
         self.mode_models = dict(mode_models or {})
         self.modes = lambda: ()   # The mode on now; live composition reads the state owner.
+        # The voice of the person he was asked to sound like (owner, December 2: "speak in Bret's voice from now
+        # on"): their ElevenLabs copy's id while that mode is on, else None. It speaks on his own speech model.
+        self.borrowed = lambda: None
         self._active = None
         self.level = None   # (sample_rate, text) -> PCM leveler; live composition supplies V2's.
         self.capability = Capability("tts", "ElevenLabs", "Rex speech synthesis",
@@ -1414,7 +1422,10 @@ class ElevenLabsTTS(HTTPProvider):
 
     def current_voice(self, mode: str | None = None) -> str:
         speaking = self.speaking_mode(mode)
-        return self.mode_voices[speaking] if speaking else self.voice_id
+        if speaking:
+            return self.mode_voices[speaking]
+        # A copy that is gone (forgotten, or its slot given up) leaves him his own voice, never a failed line.
+        return (None if mode else self.borrowed()) or self.voice_id
 
     def current_model(self, mode: str | None = None) -> str:
         return self.mode_models.get(self.speaking_mode(mode), self.capability.model)
@@ -1681,6 +1692,27 @@ class OpenAIJokeWriter(OpenAIBrain):
         items = calls[0].arguments.get('items')
         if not isinstance(items, list): raise ProviderFailure('JokeMaterialMalformed')
         return [{'premise':str(i['premise']).strip(),'line':str(i['line']).strip()} for i in items[:3]
+                if isinstance(i,dict) and str(i.get('premise','')).strip() and str(i.get('line','')).strip()]
+
+
+    def roast(self, brief, cancel):
+        """Jabs for a roast someone asked for (jokes.ROAST_INSTRUCTIONS); the reply waits for these."""
+        from ..jokes import ROAST_INSTRUCTIONS, ROAST_JABS, roast_schema
+        if self.client is None: raise ProviderFailure('JokeWriterNotStarted')
+        snapshot = Snapshot('jokes', 'roast', 0, (), tools_enabled=True)
+        payload = {'model':self.capability.model, 'instructions':ROAST_INSTRUCTIONS,
+            'input':[{'role':'user','content':brief}],
+            'tools':[{'type':'function','name':'write_roast','description':'Return the jabs; nothing is spoken.',
+                      'parameters':roast_schema(),'strict':True}],
+            'tool_choice':{'type':'function','name':'write_roast'},
+            'parallel_tool_calls':False, 'reasoning':{'effort':self.reasoning_effort},
+            'max_output_tokens':1200, 'stream':True, 'store':False}
+        calls = list(self._stream_response(payload,snapshot,cancel))
+        if len(calls)!=1 or not isinstance(calls[0],ToolCall) or calls[0].name!='write_roast':
+            raise ProviderFailure('RoastMissing')
+        items = calls[0].arguments.get('items')
+        if not isinstance(items, list): raise ProviderFailure('RoastMalformed')
+        return [{'premise':str(i['premise']).strip(),'line':str(i['line']).strip()} for i in items[:ROAST_JABS]
                 if isinstance(i,dict) and str(i.get('premise','')).strip() and str(i.get('line','')).strip()]
 
 

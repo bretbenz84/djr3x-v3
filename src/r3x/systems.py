@@ -43,6 +43,12 @@ def report(status, offset_f):
     return {'connected': status.get('connected'), 'reading_age_s': status.get('reading_age_s'), 'battery': battery,
             'room': room(status.get('room'), offset_f), 'controller': status.get('controller'),
             'tilt_deg': status.get('tilt_deg'),
+            **({'sensors': {**status['sensors'], 'meaning':
+                'The sensors on your drive base as of this reading. range_sensors_m: the eight range sensors around '
+                'you, each the distance to the nearest thing it sees, or null when it has no return: nothing within '
+                'about four metres, or not answering (one null in an open room is normal; most of them null is a '
+                'fault worth saying). The depth sensors and the gyro are reporting or silent; silent is a fault. '
+                'Your eyes, ears and face recognition are not in this list.'}} if status.get('sensors') else {}),
             'meaning': 'Live readings from your drive controller. battery.percent is the controller\'s coulomb-counted '
                        'estimate (null: not yet known). amps_drawn is positive while the pack powers you and negative '
                        'while it charges; on_charger is the controller\'s charger flag (plugged in). Say the numbers '

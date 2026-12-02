@@ -45,6 +45,17 @@ class FakeClones:
         self.takes.append(take)
         return take
 
+    def ensure(self, key, audio):
+        if self.fail:
+            raise ProviderFailure(self.fail if isinstance(self.fail, str) else 'ElevenLabsCloneHTTP500')
+        if key not in self.voices:
+            self.uploads.append((key, audio or self.held.pop(key, None)))
+            self.voices[key] = 'voice-' + uuid4().hex[:6]
+        return self.voices[key]
+
+    def voice_id(self, key):
+        return self.voices.get(key)
+
     def forget(self, key):
         self.forgotten.append(key)
         self.voices.pop(key, None)
@@ -253,6 +264,154 @@ class SessionFlow(MemoryFixture):
         result = self.state.execute(ToolCall(uuid4().hex, 'impersonate', args), self.store.revision, Cancellation(), context=context)
         self.assertEqual(result.data['engine'], 'elevenlabs')
         self.assertEqual(self.clones.held['person:' + bret], b'RIFFsaved')
+
+
+def keep_voice(snapshot, whose, on=True, text='There. Yours, on me.'):
+    return ToolCall(uuid4().hex, 'voice_mode', {'mode': 'person_voice', 'switch': 'on' if on else 'off',
+        'requested': True, 'voice_of': whose, 'source_turn_id': snapshot.context['source_turn_id'], 'text': text})
+
+
+class BorrowedVoice(SessionFlow):
+    """Owner, December 2 (run 522663b2): "Can you speak in Bret's voice from now on?" got one more parody take."""
+    def rex_voice(self):
+        from r3x.adapters.hosted import ElevenLabsTTS
+        from tests.test_adapters import Client, Response as Stream
+        tts = ElevenLabsTTS('key', 'rex-voice', {'german': 'german-voice'})
+        tts.borrowed = self.state.borrowed_voice
+        tts.modes = lambda: self.state.voice_modes.active(self.state.trace.clock())
+        def said_in(mode=None, own=False):
+            tts.client = Client(Stream(chunks=[b'\x00\x01' * 64]))
+            list(tts.synthesize_own('Line.', Cancellation()) if own else tts.synthesize('Line.', Cancellation(), mode=mode))
+            return tts.client.calls[0][0][1].split('/text-to-speech/')[1].split('/')[0]
+        return said_in
+
+    def test_from_now_on_every_line_is_in_their_copy_until_told_to_stop(self):
+        bret = self.enroll('Bret', A)
+        impersonation.save_recording(self.store, bret, b'RIFFsaved', 15., 5, 0.)
+        self.setup(lambda s: keep_voice(s, 'self'))
+        said_in = self.rex_voice()
+        self.assertEqual(said_in(), 'rex-voice')
+        result = self.turn("Can you speak in Bret's voice from now on?", A)
+        self.assertEqual(result.completed_text, ['There. Yours, on me.'])
+        self.assertEqual(self.clones.uploads, [('person:' + bret, b'RIFFsaved')])     # Made from the kept recording.
+        copy = self.clones.voices['person:' + bret]
+        self.assertEqual(said_in(), copy)                                             # His own lines, their voice.
+        self.assertEqual(said_in('german'), 'german-voice')                           # A line asked for in an accent.
+        self.assertEqual(said_in(own=True), 'rex-voice')                              # Saved lines stay his.
+        self.assertEqual(self.state.context()['voice_mode'], {'person_voice': {'until': 'turned off', 'voice_of': 'Bret'}})
+        from r3x.voice_modes import directive
+        note = directive(self.state.context()['voice_mode'])
+        self.assertIn("Bret's voice", note); self.assertIn('still Rex', note)
+        self.state.trace.at += 3600                                                   # "From now on": no ten minutes.
+        self.assertEqual(said_in(), copy)
+        self.brain.choose = lambda s: keep_voice(s, None, on=False, text='Back to me.')
+        self.turn('Use your own voice again.', A)
+        self.assertEqual(said_in(), 'rex-voice')
+        self.assertNotIn('voice_mode', self.state.context())
+
+    def test_named_by_their_record_and_another_mode_ends_it(self):
+        bret = self.enroll('Bret', A)
+        self.setup(lambda s: keep_voice(s, bret))
+        self.clones.voices['person:' + bret] = 'voice-bret'
+        said_in = self.rex_voice()
+        self.turn("Speak in Bret's voice from now on.", A)
+        self.assertEqual(said_in(), 'voice-bret')
+        self.assertEqual(self.clones.uploads, [])                                     # The copy from this run is reused.
+        self.brain.choose = lambda s: ToolCall(uuid4().hex, 'voice_mode', {'mode': 'german', 'switch': 'on',
+            'requested': True, 'voice_of': None, 'source_turn_id': s.context['source_turn_id'], 'text': 'Ja.'})
+        self.turn('Now a German accent.', A)
+        self.assertEqual(said_in(), 'german-voice')
+        self.assertIsNone(self.state.voice_modes.borrowed)
+
+    def test_nobody_without_a_copy_and_a_failed_upload_keeps_his_voice(self):
+        bret = self.enroll('Bret', A)
+        self.setup(lambda s: keep_voice(s, 'self'))
+        self.begin('Speak in my voice from now on.', A)
+        def ask(whose):
+            return self.state.execute(keep_voice(type('S', (), {'context': self.state.context()}), whose),
+                                      self.store.revision, Cancellation(), context=self.state.context())
+        self.assertEqual((ask('self').outcome, ask('self').reason), ('rejected', 'VoiceCopyNeeded'))
+        self.assertEqual(ask(None).reason, 'PersonVoiceNeedsWhose')
+        self.assertEqual(ask('no-such-person').reason, 'UnknownPersonId')
+        impersonation.save_recording(self.store, bret, b'RIFFsaved', 15., 5, 0.)
+        self.clones.fail = 'ElevenLabsCloneHTTP401:missing_permissions'
+        self.assertEqual(ask('self').reason, 'VoiceCopyFailed')
+        self.assertIsNone(self.state.borrowed_voice())
+        self.assertNotIn('voice_mode', self.state.context())
+
+    def test_a_copy_that_is_gone_ends_it(self):
+        bret = self.enroll('Bret', A)
+        self.setup(lambda s: keep_voice(s, 'self'))
+        self.clones.voices['person:' + bret] = 'voice-bret'
+        self.turn('Speak in my voice from now on.', A)
+        self.assertEqual(self.state.borrowed_voice(), 'voice-bret')
+        self.clones.forget('person:' + bret)                                          # Forgotten, or its slot was needed.
+        self.assertIsNone(self.state.borrowed_voice())
+        self.assertNotIn('voice_mode', self.state.context())
+        self.assertEqual(self.state.voice_modes.active(self.state.trace.clock()), ())
+
+    def test_there_is_no_single_line_of_it_and_no_guard_in_it(self):
+        bret = self.enroll('Bret', A)
+        self.setup(lambda s: keep_voice(s, 'self'))
+        self.clones.voices['person:' + bret] = 'voice-bret'
+        self.begin('Say that in my voice.', A)
+        line = ToolCall(uuid4().hex, 'voice_mode', {'mode': 'person_voice', 'switch': 'line', 'requested': True,
+            'voice_of': 'self', 'source_turn_id': self.state.current[0], 'text': 'Hello.'})
+        result = self.state.execute(line, self.store.revision, Cancellation(), context=self.state.context())
+        self.assertEqual((result.outcome, result.reason), ('rejected', 'LineIsForAnAccent'))
+
+
+class RepeatAfterMe(SessionFlow):
+    """Owner, December 2 (run 522663b2): "Repeat after me." was for Rex to wait for his next words and say them
+    back in Rex's own voice, "even if there's a pause"; he got an impression of himself instead."""
+    def repeat(self, text):
+        return lambda s: ToolCall(uuid4().hex, 'repeat_after_me', {'text': text})
+
+    def test_he_waits_then_says_their_next_words_back_with_no_model_call(self):
+        self.enroll('Bret', A)
+        self.setup(self.repeat(None))
+        waiting = self.turn('Repeat after me.', A)
+        self.assertEqual((waiting.completed_text, waiting.status), ([], 'suppressed'))
+        self.state.trace.at += 40                                                 # A long pause.
+        asked = len(self.brain.requests)
+        line = self.turn('I am the best droid ever.', A)
+        self.assertEqual(line.completed_text, ['I am the best droid ever.'])
+        self.assertEqual(len(self.brain.requests), asked)                         # Code said it; nothing improvised.
+        self.assertEqual(self.clones.takes, [])                                   # His own voice: no copy, no recording.
+        self.assertIsNone(self.state.sitting)
+        self.brain.choose = lambda s: 'Obviously.'
+        self.assertEqual(self.turn('See? That was easy.', A).completed_text, ['Obviously.'])   # One line only.
+        said = [m.get('content') for m in self.session.history_messages() if m.get('role') == 'assistant']
+        self.assertIn('I am the best droid ever.', said)
+
+    def test_the_words_in_the_same_breath_are_said_back_at_once(self):
+        self.enroll('Bret', A)
+        self.setup(self.repeat('I am the best droid ever.'))
+        result = self.turn('Repeat after me: I am the best droid ever.', A)
+        self.assertEqual(result.completed_text, ['I am the best droid ever.'])
+        self.assertEqual(len(self.brain.requests), 1)
+        self.assertEqual(self.state.repeat_line_until, float('-inf'))
+
+    def test_the_wait_ends_and_is_only_for_a_person(self):
+        from r3x.state import REPEAT_LINE_SECONDS
+        self.enroll('Bret', A)
+        self.setup(self.repeat(None))
+        self.turn('Repeat after me.', A)
+        self.state.trace.at += REPEAT_LINE_SECONDS + 1
+        self.brain.choose = lambda s: 'Evening.'
+        self.assertEqual(self.turn('Anyway, good evening.', A).completed_text, ['Evening.'])
+        self.assertNotIn('repeat_after_me', {d['name'] for d in grounded_tools({'trigger': 'conversation_lull'})})
+
+
+class ProviderVoiceId(unittest.TestCase):
+    def test_the_voice_he_speaks_in_is_the_last_to_give_way(self):
+        from r3x.adapters.eleven_voices import VoiceClones
+        clones = VoiceClones('key', client=object())
+        clones.voices = {'person:a': {'voice_id': 'va', 'created_at': 1., 'used_at': 1.},
+                         'person:b': {'voice_id': 'vb', 'created_at': 2., 'used_at': 2.}}
+        self.assertIsNone(clones.voice_id('person:c'))
+        self.assertEqual(clones.voice_id('person:a'), 'va')
+        self.assertGreater(clones.voices['person:a']['used_at'], clones.voices['person:b']['used_at'])
 
 
 class Response:

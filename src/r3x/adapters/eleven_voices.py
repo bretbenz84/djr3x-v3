@@ -117,6 +117,17 @@ class VoiceClones:
         with self.lock:
             return key in self.voices or key in self.recordings
 
+    def voice_id(self, key: str) -> str | None:
+        """The ElevenLabs voice of this speaker's clone, or None when there is none now (never made, forgotten,
+        or given up for a slot). Rex's own lines use it while he speaks in their voice (voice_modes.PERSON_VOICE),
+        and each use counts, so the voice he is speaking in is the last to give way."""
+        with self.lock:
+            row = self.voices.get(key)
+            if row is None:
+                return None
+            row['used_at'] = time.monotonic()
+            return row['voice_id']
+
     def hold(self, key: str, audio: bytes) -> None:
         """A recording kept from an earlier run (state owner, local store): uploaded on first use."""
         with self.lock:

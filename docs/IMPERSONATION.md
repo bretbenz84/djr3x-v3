@@ -223,6 +223,25 @@ by whose voice it is: a person with a copy this run, or a saved recording for on
 were named, in a request, a cameo or a beat of his own (`CoreState._person_clone`). One blocked-I/O check; not
 yet heard on the robot.
 
+## December 2: their voice kept on, and "repeat after me"
+
+Run `522663b2`: "Can you speak in Bret's voice from now on?" got one more parody take, because nothing could keep
+a voice on. `voice_mode` now has `person_voice` (with `voice_of`: `self` or the person's record): from that line
+on every line of his own is synthesized in that person's ElevenLabs copy, on his own speech model, until someone
+turns it off, another mode is asked for or he restarts. The state owner checks the copy exists or makes it from
+the saved recording before the mode comes on (outside the store, about 3 s); the speech provider asks the state
+owner for the voice on every line, so a copy that is gone leaves him his own voice. The words stay his: the
+per-turn note says only the sound changed. Using it counts as use, so it is the last copy to give way for a slot.
+
+The same run: "Repeat after me." started an impression in the owner's voice; he meant "wait for what I say next
+and say it back", in Rex's own voice. That is now `repeat_after_me` (see
+[implementation status](IMPLEMENTATION_STATUS.md)); the impression tool's text says a request to repeat is never
+an impression or a recording. Rex's own "repeat after me" lines for recording a voice are unchanged.
+
+Checks: 9 blocked-I/O checks (`tests/test_own_voice_impression.py`: `BorrowedVoice`, `RepeatAfterMe`,
+`ProviderVoiceId`), a stand-in for ElevenLabs; paid probe `tools/check_run_repairs.py`. Not yet heard: whole
+replies in a copied voice on the robot, and how the copy sounds over many lines.
+
 ## Open acceptance and limitations
 
 - Live playback on the robot: loudness against ElevenLabs lines (both pass the same

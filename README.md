@@ -65,7 +65,12 @@ running.
   - "Impersonate me" is different. He has you repeat a few lines after him, then makes a copy of your
     voice at ElevenLabs. That's quick, but it takes one of your ElevenLabs account's voice slots
     while Rex is running. He deletes the copy when he shuts down. Once you have a copy, any impression
-    of you uses it.
+    of you uses it. "Speak in my voice from now on" keeps it on: everything he says comes out in your
+    voice, still his own words, until you say "use your own voice".
+- **Roasts.** "Roast me" gets a few jabs written from what he knows about you; say it was weak and he
+  comes back with different ones.
+- **Repeat after me.** Say "repeat after me", then your line (a pause is fine), and he says it back word
+  for word in his own voice.
 - **Accents and characters.** Ask him to talk with an accent (British, French, Irish and many more),
   like a pirate, or like a hype DJ, and he keeps it up for ten minutes. Ask whether he's gay and he
   goes full proud, rainbow lights and all. "Drop the accent" ends it.
@@ -288,7 +293,10 @@ request before carrying it out.
 - `resume_chiming_in`: start talking again when invited.
 - `conversation_feedback`: note when someone turns down his idea or closes a topic, so he drops it.
 - `note_bit`: note whether a joke landed or flopped, so good ones can become running gags.
-- `voice_mode`: switch an accent or character voice on or off, including Christmas mode (Santa).
+- `voice_mode`: switch an accent or character voice on or off, including Christmas mode (Santa) and a person's
+  own voice kept on.
+- `roast`: have his writers work up jabs about someone who asked to be roasted.
+- `repeat_after_me`: say someone's words back exactly, now or after they pause.
 - `tell_fortune`: read someone's fortune, with purple lights for the whole reading.
 - `give_toast`: give a toast to the people there, his throttle hand raised as a glass while he speaks and
   lowered when he finishes.

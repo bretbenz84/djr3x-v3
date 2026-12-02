@@ -566,6 +566,8 @@ class App:
                 # follow the state owner's modes; reads only, nothing here switches one.
                 if hasattr(tts, 'modes'):
                     tts.modes = lambda: state.voice_modes.active(trace.clock())
+                if hasattr(tts, 'borrowed'):
+                    tts.borrowed = state.borrowed_voice
                 pride = lambda: state.voice_modes.on('pride', trace.clock())
                 if self.leds is not None:
                     self.leds.christmas = lambda: state.voice_modes.on('christmas', trace.clock())

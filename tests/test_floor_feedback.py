@@ -845,6 +845,12 @@ class BaseStatusTests(unittest.TestCase):
         self.assertIsNone(status['battery']['percent'])        # The fake controller reports no estimate.
         self.assertFalse(status['battery']['on_charger'])
         self.assertIsNone(status['room'])                      # No climate sensor: nothing invented.
+        # December 1: asked whether his sensors work, he had nothing to answer from.
+        sensors = status['sensors']
+        self.assertEqual(len(sensors['range_sensors_m']), 8)
+        self.assertTrue(all(v is None or v >= 0 for v in sensors['range_sensors_m'].values()))
+        self.assertEqual(sensors['climate_sensor'], 'silent')
+        self.assertIn(sensors['front_depth_sensor'], {'reporting', 'silent'})
 
 
 

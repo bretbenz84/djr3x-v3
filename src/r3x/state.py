@@ -26,6 +26,7 @@ VOICE_GROWTH_DUPLICATE = .97  # Closer than this to a saved clip adds nothing ne
 # traces: Bret alone was attributed on 23 of 81 turns; misses scored a median .50.
 INFER_VOICE_FLOOR = .40
 # In-clip disagreement or another enrolled voice nearby is never settled by presence.
+REPEAT_LINE_SECONDS = 90.   # How long "repeat after me" waits for the line (owner: "even if there's a pause").
 INFER_BLOCKING_REASONS = frozenset({'missing_or_wrong_namespace', 'echo_mixed_or_conflicting',
     'window_disagreement', 'short_or_untrusted', 'ambiguous_profiles', 'window_identity_conflict',
     'window_track_conflict', 'track_profile_conflict', 'motion_low_confidence'})
@@ -181,6 +182,7 @@ class CoreState:
         from .impersonation import Impressions
         self.impressions = Impressions()
         self.voice_references = None   # ReferenceStore when a voice cloner is composed.
+        self.repeat_line_until = float('-inf')   # While later: the next words heard are a line to say back.
         self.voice_clones = None       # ElevenLabs VoiceClones for "impersonate me" (November 19).
         self.sitting = None            # The "repeat after me" recording under way, if any.
 
@@ -863,7 +865,7 @@ class CoreState:
         track = self.tracker.tracks.get(attribution.track_id) if attribution.reason!="tentative_continuity" else None
         speaker_person = self.store.person(attribution.speaker_id) if attribution.speaker_id else None
         from .face_attribution import public_face
-        modes = self.voice_modes.context(self.trace.clock())
+        modes = self._voice_mode_context()
         accent_line = self.voice_modes.line_allowed(self.trace.clock()) and not self.sentry.active
         signature = self._signature_lines()
         game = self.jeopardy.context(self.trace.clock(), voice_onset(capture)) if self.jeopardy.active else None
@@ -966,7 +968,7 @@ class CoreState:
         from .memory_opportunities import candidates
         offered = candidates(self.store,faces,self.calendar_today(),self.memory_cursor,now=self.wall_clock())
         if advance_memory_cursor: self.memory_cursor += len(offered)
-        modes = self.voice_modes.context(self.trace.clock())
+        modes = self._voice_mode_context()
         accent_line = (self.voice_modes.line_allowed(self.trace.clock()) and not self.sentry.active
                        and event.kind in {'conversation_lull','ambient','reconsideration'})
         return self.note_audience({'observations':cues,'calendar_date':self.calendar_today().isoformat(),'memory_opportunities':offered,'trigger':event.kind,'event_id':event.event_id,'state_revision':self.store.revision,
@@ -1255,6 +1257,12 @@ class CoreState:
                     result = self._pet_fact(call, pet)
                     self.trace.emit("tool_result", name=call.name, **asdict(result))
                     return result
+            if (call.name == 'voice_mode' and call.arguments['mode'] == 'person_voice'
+                    and call.arguments['switch'] == 'on'):
+                # Their copy is made now if this run has none yet (an upload of their saved recording, about
+                # 3 s): a network wait that never holds the store, and a failure is a refusal in his own voice.
+                cancel.check()
+                self._ready_borrowed_voice(call.arguments)
             if call.name in {'weather','search_web','calendar','systems_status'}:
                 # Read-only lookups: nothing is written, and a network wait never holds the store.
                 cancel.check()
@@ -1319,6 +1327,65 @@ class CoreState:
         if self.systems_status is None:
             raise ValueError('SystemsStatusUnavailable')
         return self.systems_status()
+
+    def _borrowed_voice_target(self, args):
+        """Whose voice copy "speak in X's voice from now on" means: (clone key, their name).
+
+        Only a voice that person once sat for (the "impersonate me" lines): the speaker's own, or a known
+        person's with a copy this run or a recording saved for one. Nothing here is identity evidence."""
+        from . import impersonation
+        if self.voice_clones is None:
+            raise ValueError('VoiceCopiesUnavailable')
+        target = args.get('voice_of')
+        if not target:
+            raise ValueError('PersonVoiceNeedsWhose')
+        attribution = self.current[4]
+        if target == 'self':
+            key = impersonation.sitting_key(self, attribution)
+            if key is None:
+                raise ValueError('VoiceCopyNeeded')
+            person = self.store.person(attribution.person_id) if key.startswith('person:') else None
+        else:
+            person = self._person(target)
+            key = 'person:' + person['id']
+        if person is not None and not self.voice_clones.has(key):
+            saved = impersonation.saved_recording(self.store, person['id'])
+            if saved is not None:
+                self.voice_clones.hold(key, saved)
+        if not self.voice_clones.has(key):
+            raise ValueError('VoiceCopyNeeded')   # They have not recorded one: impersonate (self) records it.
+        return key, (person['name'] if person else 'you')
+
+    def _ready_borrowed_voice(self, args):
+        from .contracts import ProviderFailure
+        self._source_allowed(args, 'voice_mode')
+        if self.sentry.active: raise ValueError('SentryModeActive')
+        key, _ = self._borrowed_voice_target(args)
+        try:
+            self.voice_clones.ensure(key, None)
+        except ProviderFailure as exc:
+            self.trace.emit('voice_copy_failed', voice=key, reason=str(exc))
+            raise ValueError('VoiceCopyFailed') from None
+
+    def borrowed_voice(self):
+        """The ElevenLabs voice his own lines use now: the copy of the person he was asked to sound like, or
+        None for his own. Read by the speech provider for every line."""
+        borrowed = self.voice_modes.borrowed
+        if not borrowed or self.voice_clones is None:
+            return None
+        from .voice_modes import PERSON_VOICE
+        if not self.voice_modes.on(PERSON_VOICE, self.trace.clock()):
+            return None
+        return self.voice_clones.voice_id(borrowed['key'])
+
+    def _voice_mode_context(self):
+        """The modes on now for a reply. A borrowed voice whose copy is gone (the person was forgotten, or its
+        slot was needed) has ended: he is in his own voice again and the reply must not think otherwise."""
+        borrowed = self.voice_modes.borrowed
+        if borrowed and (self.voice_clones is None or self.voice_clones.voice_id(borrowed['key']) is None):
+            self.voice_modes.clear()
+            self.trace.emit('voice_mode_ended', mode='person_voice', reason='voice_copy_gone')
+        return self.voice_modes.context(self.trace.clock())
 
     def _accent_line(self, args):
         """One line in an accent's (or the pirate's) voice (owner, October 25): asked for, or now and then his own."""
@@ -1719,6 +1786,13 @@ class CoreState:
         if name in GAME_TOOLS:
             # Owner, October 26: the move is checked against the game here and takes effect once committed.
             return self._plan_game(name, args, voice_onset(capture), transcript.trusted), False
+        if name == 'repeat_after_me':
+            # Owner, December 2 (522663b2): "Repeat after me." meant wait for his next words and say them back,
+            # as Rex; he got an impression of himself. With the words: said back now. Without: silence, and the
+            # session says the next words heard back itself (repeat_line_until).
+            self._source_allowed(args,name)
+            text = (args.get('text') or '').strip() or None
+            return {'text':text,'reason':'said_back' if text else 'awaiting_their_line','source_turn_id':turn_id},False
         if name == "remain_silent":
             data = {"reason":args["reason"]}
             if not self.frozen and args['reason'] in {'other_addressee','background_conversation','unfinished_thought'}:
@@ -1749,8 +1823,17 @@ class CoreState:
             if self.sentry.active:raise ValueError('SentryModeActive')
             if args['switch'] == 'line':
                 return self._accent_line(args), False
-            from .voice_modes import MODE_SECONDS
+            from .voice_modes import MODE_SECONDS, PERSON_VOICE
             on = args['switch'] == 'on'
+            if args['mode'] == PERSON_VOICE:
+                if not on:
+                    return {'mode':PERSON_VOICE,'switch':'off','source_turn_id':turn_id,'minutes':0,'flourish':False},False
+                key, name = self._borrowed_voice_target(args)
+                if self.voice_clones.voice_id(key) is None:
+                    raise ValueError('VoiceCopyNotReady')
+                return {'mode':PERSON_VOICE,'switch':'on','source_turn_id':turn_id,'voice':key,'voice_of':name,
+                        'until':'turned off','flourish':False,
+                        'meaning':'From this line on your speech is heard in their voice; the words stay yours.'},False
             return {'mode':args['mode'],'switch':args['switch'],'source_turn_id':turn_id,
                     'minutes':round(MODE_SECONDS/60) if on else 0,
                     # Pride's one-shot pose as it first comes on, as V2 threw it when the mode armed.
@@ -2470,6 +2553,9 @@ class CoreState:
             else: self.places.forgotten(data['room_id'])
         if name in {'forget_person','cancel_association','reset_face_identity','correct_claim','retract_claim'}:
             self.conversation_intent.clear(name)
+        if name=='repeat_after_me' and data['text'] is None:
+            # "Repeat after me." and a pause (owner, December 2): their next words are the line, for this long.
+            self.repeat_line_until = self.trace.clock() + REPEAT_LINE_SECONDS
         if name=='remain_silent' and 'feedback' in data:
             self._after('conversation_feedback',data['feedback'])
         if name=='conversation_feedback':
@@ -2497,7 +2583,8 @@ class CoreState:
             if not data['requested']:
                 self.voice_modes.line_at = self.trace.clock()
         elif name == 'voice_mode':
-            self.voice_modes.switch(data['mode'], data['switch']=='on', self.trace.clock())
+            self.voice_modes.switch(data['mode'], data['switch']=='on', self.trace.clock(),
+                                    borrowed={'key':data['voice'],'name':data['voice_of']} if data.get('voice') else None)
         if name == 'sentry_mode':
             self.voice_modes.clear()   # He guards in his own voice and red lights.
         if name == 'callout' and data['subject_kind'] == 'person' and data['status'] != 'removed':

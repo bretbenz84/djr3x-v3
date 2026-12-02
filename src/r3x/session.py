@@ -418,6 +418,58 @@ class Session:
             self.joke_room.discard()
             self.trace.emit('joke_writer_skipped', turn_id=turn_id, reason='setback_turn')
 
+    def _roast(self, call, context, cancel, turn_id):
+        """The jabs for a roast someone asked for, written now by the writer's room from what Rex knows about
+        that person (owner, December 2). What he knows is used only for the person he is privately talking
+        with or someone recognized here: a roast is said to their face, never a way to read out an absent
+        person's record. A failure is a refusal the reply model simply roasts through on its own."""
+        from . import conversation_memory, jokes
+        from .contracts import Cancelled, ToolResult
+        memory = context.get('personal_memory') or {}
+        target = call.arguments.get('person_id') or memory.get('person_id')
+        store, revision = self.state.store, self.state.store.revision
+        person = store.person(target) if target else None
+        if target and (person is None or person['status'] == 'retracted'):
+            target = person = None
+        here = {p.get('person_id') for p in (context.get('right_now') or {}).get('people_here', ())}
+        rows = []
+        if person and target == memory.get('person_id'):
+            rows = memory.get('interests_and_facts', [])
+        elif person and target in here:
+            now = self.state.wall_clock()
+            rows = [conversation_memory.public_fact(conversation_memory.told(row, now))
+                    for row in store.claims(target, include_candidates=True, told=True)]
+        known = [f"{r.get('predicate')}: {r.get('value')} (told {r.get('told')}"
+                 + (f"; {r['planned_time']})" if r.get('planned_time') else ')') for r in rows]
+        due = [{k: e[k] for k in ('about', 'famous_for', 'angles', 'off_limits')}
+               for e in (context.get('callouts') or {}).get('here', ()) if e.get('riff_now')]
+        brief = jokes.roast_brief(person['name'] if person else None, self.history_messages(), context.get('right_now'),
+                                  {**(context.get('humor') or {}), **({'callouts': due} if due else {})}, known)
+        self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='roast', facts=len(known),
+                        model=getattr(getattr(self.joke_room.writer, 'capability', None), 'model', None))
+        try:
+            items = self.joke_room.roast(brief, jokes.audience_key(memory.get('person_id')), self.human_turns, cancel)
+        except Cancelled:
+            raise
+        except Exception as exc:
+            self.trace.emit('roast_failed', turn_id=turn_id, error_type=type(exc).__name__)
+            items = []
+        if not items:
+            result = ToolResult(call.call_id, 'rejected', 'RoastWritersCameUpEmpty', revision,
+                                {'meaning': 'Your writers have nothing this time. Roast them yourself now, from what '
+                                            'you know about them, and say nothing about writers or a failure.'})
+        else:
+            result = ToolResult(call.call_id, 'ok', 'executed', revision, {
+                'about': person['name'] if person else 'the person asking',
+                'jabs': [i['line'] for i in items],
+                'meaning': 'Jabs your writers just wrote about them. Say the two or three that hit hardest now, one '
+                           'after another, as written or tightened, and stop: your lead-in was already said. No '
+                           'warm-up, no apology or softening after, nothing about the roast, the asking or yourself, '
+                           'and no question. Keep the rest for when they ask for more.'})
+        self.trace.emit('tool_result', name=call.name, request_id=result.request_id, outcome=result.outcome,
+                        reason=result.reason, revision=result.revision, data=result.data)
+        return result
+
     def _ask_writer(self, context, transcript, turn_id):
         """Ask the writer's room for material the moment a person's words are heard, beside the reply.
 
@@ -1633,6 +1685,32 @@ class Session:
             if not planning_only: self.history.begin_turn()
             if sitting_note:
                 self.history.append({'role': 'developer', 'content': sitting_note})
+            if (not opportunity and self.state is not None and transcript is not None
+                    and self.trace.clock() < self.state.repeat_line_until):
+                # Owner, December 2 (522663b2): "Repeat after me." meant wait for his next words and say them
+                # back, in Rex's own voice, "even if there's a pause"; Rex performed an impression instead. The
+                # model heard the request and armed this with repeat_after_me; the words heard next are said back
+                # as heard, with no model call (asked in prose to repeat them, it answered with a comeback, 4 of 4).
+                self.state.repeat_line_until = float('-inf')
+                line = transcript.text.strip() if transcript.trusted else ''
+                if line:
+                    self.trace.emit('repeat_line_said_back', turn_id=turn_id)
+                    phrases = Queue(maxsize=4)
+                    line_worker = threading.Thread(target=self.output.run, args=(phrases, cancel, turn_id, delivery),
+                                                   name="r3x-output", daemon=True)
+                    self.output_worker = line_worker
+                    line_worker.start()
+                    put_phrase(phrases, line, cancel)
+                    put_phrase(phrases, None, cancel)
+                    line_worker.join(timeout=45)
+                    if line_worker.is_alive():
+                        raise ProviderFailure("OutputWorkerTimeout")
+                    self.history.begin_turn()
+                    self.history.extend(({'role': 'user', 'content': line},
+                                         {'role': 'developer', 'content': 'That was the line they asked you to repeat '
+                                          'after them; you said it back word for word. That request is done.'},
+                                         {'role': 'assistant', 'content': ' '.join(delivery.completed_text)}))
+                    return delivery
             if opportunity:
                 import json
                 last_reply = next((m['content'] for m in reversed(self.history_messages())
@@ -1873,6 +1951,9 @@ class Session:
                     context['web_search_available'] = True
                 if not opportunity and getattr(self.state, 'systems_status', None) is not None:
                     context['systems_status_available'] = True
+                if (not opportunity and self.joke_room is not None and hasattr(getattr(self.joke_room, 'writer', None), 'roast')
+                        and not context.get('sentry') and not context.get('jeopardy')):
+                    context['roast_available'] = True   # An asked roast is written by the writer's room.
                 if not opportunity and getattr(self.state, 'house', None) is not None:
                     house = self.state.house.offer()   # The house's devices: a person's turns only.
                     if house:
@@ -2447,6 +2528,8 @@ class Session:
                                 self.state.agency.defer(agency_step, call.arguments, self.trace.clock())
                             agency_deferred = True
                             result = ToolResult(call.call_id,'ok','BeatDeferred',self.state.store.revision)
+                        elif call.name == 'roast':
+                            result = self._roast(call, context, cancel, turn_id)
                         elif call.name == 'inspect_view':
                             inspection_request = self.state.propose_inspection(call,context,cancel)
                             from .contracts import ToolResult
@@ -3206,11 +3289,11 @@ class Session:
                         'Attention outcome: ' + str(asdict(receipt)) + '; target=' + attention_intent.target +
                         '. No speech or new observation. Controller receipts verify output pulses only; simulation never means physical motion.'})
                 elif result.outcome=="ok" and (call.name=="remain_silent" or
-                    call.name=="conversation_feedback" and result.data['text'] is None):
+                    call.name in {"conversation_feedback","repeat_after_me"} and result.data['text'] is None):
                     from dataclasses import asdict
                     import json
                     delivery.status, delivery.medium = "suppressed", "none"
-                    if call.name=='remain_silent' and result.data['reason']!='no_response_needed':
+                    if call.name in {'remain_silent','repeat_after_me'} and result.data['reason']!='no_response_needed':
                         # Talk that is not for him holds his own beats until nobody has spoken for a while,
                         # counted from the last words heard: on his own beat long after anyone spoke, nothing
                         # is held. October 13: "Max, why are you crying?" held him two minutes; October 24

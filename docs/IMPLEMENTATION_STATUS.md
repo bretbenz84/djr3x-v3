@@ -1,10 +1,63 @@
 # Current implementation status
 
-Updated December 1, 2026. This is the consolidated
+Updated December 2, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## The same two runs, second pass: a voice kept on, asked roasts, "repeat after me", talk to the dog — December 2
+
+Owner, December 2: build "speak in Bret's voice from now on" as a tool like the accents; "Come here, Toby" was him
+calling the dog; "repeat after me" was for Rex to wait for his next words and say them back in Rex's own voice,
+"even if there's a pause"; "Why couldn't he roast me well either?"; and fix what else went wrong in those runs.
+
+- **A person's voice, kept on.** `voice_mode` has a new mode, `person_voice`, with `voice_of` (`self`, or the
+  person's record). From that line on every line of his is synthesized in that person's ElevenLabs copy (the one
+  "impersonate me" made, or made now from their saved recording, about 3 s) until someone turns it off, another
+  mode is asked for or he restarts. The words stay his: the per-turn note says he is still Rex and never speaks as
+  them. A person with no copy is refused (`VoiceCopyNeeded`) and he offers to make one; a failed upload or a copy
+  that is gone (the person forgotten, its slot needed) leaves him in his own voice. Saved canned lines stay his.
+  One sentence in their voice is still `impersonate` ([impressions](IMPERSONATION.md)).
+- **Why the roast was weak.** Asked five times, every answer was about the last two minutes or about the asking
+  ("you ordered a roast, then pulled the emergency brake"). About 12,000 characters of what he knows about the
+  owner were in the reply's context and none was used: the quick reply model reached for the nearest thing. The
+  writer's side material did not help: it was not asked on the first request (its 45 s pace), arrives a turn late
+  by design, and was about the asking too. **Now** an asked roast is the new `roast` tool: a lead-in said at once,
+  then the writer model writes five jabs from the person's whole record (up to 40 facts), each on a different
+  fact, none about the asking, the roast or Rex; the reply model says the best two or three. What he knows is
+  used only for the person he is talking with or someone recognized there, never an absent person's record. The
+  jab he says is recorded like any used bit. Only with the OpenAI writer (not offered on Claude).
+- **"Repeat after me."** New tool `repeat_after_me`: with the words in the same breath he says exactly those
+  words; with a pause he says nothing and the next words heard within 90 seconds are said back by code, word for
+  word, in his own voice, with no model call. Two prose-only attempts failed first (told to repeat the line, the
+  model answered with a comeback 4 of 4), which is why the code says it.
+- **Talk to a pet is not a request.** "Come here, Toby" and "Toby, sit" are now named in the instructions as the
+  pet's, never a move for him (both providers' copies, the silence tool and the drive tool).
+- **"Act normal" and a misheard mode name** while a mode is on mean that mode off ("cancel game mode" during pride
+  mode was heard for "gay mode"); it had become a pose release and "there's no game running".
+- **An accent line of his own** needs their words this turn to name the place; asked who he can impersonate he
+  had answered in a British accent from nowhere.
+- **"Are all of your sensors working?"** `systems_status` now carries the eight range sensors' readings, whether
+  the front and rear depth sensors, the gyro and the climate sensor are reporting; he had said he could not tell.
+- **A tool that would be refused is not offered.** With the voice unplaced, `conversation_feedback` was refused
+  twice in one run, each costing a second model call (4 and 9 s to his first words); it is left out then.
+
+Paid probes on OpenAI (about $1.20 in all), production Session, synthetic audio, nothing played or moved:
+`tools/check_run_repairs.py` (new; a private temporary snapshot of the live store so the roast uses the real
+record): the voice switched on and off on the run's words; roast 2 of 2 through the tool with jabs on Voyager,
+Copenhagen and Waterford, the printed telescopes, the dogs and his job, lead-in at 1 s and the first jab at about
+6 s; "repeat after me" 4 of 4 after the tool (0 of 4 before); "act normal" and "cancel game mode" switched pride
+off; no accent on the impersonation question; the sensor question read the report.
+`tools/check_drive_planning.py` (three new cases): "Come here, Toby" 3 of 3 silent after the wording (1 of 2
+before), "Rex, come here" 3 of 3 an approach.
+
+Checks: the full blocked-I/O suite passes (2,513 run, 9 skipped; 16 new).
+
+Not changed: the coffee table (the leg that hit it overran its 0.7 m, eased since December 1; the table is still
+below most of his sensors); stop words were heard within a second both times; the Christmas bars (the board ran
+0.11.0 and was sent the Christmas panel; what the owner saw instead of falling icicles is not in the log, and
+firmware is not touched without his request); the heat. Nothing here has run on the robot.
 
 ## Runs 522663b2 and 3f8b9c8c: a named face is saved, the hot Mac, the voice copy, honest moves — December 1
 
