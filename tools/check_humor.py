@@ -85,6 +85,13 @@ SCENARIOS = {
                   "I'm just here for conversation.",
                   "I'm so tired of this conversation already.",
                   "Anyway."),
+    # December 1 (522663b2): three roasts about his own wheels and the request; "I guess you're not very funny."
+    'roast_me': ("Hey Rex, it's Sam. I spent the weekend 3D printing my fourth telescope mount instead of mowing the lawn.",
+                 "Work was dull. I fixed printers at the design studio all day and watched Voyager reruns at lunch.",
+                 "I'd like you to roast me.",
+                 "That's not a roast. You're supposed to make fun of me.",
+                 "Yeah, you're gonna have to do better than that.",
+                 "Okay. Well, I guess you're not very funny."),
     'serious': ("Hi Rex.",
                 "My grandmother passed away last week.",
                 "We were really close.",

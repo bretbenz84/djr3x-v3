@@ -213,6 +213,16 @@ Synthetic audio only. Not yet done: a real clone from the robot's microphone, ho
 it sounds, upload and synthesis time, whether people find the lines easy to repeat, and whether
 a 40% match is the right bar for real speech recognition.
 
+## December 1: a person with a copy always gets the quick voice
+
+Run `522663b2`: two takes in the owner's ElevenLabs copy (3.3 and 4.9 s to make), then "I wanted you to say
+what time it was in my voice." His voice was unconfirmed on that turn, the model named him by his record
+instead of `self`, and the state owner resolved a record to the on-device engine from his enrollment clips: the
+take ran out its 60 seconds (the Mac was also running hot) and he gave the cover line. The engine is now chosen
+by whose voice it is: a person with a copy this run, or a saved recording for one, uses ElevenLabs however they
+were named, in a request, a cameo or a beat of his own (`CoreState._person_clone`). One blocked-I/O check; not
+yet heard on the robot.
+
 ## Open acceptance and limitations
 
 - Live playback on the robot: loudness against ElevenLabs lines (both pass the same

@@ -28,12 +28,23 @@ def select_camera(device_listing: str, name: str) -> int:
 
 
 
+def look_rest(took, thermal=None):
+    """Seconds to wait before the next look at faces. Two looks a second while a look is quick. When the
+    Mac says it is hot, or a look took over a second (it is being slowed), he rests as long as the look
+    took, a second at least: on a slowed processor the face reader was the one job that never paused, and
+    replies waited behind it (December 1)."""
+    if (thermal or 0) >= 1 or took > 1.:
+        return max(1., took)
+    return max(0., .5-took)
+
+
 class Camera:
     """model_path None: capture only (telepresence video), with no face models and no analysis. An
     output_width then has ffmpeg scale the frames down (the height keeps the aspect, rounded even)."""
     def __init__(self, device_name, model_path, trace=None, width=1280, height=720, framerate=30.0, *,
-                 output_width=None):
+                 output_width=None, thermal_level=None):
         self.device_name, self.trace = device_name, trace
+        self.thermal_level = thermal_level   # thermal.ThermalGauge.level, when the app passes one.
         self.width,self.height = width,height
         self.framerate = framerate
         if output_width is not None and (model_path is not None or type(output_width) is not int
@@ -153,7 +164,7 @@ class Camera:
                         face_details=list(rows),
                         processing_seconds=time.monotonic()-began,source_age_seconds=began-frame.at)
                 del frame, detections
-                self.stop.wait(max(0,.5-(time.monotonic()-began)))
+                self.stop.wait(look_rest(time.monotonic()-began, self.thermal_level() if self.thermal_level else None))
         except Exception as exc: self._failed(exc)
 
     def _read_expressions(self, frame, detections):
@@ -181,8 +192,7 @@ class Camera:
         with self.lock:
             if self.failure or self.stop.is_set() or not self.tracker.history: return ()
             at, rows = self.tracker.history[-1]
-            from ..faces import VISIBLE_FACE_MAX_AGE
-            return rows if 0<=now-at<=VISIBLE_FACE_MAX_AGE else ()
+            return rows if 0<=now-at<=self.tracker.fresh_for else ()
 
     def during(self,start,end):
         with self.lock:

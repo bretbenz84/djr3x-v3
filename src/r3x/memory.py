@@ -348,11 +348,12 @@ class Memory:
 
     def save_faces(self, conn, person_id, samples, source_turn, association):
         from dataclasses import asdict
+        from .faces import FACE_VIEWS_PER_PERSON
         count = conn.execute("SELECT count(*) FROM face_references WHERE person_id=?", (person_id,)).fetchone()[0]
         saved = 0
         for sample in samples:
-            if count >= 6: break
-            if not sample.eligible or sample.vector is None or not sample.original or not sample.aligned:
+            if count >= FACE_VIEWS_PER_PERSON: break
+            if not (sample.eligible or sample.nameable) or sample.vector is None or not sample.original or not sample.aligned:
                 raise ValueError("FaceSampleNotEligible")
             digest = hashlib.sha256(sample.aligned).hexdigest()
             previous = conn.execute("SELECT person_id FROM face_references WHERE namespace=? AND digest=?", (sample.namespace,digest)).fetchone()
@@ -361,7 +362,8 @@ class Memory:
                 continue
             metadata = {k:v for k,v in asdict(sample).items() if k not in {"vector","aligned","original"}}
             metadata.update(association=association, original_sha256=hashlib.sha256(sample.original).hexdigest(),
-                            acceptance="explicit_semantic_target_and_compatible_quality_views", revision=self.revision+1)
+                            acceptance="explicit_semantic_target_and_compatible_quality_views" if sample.eligible
+                            else "named_in_view_by_a_person", revision=self.revision+1)
             conn.execute("INSERT INTO face_references VALUES(?,?,?,?,?,?,?,?,?)", (uuid4().hex,person_id,sample.namespace,
                 digest,sample.aligned,sample.original,json.dumps(sample.vector),json.dumps(metadata),source_turn))
             saved += 1

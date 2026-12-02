@@ -78,6 +78,20 @@ class Detector:
 
 
 RECOGNIZER_SHA = "b850767cf791bda585600b5c4c7d7432b2f998ccd862caae34ef1afa967d2e54"
+# December 1 (3f8b9c8c): the floors below were set on the owner's face. In the same lamp light a guest with
+# dark skin and glasses read 38 for brightness where he read 111, and failed "too dark" in 15% of looks and
+# "too blurry" in 51% (his 1% and 20%): the blur measure is edge contrast, which falls with the light a
+# face returns. Blur is now judged as if the face were lit to EVEN_LIGHT (at most LIGHT_GAIN brighter), and
+# the dark floor is lower. On the two logged runs her clear views rose from 363 to 464 of 573, his from
+# 295 to 348 of 400.
+LIGHT_FLOOR, EVEN_LIGHT, LIGHT_GAIN, BLUR_FLOOR = 18, 100., 2.5, 45
+
+
+def clear_enough(blur, light):
+    gain = min(LIGHT_GAIN, max(1., EVEN_LIGHT/max(light,1.)))
+    return blur*gain*gain >= BLUR_FLOOR
+
+
 NAMESPACE = "edgeface-s:" + RECOGNIZER_SHA + ":rgb127.5:arcface-112-v1"
 
 
@@ -142,18 +156,23 @@ class FaceEncoder:
             eye_distance = float(np.linalg.norm(points[1]-points[0]))
             nose_ratio = float(np.linalg.norm(points[2]-points[0])) / max(1.,eye_distance)
             inside = bool(x1>=0 and y1>=0 and x2<=frame.width and y2<=frame.height)
-            quality = width>=96 and score>=.75 and blur>=45 and 30<=light<=225 and .35<=nose_ratio<=1.25 and inside
+            posed = .35<=nose_ratio<=1.25 and inside
+            quality = width>=96 and score>=.75 and clear_enough(blur,light) and LIGHT_FLOOR<=light<=225 and posed
             vector = self.embed(crop) if width>=32 and score>=.6 else None
+            # A view a person may name ("this is Exudica"): the face is found and embedded, though it is
+            # smaller, dimmer or softer than what he learns from unasked.
+            nameable = bool(vector is not None and width>=64 and 12<=light<=235 and posed)
             original = image[max(0,int(y1)):min(frame.height,int(y2)+1),max(0,int(x1)):min(frame.width,int(x2)+1)]
             png = source = b""
-            if quality and original.size:
+            if (quality or nameable) and original.size:
                 ok, encoded = cv2.imencode(".png",crop)
                 ok2, raw = cv2.imencode(".jpg",original,[cv2.IMWRITE_JPEG_QUALITY,95])
                 if ok and ok2 and len(raw)<=160000 and len(encoded)<=50000:
                     png, source = encoded.tobytes(), raw.tobytes()
-                else: quality = False
+                else: quality = nameable = False
+            else: nameable = False
             sample = FaceSample(vector, png, source, frame.frame_id, frame.camera_id, frame.session_id,
-                frame.at, width, score, blur, light, tuple(matrix.reshape(-1).tolist()), NAMESPACE, quality,tuple(float(v) for v in box),(frame.width,frame.height),frame_digest)
+                frame.at, width, score, blur, light, tuple(matrix.reshape(-1).tolist()), NAMESPACE, quality,tuple(float(v) for v in box),(frame.width,frame.height),frame_digest,nameable)
             result.append(((float(x1/frame.width),float(y1/frame.height),float((x2-x1)/frame.width),float((y2-y1)/frame.height)),sample))
         return result
 

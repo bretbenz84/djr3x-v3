@@ -60,6 +60,21 @@ class FakeScene:
         return 'scene', (SceneImage('frame-'+str(at), at, 'data:image/png;base64,after'),)
 
 
+class FellShortTests(unittest.TestCase):
+    def test_a_finished_move_that_did_less_than_asked_is_named(self):
+        # December 1 (522663b2): 101 of 180 degrees, then "There. Facing the other way now."; "Come here"
+        # turned him 42 degrees, rolled nowhere, and he said "Here I am."
+        from r3x.session import drive_fell_short
+        turn = {'action': 'turn', 'requested_deg': 180., 'commanded_deg': 101., 'status': 'completed', 'turned_deg': 101.}
+        self.assertIn('101', drive_fell_short({'steps': [{'action': 'move', 'travelled_m': .15}, turn]}))
+        self.assertIsNone(drive_fell_short({'steps': [{**turn, 'turned_deg': 176.}]}))
+        self.assertIsNone(drive_fell_short({'steps': [{**turn, 'requested_deg': 20., 'turned_deg': 13.}]}))   # A nudge.
+        came = {'action': 'approach', 'target': 'nearest_person', 'status': 'completed', 'travelled_m': 0., 'turned_deg': 42.}
+        self.assertIn('did not roll', drive_fell_short({'steps': [came]}))
+        self.assertIsNone(drive_fell_short({'steps': [{**came, 'travelled_m': 1.2}]}))
+        self.assertIsNone(drive_fell_short({'steps': [{**came, 'target': 'sought'}]}))
+
+
 class DriveSessionTests(MemoryFixture):
     def setup_drive(self, call, followup='I only made it part of the way.', inspection=False):
         self.clock, self.fake, self.drive, self.world = base_setup(self)

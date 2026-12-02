@@ -233,6 +233,28 @@ class SessionFlow(MemoryFixture):
         self.assertEqual(self.clones.forgotten, ['person:' + bret])
 
 
+    def test_named_by_their_record_a_person_with_a_copy_still_gets_the_quick_voice(self):
+        # December 1 (522663b2): "say what time it was in my voice" while his voice was unconfirmed; the model
+        # named him by his record, and the take went to the on-device voice and timed out after a minute.
+        bret = self.enroll('Bret', A)
+        self.setup(lambda s: call(s, lines=None))
+        self.begin('I wanted you to say what time it was in my voice.', A)
+        self.state.voice_references = self.state.voice_references or object()   # Never reached with a copy.
+        context = self.state.context()
+        context['impersonation'] = {'available': True, 'people': [{'target_id': bret}], 'famous': []}
+        args = {'target': bret, 'script': SCRIPT, 'intro': None, 'outro': None, 'lines': None, 'requested': True,
+                'source_turn_id': context['source_turn_id']}
+        self.clones.voices['person:' + bret] = 'voice-x'
+        result = self.state.execute(ToolCall(uuid4().hex, 'impersonate', args), self.store.revision, Cancellation(), context=context)
+        self.assertEqual((result.outcome, result.data['engine'], result.data['voice']), ('ok', 'elevenlabs', 'person:' + bret))
+        # A later run with only the saved recording: it is held for upload, still the quick voice.
+        self.clones.voices.clear()
+        impersonation.save_recording(self.store, bret, b'RIFFsaved', 15., 5, 0.)
+        result = self.state.execute(ToolCall(uuid4().hex, 'impersonate', args), self.store.revision, Cancellation(), context=context)
+        self.assertEqual(result.data['engine'], 'elevenlabs')
+        self.assertEqual(self.clones.held['person:' + bret], b'RIFFsaved')
+
+
 class Response:
     def __init__(self, status, body=None, content=b''):
         self.status_code, self._body, self.content = status, body or {}, content

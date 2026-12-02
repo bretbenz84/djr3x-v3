@@ -30,7 +30,9 @@ running.
 
 ### Know who he's talking to
 - He learns people's voices and faces, so he can greet you by name and know who said what.
-- Introduce someone ("Rex, this is Jeremy") and he starts learning that person's voice and face.
+- Introduce someone ("Rex, this is Jeremy") and he starts learning that person's voice and face. "This is
+  Jeremy, remember his face" saves the face he is looking at right away, and adds to what he has if he already
+  knows them.
 - He's careful about it: if he isn't sure who's speaking, he doesn't guess.
 
 ### Remember things
@@ -62,7 +64,8 @@ running.
     a line can take 15 to 30 seconds to make, and he fills the wait with thinking chirps.
   - "Impersonate me" is different. He has you repeat a few lines after him, then makes a copy of your
     voice at ElevenLabs. That's quick, but it takes one of your ElevenLabs account's voice slots
-    while Rex is running. He deletes the copy when he shuts down.
+    while Rex is running. He deletes the copy when he shuts down. Once you have a copy, any impression
+    of you uses it.
 - **Accents and characters.** Ask him to talk with an accent (British, French, Irish and many more),
   like a pirate, or like a hype DJ, and he keeps it up for ten minutes. Ask whether he's gay and he
   goes full proud, rainbow lights and all. "Drop the accent" ends it.
@@ -143,7 +146,8 @@ The terminal shows the conversation as it happens. A detailed log of each sessio
 ## Setting up
 
 ### What you need
-- An Apple Silicon Mac with Python 3.11.
+- An Apple Silicon Mac with Python 3.11, with air moving over it. Rex keeps it busy; a Mac with no fan
+  overheats about ten minutes in and everything slows down (the session log records `thermal_pressure`).
 - A microphone array (Rex uses a ReSpeaker) and a speaker.
 - An ElevenLabs account (his voice) and an OpenAI or Anthropic account (his brain). See
   [AI and voice services](#ai-and-voice-services) below.

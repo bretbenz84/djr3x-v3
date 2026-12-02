@@ -1,10 +1,81 @@
 # Current implementation status
 
-Updated November 28, 2026. This is the consolidated
+Updated December 1, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Runs 522663b2 and 3f8b9c8c: a named face is saved, the hot Mac, the voice copy, honest moves — December 1
+
+Owner, after two runs on December 1: Rex would not save a guest's face from a few feet away, used the slow
+on-device voice for the owner's own voice a minute after the quick one, "and other issues". What the logs showed
+and what changed (software only; nothing below has run on the robot):
+
+**Why her face was not saved.** Four causes together. (1) On November 29 "my friend Exudica" was heard as
+"Azutika" and saved as a second person holding her two face views; the real Exudica record had none. The records
+are merged (backup `local/core.before-azutika-merge-20261201.sqlite3`; the junk "Joey" record from a mishearing
+of Joy went too) and "Azutika"/"Zutica" are in the owner's `transcript_corrections`. (2) For "This is Exudica.
+I'd like you to remember her face." the model used the pet-and-thing photo tool three times; that tool cannot
+save a person. (3) The camera was slow by then (below), every look began a new face and each reply was told no
+face was in view. (4) The introduction would have been refused anyway: her face matched "Azutika".
+
+- **A face a person names is saved at once** (owner: "if a person is in view and someone tells you their name
+  it's saved the way an animal's is"). `introduce_person` saves the best view the camera has of that face, one
+  being enough, including a view too dim or soft to learn from unasked (`FaceSample.nameable`: found, embedded,
+  64 px or wider). With no face pointed at, the one face in view that is nobody else's is taken. Naming someone
+  already saved adds views to them. Still refused: a face that looks like another saved person, and a known
+  person's name put on a face scoring under .35 against their views (a different person's face scored .24 at the
+  99th percentile in the logged runs; she scored .3 to .6 against her own two views).
+- **More views per person.** Up to 12 (was 6). An introduced person's face keeps being gathered for the visit
+  until four views are saved, 20 s apart. A known person gains two views a run when their own confirmed voice,
+  their face alone in view and a recognition score under .72 agree. A view is scored against a person's three
+  closest saved views, not the mean of all, so views with and without glasses do not mark each other down.
+- **Fairer clear-view floors.** The floors were set on the owner's face. In the same light the guest (dark skin,
+  glasses) failed "too dark" in 15% of looks and "too blurry" in 51% (his 1% and 20%): the blur measure is edge
+  contrast, which falls with the light a face returns. Blur is now judged as if the face were evenly lit (gain at
+  most 2.5) and the dark floor is 18, not 30. On the logged looks her clear views go from 363 to 464 of 573, his
+  from 295 to 348 of 400. On the real models, his and her stored crops darkened to 30% still embed .78 to .88
+  against their own views and now pass.
+- **Wording.** Asked to remember a person's face, the model uses the introduction and says plainly whether he has
+  it; the photo tools say they are for pets and things. Paid probe `tools/check_face_naming.py` (real reply model,
+  synthetic faces, about 4 cents a case): the run's words introduced Exudica and saved her face from one dim view
+  in 5 of 5 ("I've got her face now, Bret."); "this is my friend Exudica" 1 of 1; a toy shown was not introduced.
+
+**The Mac runs hot.** The robot's Mac has no fan. In 8 of 10 runs over eleven minutes since November 17, macOS
+raised thermal pressure to moderate and then heavy 6 to 14 minutes in (system log, both December 1 runs) and cut
+the processor's power: a camera look went from 0.45 s to 2-8 s, replies drifted past four seconds, and an
+on-device voice take timed out. The session log said nothing about it.
+- The thermal level is in every `resources` row and a `thermal_pressure` row marks each change (`thermal.py`).
+- Faces stay in view at the pace the camera really keeps (two and a half looks, at most 8 s; two slow looks in a
+  row, so one pause still drops a face). Conversation and introductions use it; head aiming keeps 1.5 s.
+- Hot, or after a look over a second, the face reader rests as long as it looked (a second at least) instead of
+  starting the next look at once.
+- Not fixed in software: the heat itself. It needs air moving over the board.
+
+**The owner's voice on the quick engine.** "Say what time it was in my voice": his voice was unconfirmed on that
+turn, the model named him by record instead of "self", and the take went to the on-device engine from his
+enrollment clips and gave up after 60 s. A person with an ElevenLabs copy this run, or a saved recording for
+one, now always uses it, however they were named.
+
+**Moves.** "Turn around and face me" with his voice unplaced was refused whole; after a move a person asked for,
+"face the speaker" now faces the person he finds (a lone one is still refused). A finished move that did less
+than asked (under four fifths of a turn of 30 degrees or more; a "come here" that never rolled) no longer plays
+the line written beforehand ("There. Facing the other way now." after 101 of 180 degrees; "Here I am." after
+turning in place): the model says what he did. A crawl through tight space slows as its distance runs out, like
+other rolls (a 0.7 m leg round a coffee table ran 0.92 m at 0.45 m/s and hit it).
+
+**Roasts.** Three roasts were about his own wheels and the asking. The OpenAI character and the joke writer now
+say an asked roast is two or three jabs at the person from what he knows of them, never the asking or himself.
+Paid probe (`check_humor.py --before HEAD --scenario roast_me`, 2 runs an arm, about 30 cents): with the person's
+facts said moments earlier both wordings roasted the person (judge 2.6 new, 2.75 old, of 5); the new one had no
+lines about his own act (old: 2). Not shown to fix the run, where the facts were older saved ones.
+
+Checks: 2,479 blocked-I/O checks pass (11 new). Real face models on stored crops; OpenAI probes above (about
+$0.55). Open: all of it on the robot; whether one dim view recognizes her next visit; hot-Mac behaviour;
+"Come here, Toby" to the dog sending him after the dog; "repeat after me" read as an impression request; his own
+voice unconfirmed on about half the owner's turns while his servos move; four LED board reconnects; the joke
+writer's material arriving a turn late for an asked roast; the low table the sensors do not see.
 
 ## Searching the web when asked — November 28 (night)
 

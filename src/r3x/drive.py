@@ -2110,6 +2110,8 @@ class DriveBase:
         self._wheels_on('move', self._origin)
         try:
             lin, why = self._speed_limit(self.space(), top)
+            if max(CRAWL_MIN_SPEED, meters / .6) < lin:
+                lin, why = max(CRAWL_MIN_SPEED, meters / .6), 'distance'
             speeds.add(lin, why)
             self._speeds.add(lin, why)
             seq = self.link.send({'cmd': 'drive', 'lin': round(lin, 3), 'ang': 0.})
@@ -2165,6 +2167,12 @@ class DriveBase:
                     break
                 if guarded_lin < lin:
                     lin, why = guarded_lin, 'corner'
+                # December 1 (3f8b9c8c): a 0.7 m leg round the end of a coffee table was rolled at 0.45 m/s
+                # to its last tick and ran 0.92 m, into the table. Like every other roll, a crawl slows as
+                # its distance runs out (the same 0.6 s rule as an approach or a route leg).
+                closing = max(CRAWL_MIN_SPEED, (meters - travelled) / .6)
+                if closing < lin:
+                    lin, why = closing, 'distance'
                 speeds.add(lin, why)
                 self._speeds.add(lin, why)
                 self.link.send({'cmd': 'drive', 'lin': round(lin, 3), 'ang': round(ang, 3)})

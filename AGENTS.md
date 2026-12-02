@@ -49,6 +49,9 @@ implemented. Update status and evidence when implementation actually lands.
   saved voice) and pools views of the one face that is neither recognized nor resembling a
   saved face. Another unknown voice heard twice undoes the link; the voice still completes only through
   the enrollment chain. A newcomer's objection does not stop it; forgetting does.
+- A face a person names is saved at once (owner ruling, December 1): the state owner saves the best view of the
+  face in view under that name, one view being enough, and adds views to someone already saved. Never a face that
+  looks like another saved person, and it names nobody's voice.
 - What a face shows (owner ruling, November 3) is for the conversation only: it reaches the picture of the
   present and the reply, never speaker attribution, enrollment, identity, presence or saved memory.
 - Personal facts retain source turns, speaker attribution, subject, and status.

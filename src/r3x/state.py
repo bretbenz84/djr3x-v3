@@ -5,7 +5,7 @@ import hashlib
 import json
 import time
 from collections import deque
-from .faces import people_in_view
+from .faces import FACE_VIEWS_PER_PERSON, people_in_view
 from .speakers import Track, centroid, cosine, unit
 from uuid import uuid4
 
@@ -70,7 +70,11 @@ NEWCOMER_MIN_CLIPS = 2        # One clip can be anyone's off moment: Bret's own 
 # .62-.76 against the rest of his voice and were named at .52-.68 live.
 NEWCOMER_KNOWN_CEILING = .45
 NEWCOMER_FACE_ANCHOR = .45    # Later views must look like the introduced face (FaceTracker.CONTINUITY).
-NEWCOMER_FACE_VIEWS = 6       # The face_references cap per person.
+NEWCOMER_FACE_VIEWS = 6       # Clear views pooled at a time for an introduced person.
+# An introduced person's face is gathered until this many views are saved. December 1: the guest had two,
+# taken a second apart on one evening, and was recognized in about a third of the looks at her.
+NEWCOMER_FACE_TARGET = 4
+FACE_GROWTH_BELOW = .72       # A recognized face scoring under this shows something the saved views lack.
 # Unresolved for want of acoustic strength, not because the clip conflicts with itself or him.
 # ambiguous_continuity is left out: the clip is close to two different voices of this visit.
 CARRY_REASONS = frozenset({'motion_low_confidence', 'session_track', 'tentative_continuity', 'short_continuity',
@@ -147,6 +151,7 @@ class CoreState:
         self.track_scores = (None, ())
         self.face_associations = {}
         self.face_learning = {}
+        self.faces_grown = set()   # People whose saved face gained views this run (learn_faces).
         self.face_invalidator = face_invalidator
         self.min_face_epoch = 0
         from .proactive import Initiative
@@ -519,6 +524,15 @@ class CoreState:
                 # ahead became an approach to "speaker" while the microphone gave no direction,
                 # and was refused. Coming to whoever asked is an approach to the nearest person,
                 # which looks for them first; it names nobody.
+                raw = {**raw, 'target': 'nearest_person'}
+            if (action == 'face' and named == 'speaker' and 'speaker' not in offered and steps
+                    and origin != 'self_initiated' and 'nearest_person' in offered):
+                # December 1 (522663b2): "Can you turn around and face me again?" became a half turn and
+                # then "face the speaker"; the microphone had not placed his voice, the whole plan was
+                # refused and Rex said the movement didn't happen. After the move a person asked for,
+                # facing whoever asked is facing the person he finds there; it names nobody. A lone
+                # "face the speaker" with no direction is still refused (November 16: an unplaced
+                # voice gives no direction to turn).
                 raw = {**raw, 'target': 'nearest_person'}
             if action == 'seek' and raw.get('target') is not None:
                 # September 27: the model put "white door on the left" in target. A seek names
@@ -1460,7 +1474,8 @@ class CoreState:
         if any(p['target_id']==target for p in offered.get('people',[])):
             person = self._person(target)
             if person['status']!='supported': raise ValueError('VoiceReferenceUnavailable')
-            reference = self.voice_references.person_reference(self.store,conn,person['id'],person['name'])
+            reference = self._person_clone(person) or self.voice_references.person_reference(
+                self.store,conn,person['id'],person['name'])
             kind = 'person'
         elif target in offered.get('famous',[]):
             reference = impersonation.famous_voices().get(target)
@@ -1468,6 +1483,24 @@ class CoreState:
         else:
             raise ValueError('ImpressionTargetNotOffered')
         return self._impression(args, reference, kind, 'requested' if args['requested'] else 'cameo')
+
+    def _person_clone(self, person):
+        """Their ElevenLabs copy, when they have one this run or a recording saved for one.
+
+        December 1 (522663b2): "say what time it was in my voice", a minute after two takes in the owner's
+        ElevenLabs copy (3 to 5 s each). His voice was not confirmed on that turn, so the model named him by
+        his record instead of "self", the take went to the on-device voice from his enrollment clips and gave
+        up after 60 seconds. Which engine speaks is decided by whose voice it is, never by how they were named."""
+        from . import impersonation
+        if self.voice_clones is None:
+            return None
+        key = 'person:' + person['id']
+        if not self.voice_clones.has(key):
+            saved = impersonation.saved_recording(self.store, person['id'])
+            if saved is None:
+                return None
+            self.voice_clones.hold(key, saved)   # Their first take this run uploads the kept copy.
+        return impersonation.CloneReference(key, person['name'])
 
     def _start_sitting(self, args, reference, attribution):
         """The model's "repeat after me" lines start a recording; the impression waits for it.
@@ -1570,7 +1603,8 @@ class CoreState:
             if any(p['target_id']==target for p in offered.get('people',[])):
                 person = self._person(target)
                 if person['status']!='supported': raise ValueError('VoiceReferenceUnavailable')
-                reference = self.voice_references.person_reference(self.store,conn,person['id'],person['name'])
+                reference = self._person_clone(person) or self.voice_references.person_reference(
+                    self.store,conn,person['id'],person['name'])
                 kind = 'person'
             elif target in offered.get('famous',[]):
                 reference = impersonation.famous_voices().get(target)
@@ -1947,12 +1981,19 @@ class CoreState:
                 if fresh:
                     conn.execute("UPDATE people SET aliases=? WHERE id=?",
                                  (json.dumps([*known["aliases"], *dict.fromkeys(fresh)][:8]), person_id))
-            from .face_attribution import target_allowed, learning_samples
+            from .face_attribution import target_allowed, learning_samples, named_views, NAMED_OWN_FLOOR
             face = next((f for f in self.faces if f["track_id"]==args["face_track_id"]),None)
             # The semantic owner may omit the face ID for an ordinary self-introduction.
             if face is None and args['subject']=='self' and len(people_in_view(self.faces))==1:
                 face = people_in_view(self.faces)[0]
             from .face_attribution import stranger
+            if face is None and args['subject']=='other':
+                # December 1 (3f8b9c8c): "This is Exudica. I'd like you to remember her face." With no face
+                # pointed at, the one face in view that is nobody else's is the person being named.
+                theirs = [f for f in people_in_view(self.faces)
+                          if person_id in (f.get('identity'),f.get('resembles')) or stranger(f)]
+                if len(theirs)==1:
+                    face = theirs[0]
             if (args['subject']=='other' and face is not None and
                     (face.get('identity') not in (None,person_id) or face.get('resembles') not in (None,person_id))):
                 # October 20 (515d71db): "This is Jeremy Thomas" was pinned on a blurry face that
@@ -1973,11 +2014,17 @@ class CoreState:
                     allowed, status = False, 'conflicting_face_identity'
                 if allowed:
                     conn.execute('DELETE FROM face_learning_blocks WHERE person_id=?', (person_id,))
-                    samples,status = learning_samples(face,capture,person_id,self.store)
+                    # A person naming a face is the evidence: the bar for adding to their saved views is
+                    # only that the face is not somebody else's, and one view is enough (named_views).
+                    samples,status = learning_samples(face,capture,person_id,self.store,NAMED_OWN_FLOOR)
+                    basis = 'clear_views_while_named'
+                    if not samples and status=='need_clear_compatible_views':
+                        samples,status = named_views(face,capture,person_id,self.store)
+                        basis = 'named_in_view'
                     if samples:
                         saved = self.store.save_faces(conn,person_id,samples,turn_id,
                             {'subject':args['subject'],'said_by':attribution.person_id,'source_track':introduction_attribution.track_id,
-                             'face_track_id':face['track_id']})
+                             'face_track_id':face['track_id'],'basis':basis})
                         status = 'saved' if saved else 'already_saved'
             voice_status = 'awaiting_usable_audio'
             if args['subject']=='self' and introduction_attribution.track_id:
@@ -2467,7 +2514,7 @@ class CoreState:
             key = data['face_track_id']
             self.face_associations[key] = data["person_id"]
             if data.get('face_target_allowed') and data['face_status']=='need_clear_compatible_views':
-                self.face_learning[key] = {'person_id':data['person_id'],'source_turn':self.current[0],
+                self.face_learning[key] = {'person_id':data['person_id'],'source_turn':self.current[0],'named':True,
                     'subject':data['subject'],'said_by':self.current[4].person_id,
                     'source_track':data.get('track_id') or self.current[4].track_id,'expires':self.current[1].ended_at+30}
             else:
@@ -2592,8 +2639,8 @@ class CoreState:
         turn_id, capture, transcript, observation, attribution = self.current
         person_id = data['person_id']
         voice = person_id not in self.store.profiles(self.tracker.namespace)
-        face = not data.get('face_samples_saved') and not self.store.rows(
-            'SELECT 1 FROM face_references WHERE person_id=? LIMIT 1', (person_id,))
+        face = self.store.rows('SELECT count(*) AS n FROM face_references WHERE person_id=?',
+                               (person_id,))[0]['n'] < NEWCOMER_FACE_TARGET
         if not voice and not face:
             self.newcomers.pop(person_id, None)
             return
@@ -2720,20 +2767,25 @@ class CoreState:
         count and none becomes a reference by itself: the first clear views start the pool, a
         lone earlier view that nothing since matches (an odd angle) gives way to newer ones,
         and why views wait is logged once."""
-        from .face_attribution import clear_views, stranger, vetted_samples
+        from .face_attribution import clear_views, stranger, vetted_samples, NAMED_OWN_FLOOR
         turn, capture, transcript, observation, attribution = self.current
         waiting = [n for n in self.newcomers.values() if n['face']]
         if len(waiting) != 1:
             return
         newcomer = waiting[0]
-        strangers = [f for f in people_in_view(self.faces) if stranger(f)]
+        if capture.ended_at - newcomer.get('face_saved_at', float('-inf')) < 20:
+            return   # The next views are worth more a little later: another angle, another light.
+        # Once a first view is saved their face is no stranger's: it looks like them, and more views of
+        # it are still wanted (NEWCOMER_FACE_TARGET).
+        strangers = [f for f in people_in_view(self.faces)
+                     if stranger(f) or newcomer['person_id'] in (f.get('identity'), f.get('resembles'))]
         views = [[s for s in clear_views(f) if s.session_id == capture.session_id] for f in strangers]
         if len(strangers) > 1 and any(views):
             self._newcomer_waiting(newcomer, 'face', 'more_than_one_unknown_face', faces=len(strangers))
         if len(strangers) != 1:
             return
         anchor, pool = newcomer['anchor'], newcomer['pool']
-        frames = {s.frame_id for s in pool}
+        frames = {s.frame_id for s in pool} | newcomer.setdefault('face_frames', set())
         fresh = [s for s in views[0] if s.frame_id not in frames]
         if not fresh:
             return
@@ -2752,7 +2804,8 @@ class CoreState:
                 pool.append(sample)
         if len(pool) < 2 or max(s.at for s in pool) - min(s.at for s in pool) < .8:
             return
-        samples, reason = vetted_samples(sorted(pool, key=lambda s: s.at), newcomer['person_id'], self.store)
+        samples, reason = vetted_samples(sorted(pool, key=lambda s: s.at), newcomer['person_id'], self.store,
+                                         NAMED_OWN_FLOOR)
         if not samples:
             pool.clear()   # A rival or conflict: start again from fresh views.
             self.trace.emit('face_learning_deferred', person_id=newcomer['person_id'], reason=reason)
@@ -2766,16 +2819,19 @@ class CoreState:
             pool.clear()
             self.trace.emit('face_learning_failed', error_type=type(exc).__name__)
             return
-        newcomer['face'] = False
+        newcomer['face'] = self.store.rows('SELECT count(*) AS n FROM face_references WHERE person_id=?',
+                                           (newcomer['person_id'],))[0]['n'] < NEWCOMER_FACE_TARGET
+        newcomer['face_saved_at'] = capture.ended_at
+        newcomer['face_frames'].update(s.frame_id for s in pool)
         pool.clear()
         self.trace.emit('face_learning_saved', person_id=newcomer['person_id'], samples=saved, revision=revision,
                         basis='introduced_newcomer')
-        if not newcomer['voice']:
+        if not newcomer['voice'] and not newcomer['face']:
             self.newcomers.pop(newcomer['person_id'], None)
 
     def learn_faces(self):
         if self.frozen: return
-        from .face_attribution import learning_samples
+        from .face_attribution import learning_samples, named_views, NAMED_OWN_FLOOR, OWN_FLOOR
         turn,capture,transcript,observation,attribution = self.current
         visible = {f['track_id']:f for f in self.faces}
         self.face_learning = {k:v for k,v in self.face_learning.items() if k in visible and capture.ended_at<=v['expires']}
@@ -2790,15 +2846,24 @@ class CoreState:
             competing = any(k!=attribution.track_id and 0<=capture.ended_at-t.last_at<=8 for k,t in self.tracker.tracks.items())
             samples = face.get('_samples',())
             blocked = self.store.rows('SELECT person_id FROM face_learning_blocks WHERE person_id=?', (attribution.person_id,)) if samples else []
+            own = self.store.face_profiles(samples[0].namespace).get(attribution.person_id) if samples else None
+            # Someone already saved gains a view that differs from what is kept (other light, glasses, a
+            # beard): their own confirmed voice, their face alone in view and recognized as theirs, yet
+            # scoring under FACE_GROWTH_BELOW. Once a run, up to faces.FACE_VIEWS_PER_PERSON in all.
+            grows = bool(own and len(own) < FACE_VIEWS_PER_PERSON and attribution.person_id not in self.faces_grown
+                         and attribution.state == 'supported' and face.get('identity') == attribution.person_id
+                         and (face.get('similarity') or 1.) < FACE_GROWTH_BELOW)
             if (samples and not blocked and face.get('identity') in (None,attribution.person_id) and
-                target_allowed(face,self.faces,'self',attribution,None,competing) and
-                not self.store.face_profiles(samples[0].namespace).get(attribution.person_id)):
+                target_allowed(face,self.faces,'self',attribution,None,competing) and (not own or grows)):
                 self.face_learning.setdefault(face['track_id'], {'person_id':attribution.person_id,
                     'source_turn':turn,'subject':'self','said_by':attribution.person_id,
                     'source_track':attribution.track_id,'expires':capture.ended_at+30})
         for key,proposal in list(self.face_learning.items()):
             if proposal['subject']=='self' and attribution.track_id!=proposal['source_track']: continue
-            samples,reason = learning_samples(visible[key],capture,proposal['person_id'],self.store)
+            samples,reason = learning_samples(visible[key],capture,proposal['person_id'],self.store,
+                                              NAMED_OWN_FLOOR if proposal.get('named') else OWN_FLOOR)
+            if not samples and proposal.get('named') and reason=='need_clear_compatible_views':
+                samples,reason = named_views(visible[key],capture,proposal['person_id'],self.store)
             if not samples:
                 if reason!='need_clear_compatible_views': self.face_learning.pop(key,None)
                 continue
@@ -2807,6 +2872,7 @@ class CoreState:
                     saved = self.store.save_faces(conn,proposal['person_id'],samples,proposal['source_turn'],proposal)
                     revision = self.store.advance(conn) if saved else self.store.revision
                 self.face_learning.pop(key,None)
+                if proposal['subject']=='self': self.faces_grown.add(proposal['person_id'])
                 self.trace.emit('face_learning_saved',person_id=proposal['person_id'],samples=saved,revision=revision)
             except Exception as exc:
                 self.trace.emit('face_learning_failed',error_type=type(exc).__name__)

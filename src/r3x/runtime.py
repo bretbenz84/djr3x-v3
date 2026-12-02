@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .capture import BeamGain, Endpoint
 from .contracts import Cancellation, Cancelled, Capture, ProviderFailure
+from .thermal import ThermalGauge, name as thermal_name
 from .session import is_collision_warning, is_quiet_command, is_stop_command, stop_heard_over
 
 # Voiced time within one utterance before it yields an unheard reply. Live September 28:
@@ -102,6 +103,7 @@ class VoiceRuntime:
         self._answer_beam = False    # The utterance being heard is on channel 1.
         self.perception, self.recorder = perception, recorder
         self.captures = Queue(maxsize=2)
+        self.thermal, self.thermal_seen = ThermalGauge(), None
         # Captures and turns on their way that may be words for Rex: confirmed speech, and a
         # brief sound that recognition then trusted. October 18 (6aaf22aa): 11 of 13 beats cut
         # off in flight were cut off by his own motors heard as "Okay." or "Oh.", so an
@@ -995,11 +997,16 @@ class VoiceRuntime:
                 if now>=next_resources:
                     import resource
                     usage = resource.getrusage(resource.RUSAGE_SELF)
+                    heat = self.thermal.level()
                     self.trace.emit("resources",peak_rss_bytes_macos=usage.ru_maxrss,
                                     user_cpu_seconds=usage.ru_utime,system_cpu_seconds=usage.ru_stime,
                                     captures_queued=self.captures.qsize(),turns_queued=self.turns.qsize(),
-                                    threads=threading.active_count())
-                    next_resources = now+30
+                                    threads=threading.active_count(),thermal=thermal_name(heat))
+                    if heat != self.thermal_seen:
+                        # The Mac has no fan: "moderate" and "heavy" are when everything slows (thermal.py).
+                        self.trace.emit("thermal_pressure",level=thermal_name(heat),was=thermal_name(self.thermal_seen))
+                        self.thermal_seen = heat
+                    next_resources = now+(10 if heat else 30)   # Watched more closely while hot.
                 if sys.stdin.isatty() and select.select([sys.stdin], [], [], 0)[0]:
                     command = sys.stdin.readline().strip().lower()
                     if command in {"quit", "exit", "shut down", "shutdown"}:

@@ -34,6 +34,7 @@ class App:
         from .adapters.hosted import ElevenLabsTTS
         from .adapters.voice import CAMPlus
         from .adapters.camera import Camera
+        from .thermal import ThermalGauge
         secrets = Secrets.load(self.paths.root)
         asr = QwenASR(self.paths.root / "models/qwen3-asr", self.settings.asr_trust_logprob,
                       self.settings.transcript_corrections)
@@ -68,7 +69,8 @@ class App:
         encoder = CAMPlus(self.paths.root / "models/campplus.onnx")
         camera = Camera(self.settings.camera_device_name,self.paths.root / "models/faces",
                         width=self.settings.camera_width, height=self.settings.camera_height,
-                        framerate=self.settings.camera_framerate) if self.settings.camera_enabled else None
+                        framerate=self.settings.camera_framerate,
+                        thermal_level=ThermalGauge().level) if self.settings.camera_enabled else None
         from .observations import PublicObservations
         from .scene import SceneObserver
         from .news import NewsCache

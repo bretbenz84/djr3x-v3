@@ -246,6 +246,24 @@ def is_collision_warning(text: str) -> bool:
     return any(f" {phrase} " in f" {words} " for phrase in COLLISION_WARNINGS)
 
 
+def drive_fell_short(receipt):
+    """In plain words, how a finished drive did less than was asked; None when it did what was asked.
+
+    A turn that ended under four fifths of the angle asked, or a "come here" that never rolled. The receipt
+    still says completed (nothing failed), so the line written before the move would claim all of it."""
+    for step in receipt.get('steps') or ():
+        asked, turned = step.get('requested_deg'), step.get('turned_deg')
+        if step.get('action') == 'turn' and asked and turned is not None and abs(asked) >= 30 and abs(turned) < .8*abs(asked):
+            return (f"asked to turn {abs(round(asked))} degrees, you turned about {abs(round(turned))} and stopped "
+                    "because something was too close to keep turning.")
+        if (step.get('action') == 'approach' and step.get('status') == 'completed'
+                and str(step.get('target') or '').startswith(('nearest_person', 'speaker', 'face-'))
+                and (step.get('travelled_m') or 0) < .1):
+            return ("asked to come over, you turned toward them and did not roll forward at all: by your camera "
+                    "they were already about as close as you stop from a person.")
+    return None
+
+
 def is_stop_command(text: str) -> bool:
     words = text.lower().replace(",", " ").replace(".", " ").replace("!", " ").replace("?", " ").split()
     phrases, i = 0, 0
@@ -1383,13 +1401,13 @@ class Session:
             if latest_faces is None or opportunity or not self.state:
                 return
             from .face_attribution import public_face
-            from .faces import VISIBLE_FACE_MAX_AGE
+            from .faces import fresh
             now = self.trace.clock()
             rows = latest_faces(now)
             people = {p['id'] for p in self.state.store.people()}
             visible = []
             for row in rows:
-                if not 0 <= now-row['at'] <= VISIBLE_FACE_MAX_AGE or row.get('face_epoch',0) < self.state.min_face_epoch:
+                if not fresh(row, now) or row.get('face_epoch',0) < self.state.min_face_epoch:
                     continue
                 face = public_face(row)
                 if face.get('identity') not in people:
@@ -1922,14 +1940,14 @@ class Session:
                     self.trace.emit('recent_acts', turn_id=turn_id, acts=acts)   # After the right_now row above.
             if memory_subject and latest_faces:
                 previous_memory_guard = cancel.guard
-                from .faces import VISIBLE_FACE_MAX_AGE
+                from .faces import fresh
                 def fresh_faces():
                     now = self.trace.clock()
                     # A tiny or weak detection (a portrait, a false positive) is not a newcomer. October 23
                     # (1e626e07): one blurry frame (detector .51, sharpness 8) dropped the reply to "There's
                     # also a marionette puppet next to him." An unknown face counts once it has been seen
                     # NEWCOMER_SECONDS and the detector is fairly sure of it.
-                    return [f for f in latest_faces(now) if 0 <= now-f['at'] <= VISIBLE_FACE_MAX_AGE
+                    return [f for f in latest_faces(now) if fresh(f, now)
                             and f.get('face_epoch', 0) >= self.state.min_face_epoch
                             and (f.get('identity') or ((f.get('face_width_px') or 48) >= 48
                                  and (f.get('detector_score') or 1.) >= NEWCOMER_SCORE
@@ -2692,7 +2710,7 @@ class Session:
                         delivery.status, delivery.medium = 'requested', 'audio'
                         put_phrase(phrases,text,cancel)
                     def drive_followup(call, output, images=(), inspection=None, replan=False, wordless=False, arrived=False,
-                                       retry=False, reached=None):
+                                       retry=False, reached=None, short=None):
                         # One bounded continuation: explain a refusal/incomplete motion,
                         # or answer look_after from a frame captured after motion.
                         continuation = (*call.preamble,
@@ -2734,6 +2752,12 @@ class Session:
                                 + (' You found this room by sight or by their directions, not by your map: in the same '
                                    'short line, ask them whether this is ' + (check if isinstance(check, str) else 'the room')
                                    + ', so you know it next time.' if check else '')})
+                        elif short is not None:
+                            messages = (*messages, {'role':'developer','content':
+                                'The move finished short of what was asked: ' + short + ' The line you wrote before moving '
+                                'assumed the whole move and was NOT spoken. Say in one short line what you actually did, '
+                                'in everyday words (about how far you turned, or that you stayed put and why), and stop '
+                                'there: no claim of the rest, no promise to try again, no sensor names or numbers.'})
                         elif arrived:
                             # October 14 (e1f8b2c6): he rolled up to the owner without a word and was
                             # asked "you're just gonna walk up on me like that, but not say anything?".
@@ -2881,7 +2905,14 @@ class Session:
                             reached = any(s.get('action') in {'approach', 'go_to'} and s.get('status') == 'completed'
                                           and (s.get('travelled_m') or 0) > .2 for s in receipt.get('steps', []))
                             check = any(s.get('action') == 'go_to' and s.get('ask_if_this_is') for s in receipt.get('steps', []))
-                            if (args['say_after'] or check) and reached:
+                            short = drive_fell_short(receipt) if not opportunity else None
+                            if short:
+                                # December 1 (522663b2): asked for a half turn, an arm near a wall ended it at 101
+                                # degrees and he said "There. Facing the other way now."; "Come here" turned him 42
+                                # degrees, moved him nowhere and he said "Here I am."
+                                if drive_followup(call,{'drive':receipt},short=short)[1]:
+                                    raise ProviderFailure('ToolContinuationLimit')
+                            elif (args['say_after'] or check) and reached:
                                 # October 16 (03bc4e1f): the line written before the trip, "I'm heading
                                 # toward the doorway.", played on arrival. It is now written there. A room found by
                                 # sight or directions also asks whether it is the one (November 22).

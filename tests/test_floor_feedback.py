@@ -599,6 +599,11 @@ class TurnAroundAndComeTests(unittest.TestCase):
                 self.assertEqual(asked.steps[0].target, 'nearest_person')
                 with self.assertRaisesRegex(ValueError, 'DriveTargetNotOffered'):   # Facing them needs a direction.
                     state.propose_drive(drive_call(step('face', target='speaker')), offered, Cancellation())
+                # December 1 (522663b2): "turn around and face me again" with his voice unplaced; the half
+                # turn was refused along with it. After a move a person asked for, he faces who he finds.
+                turned = state.propose_drive(drive_call(step('turn', degrees=180),
+                                                        step('face', target='speaker')), offered, Cancellation())
+                self.assertEqual([(s.action, s.target) for s in turned.steps], [('turn', None), ('face', 'nearest_person')])
                 plan = state.propose_drive(drive_call(step('move', meters=-.3), step('turn', degrees=180),
                                                       step('approach', target='nearest_person', stop_at_m=1)),
                                            offered, Cancellation())
@@ -1299,6 +1304,21 @@ class HallwayMoveTests(SeekTests):
         self.assertTrue(step['crawled'] and step['slowed_for_tight_space'], receipt)
         self.assertFalse(self.moves(fake))                                   # A continuous crawl, not legs.
         self.assertTrue([c for c in fake.commands if c['cmd'] == 'drive' and c['lin'] > 0])
+
+    def test_a_crawl_slows_as_its_distance_runs_out(self):
+        # December 1 (3f8b9c8c): a 0.7 m crawl round the end of a coffee table kept 0.45 m/s to its last
+        # tick and ran 0.92 m.
+        clock, fake, drive, world = self.start([])
+        fake.sensors = lambda: ({**LIVE_TOF, 'lf': 60, 'lb': 60}, LIVE_GRID)
+        fake.assist_on = False
+        settle()
+        receipt = self.run_plan(clock, drive, DriveStep('move', meters=.7))
+        step = receipt.steps[0]
+        self.assertTrue(step['crawled'], receipt)
+        rolled = [c['lin'] for c in fake.commands if c['cmd'] == 'drive' and c['lin'] > 0]
+        self.assertLess(rolled[-1], .2, rolled)              # Easing off at the end,
+        self.assertLess(rolled[-1], max(rolled), rolled)     # from whatever the room allowed.
+        self.assertLess(step['travelled_m'], .8, step)
 
     def test_pressed_against_a_hallway_wall_he_eases_off_it_and_carries_on(self):
         clock, fake, drive, world = self.start([])

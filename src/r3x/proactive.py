@@ -6,7 +6,7 @@ import threading
 import math
 from uuid import uuid4
 from .contracts import Cancellation
-from .faces import VISIBLE_FACE_MAX_AGE, iou
+from .faces import VISIBLE_FACE_MAX_AGE, fresh, iou
 
 
 @dataclass(frozen=True)
@@ -255,7 +255,7 @@ class Arrivals:
                     continue
                 if old.get('identity') != face.get('identity'):
                     continue
-                if not 0 <= face['at']-old['at'] <= VISIBLE_FACE_MAX_AGE:
+                if not 0 <= face['at']-old['at'] <= face.get('fresh_for', VISIBLE_FACE_MAX_AGE):
                     continue
                 same_track = old['track_id'] == face['track_id']
                 named = face.get('identity')
@@ -275,7 +275,7 @@ class Arrivals:
         with self.lock:
             previous = self._members
             self.faces = tuple({k:v for k,v in f.items() if not k.startswith('_')} for f in faces
-                               if 0<=now-f['at']<=VISIBLE_FACE_MAX_AGE)
+                               if fresh(f, now))
             self._observe_members(self.faces)
             continuous = {f['track_id'] for f,token in self._members
                           if any(old_token == token for _,old_token in previous)}
@@ -328,9 +328,9 @@ class Arrivals:
             if not retry and now-self.last_attempt<self.global_cooldown: return None
             if not self.audience(now): return None
             candidates = []
-            sizable = [f for f in self.faces if 0<=now-f['at']<=VISIBLE_FACE_MAX_AGE and (f.get('face_width_px') or 0)>=48]
+            sizable = [f for f in self.faces if fresh(f, now) and (f.get('face_width_px') or 0)>=48]
             for face in self.faces:
-                if not 0<=now-face['at']<=VISIBLE_FACE_MAX_AGE: continue
+                if not fresh(face, now): continue
                 person = face.get('identity')
                 if person and sum(f.get('identity')==person for f in self.faces)!=1: continue
                 if not person and (self.unknown_attempted or stranger_asked): continue
@@ -374,7 +374,7 @@ class Arrivals:
                     return False
                 # Someone else, recognized, standing there alone is not the person greeted.
                 known = {f.get('identity') for f in self.faces
-                         if 0 <= now-f['at'] <= VISIBLE_FACE_MAX_AGE and f.get('identity')}
+                         if fresh(f, now) and f.get('identity')}
                 return not known or event.person_id in known
             return any(0 <= now-entry['last'] <= grace for entry in self.seen.values())
 
@@ -419,10 +419,10 @@ class Arrivals:
             for face in self.faces:
                 entry = self.seen.get(face.get('identity') or face['track_id'])
                 if (entry and entry['track']==face['track_id'] and
-                    0<=now-face['at']<=VISIBLE_FACE_MAX_AGE and entry['last']-entry['first']>=self.stable_seconds and
+                    fresh(face, now) and entry['last']-entry['first']>=self.stable_seconds and
                     (face.get('face_width_px') or 0)>=48):
                     result.append(face)
-            return tuple(f for f in self.faces if 0<=now-f['at']<=VISIBLE_FACE_MAX_AGE) if result else ()
+            return tuple(f for f in self.faces if fresh(f, now)) if result else ()
 
     def audience_snapshot(self, now):
         with self.lock:

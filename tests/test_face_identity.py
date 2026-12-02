@@ -25,6 +25,48 @@ def face(start,vector=A,key='face-a',eligible=True,sole=True,identity=None):
             'sole_face_throughout':sole,'_samples':(sample(start+.5,vector,eligible),sample(start+1.5,vector,eligible))}
 
 
+class FaceReadingTests(unittest.TestCase):
+    def test_slow_looks_keep_following_a_face_and_one_pause_does_not(self):
+        # December 1: hot, the camera looked once every 2 to 8 seconds; each look began a new face and
+        # every reply was told nobody was in view.
+        tracker=FaceTracker()
+        tracker.update([(.4,.3,.2,.4)],100.,[sample(100.)],{})
+        tracker.update([(.4,.3,.2,.4)],103.,[sample(103.)],{})
+        first=tracker.update([(.4,.3,.2,.4)],106.,[sample(106.)],{})[0]           # Two slow looks: a slow camera.
+        row=tracker.update([(.4,.3,.2,.4)],109.,[sample(109.)],{})[0]
+        self.assertEqual(row['track_id'],first['track_id'])
+        self.assertGreater(row['fresh_for'],5)
+        self.assertEqual([f['track_id'] for f in tracker.during(109.5,111.)],[first['track_id']])
+        quick=FaceTracker()
+        first=quick.update([(.4,.3,.2,.4)],100.,[sample(100.)],{})[0]
+        quick.update([(.4,.3,.2,.4)],100.5,[sample(100.5)],{})
+        later=quick.update([(.4,.3,.2,.4)],104.,[sample(104.)],{})[0]            # One gap: a pause.
+        self.assertNotEqual(later['track_id'],first['track_id'])
+        self.assertEqual(later['fresh_for'],1.5)
+
+    def test_a_hot_mac_rests_the_camera_between_looks(self):
+        from r3x.adapters.camera import look_rest
+        from r3x.thermal import ThermalGauge, name
+        self.assertAlmostEqual(look_rest(.45),.05)          # Two looks a second while looks are quick.
+        self.assertEqual(look_rest(.45,1),1.)               # macOS says moderate: one look a second.
+        self.assertEqual(look_rest(3.),3.)                  # Slowed: as long resting as looking.
+        self.assertEqual(name(ThermalGauge(lambda: 2).level()),'heavy')
+        def broken(): raise OSError('no gauge')
+        self.assertIsNone(ThermalGauge(broken).level())
+
+    def test_a_dim_face_is_not_called_blurry_for_being_dim(self):
+        from r3x.adapters.face import clear_enough
+        self.assertFalse(clear_enough(14.,110.))    # Soft in good light: blurry.
+        self.assertTrue(clear_enough(14.,35.))      # The same edges on a face returning a third of the light.
+        self.assertFalse(clear_enough(5.,35.))
+
+    def test_a_person_is_scored_by_their_closest_saved_views(self):
+        from r3x.faces import rank_face
+        glasses,plain=(1.,0.,0.),(0.,1.,0.)
+        profiles={'her':[glasses,glasses,glasses,plain,plain,plain],'him':[(0.,0.,1.)]}
+        self.assertEqual(rank_face(glasses,profiles)[0],('her',1.))
+
+
 class FaceStateTests(MemoryFixture):
     def test_short_clean_introduction_saves_face_but_not_voice(self):
         # Face learning must stay independent even with a stricter voice policy.
@@ -179,6 +221,60 @@ class FaceStateTests(MemoryFixture):
         self.assertEqual(result.outcome,'failed')
         self.assertEqual(self.store.resolve('Morgan'),[])
         self.assertEqual(len(self.store.face_profiles(FNS)),1)
+
+    def soft(self,start,vector=B,key='guest',views=1):
+        """A face the camera found and embedded, too dim or soft to learn from unasked."""
+        row=face(start,vector,key,eligible=False,sole=False)
+        row['_samples']=tuple(replace(s,nameable=True) for s in row['_samples'][:views])
+        return row
+
+    def test_a_face_named_by_a_person_is_saved_from_one_dim_view(self):
+        # December 1 (3f8b9c8c): "This is Exudica. I'd like you to remember her face." Her views were
+        # dim and soft, nothing was saved, and he asked for better light three times.
+        speaker=self.enroll('Jordan')
+        self.visible_turn('This is Casey. Remember her face.',[face(150,A,'speaker',sole=False,identity=speaker),self.soft(150)])
+        result=self.intro_face('Casey','other',key='guest')
+        self.assertEqual(result.data['face_status'],'saved')
+        rows=self.store.rows('SELECT metadata FROM face_references WHERE person_id=?',(result.data['person_id'],))
+        self.assertEqual(len(rows),1)
+        metadata=json.loads(rows[0]['metadata'])
+        self.assertEqual(metadata['acceptance'],'named_in_view_by_a_person')
+        self.assertEqual(metadata['association']['basis'],'named_in_view')
+
+    def test_with_no_face_pointed_at_the_one_stranger_in_view_is_the_person_named(self):
+        speaker=self.enroll('Jordan')
+        self.visible_turn('This is Casey.',[face(150,A,'speaker',sole=False,identity=speaker),self.soft(150)])
+        result=self.intro_face('Casey','other',key=None)
+        self.assertEqual((result.data['face_track_id'],result.data['face_status']),('guest','saved'))
+        # Two strangers: nobody is picked for them.
+        self.visible_turn('This is Morgan.',[face(160,A,'speaker',sole=False,identity=speaker),
+                                             self.soft(160,C,'one'),self.soft(160,(0.,.6,.8),'two')])
+        result=self.intro_face('Morgan','other',key=None)
+        self.assertEqual(result.data['face_status'],'no_face_target')
+
+    def test_a_named_view_never_goes_to_a_face_that_is_someone_elses(self):
+        speaker=self.enroll('Jordan')
+        self.visible_turn('I repaired the radio yesterday.',[face(140)])          # Jordan's face is saved (A).
+        self.visible_turn('This is Casey.',[self.soft(150,A,'guest')],B)          # A face that is Jordan's.
+        result=self.intro_face('Casey','other',key='guest')
+        self.assertEqual(result.data['face_status'],'competing_face_identity')
+        self.assertNotIn(result.data['person_id'],self.store.face_profiles(FNS))
+
+    def test_naming_someone_again_at_their_face_adds_a_view_that_differs(self):
+        # Glasses, lamp light: her own face scored .3 to .6 against the two views saved of her.
+        speaker=self.enroll('Jordan')
+        self.visible_turn('This is Casey.',[face(150,A,'speaker',sole=False,identity=speaker),face(150,B,'guest',sole=False)])
+        casey=self.intro_face('Casey','other',key='guest').data['person_id']
+        self.assertEqual(len(self.store.face_profiles(FNS)[casey]),2)
+        differs=(0.,.45,.893)                                                    # .45 against her saved views.
+        self.visible_turn('This is Casey, remember her.',[face(200,A,'speaker',sole=False,identity=speaker),self.soft(200,differs)])
+        result=self.intro_face('Casey','other',person=casey,key='guest')
+        self.assertEqual(result.data['face_status'],'saved')
+        self.assertEqual(len(self.store.face_profiles(FNS)[casey]),3)
+        self.visible_turn('This is Casey.',[face(250,A,'speaker',sole=False,identity=speaker),self.soft(250,C)])
+        result=self.intro_face('Casey','other',person=casey,key='guest')          # Somebody else's face (.0).
+        self.assertEqual(result.data['face_status'],'existing_face_profile_conflict')
+        self.assertEqual(len(self.store.face_profiles(FNS)[casey]),3)
 
     def test_supported_voice_can_learn_sole_face_without_another_introduction(self):
         person=self.enroll('Jordan')
