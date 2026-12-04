@@ -901,6 +901,37 @@ class CoreState:
             jokes.record(conn, session_id, person_id, jokes.audience_key(person_id), premise, line, 'told',
                          self.wall_clock())
 
+    def writer_notes(self, session_id, notes):
+        """Keep what the writer's room noted beside an exchange (December 4): a line of Rex's that landed or
+        flopped joins his joke record, so a landed one can come back as a running gag, and a moment worth
+        calling back to joins the bank. Judgements about his material and the talk, never facts about anyone."""
+        from . import jokes
+        kept = []
+        if not notes or self.frozen or self.store.connection is None:
+            return kept
+        with self.store.transaction() as conn:
+            for note in notes:
+                person = note.get('person_id')
+                if person and conn.execute("SELECT 1 FROM people WHERE id=? AND status!='retracted'", (person,)).fetchone() is None:
+                    continue   # Forgotten while the writer was working.
+                reaction = note.get('last_line')
+                if reaction and note.get('rex_line'):
+                    jokes.record(conn, session_id, person, note['audience'], reaction['premise'], note['rex_line'],
+                                 reaction['reaction'], self.wall_clock())
+                    kept.append({'kind': reaction['reaction'], 'what': reaction['premise']})
+                if note.get('moment') and jokes.bank(conn, session_id, person, note['audience'], note['moment'],
+                                                     self.wall_clock()):
+                    kept.append({'kind': 'moment', 'what': note['moment']})
+        return kept
+
+    def callback_told(self, session_id, person_id, moment):
+        """A banked moment Rex brought back: it rests, so a callback stays a surprise."""
+        from . import jokes
+        if self.frozen or self.store.connection is None:
+            return False
+        with self.store.transaction() as conn:
+            return jokes.callback_used(conn, session_id, jokes.audience_key(person_id), person_id, moment, self.wall_clock())
+
     def note_audience(self, context):
         """The private audience for the memory gate, kept by the picture of the present."""
         return self.present.note_audience(context, self.trace.clock())

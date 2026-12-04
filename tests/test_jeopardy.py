@@ -625,8 +625,9 @@ class SessionTests(MemoryFixture):
         class Room:
             def __init__(self): self.offers = self.asks = 0
             def offer(self, *a): self.offers += 1; return None
-            def ask(self, *a): self.asks += 1; return False
+            def ask(self, *a, **k): self.asks += 1; return False
             def used(self, *a, **k): return None
+            def take_notes(self): return []
             def discard(self): pass
         brain = Scripted(lambda s: ToolCall('c1', 'jeopardy_setup', {'players': ['Casey'], 'text': None}), pick_first())
         session = self.session(brain)

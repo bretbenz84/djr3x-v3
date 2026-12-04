@@ -11,7 +11,7 @@ def schema(name, description, fields):
 TEXT = {"type":"string"}
 NULL_TEXT = {"type":["string","null"]}
 # October 17: the reply names the writer's-room piece it used, so a reworded bit is still recorded.
-USED_MATERIAL = {"type":["string","null"],"description":"The premise of the joke_material piece this line uses, exactly as offered, or null when none was used."}
+USED_MATERIAL = {"type":["string","null"],"description":"The premise of the joke_material piece this line uses, exactly as offered; or, when the line brings back one of callbacks, that moment exactly as listed; null when neither."}
 ASKED_ABOUT = {"type":["string","null"],"description":"The topic id from curiosity.still_unknown this line asks about, exactly as offered, or null when it asks none of them."}
 # Owner, November 28 (docs/OWN_THREAD_PROPOSAL.md, step 1): asked why he danced, Rex had no reason to give.
 # The reason a move was made is kept with it and shown back in right_now.rex.recent_acts.

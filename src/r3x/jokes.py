@@ -11,7 +11,13 @@ hard-coded lines that soon repeated). Three parts, none in front of a reply:
   moment and return two or three joke angles. The reply model sees them on a later turn as
   optional material; it never waits for them. Material goes stale after two human turns or
   two minutes, or once used.
-- Nothing here interprets what a person said; the conversation model judges reactions.
+- A callback bank (`callback_moments`, owner, December 4: "There's no callback humor ... comedians do it to
+  great effect after a while and bring up jokes based on earlier conversation"). The writer, which already reads
+  every exchange, also names the moment worth bringing back (a slip, a boast, a thing somebody did) and says how
+  Rex's last line went over. Moments come back as callbacks.earlier_tonight and callbacks.last_time, a few a
+  visit; a line that landed becomes a running gag without the reply model having to stop and note it (the week
+  of November 28 it did so once in 513 lines).
+- Nothing here interprets what a person said by rule; a model judges moments and reactions.
 """
 from .field_guide import GUIDE
 import json
@@ -23,18 +29,42 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS joke_record(
     id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
     person_id TEXT REFERENCES people(id) ON DELETE CASCADE, audience TEXT NOT NULL,
     premise TEXT NOT NULL, line TEXT NOT NULL, reaction TEXT NOT NULL, created_at REAL NOT NULL);
-CREATE INDEX IF NOT EXISTS joke_record_person ON joke_record(person_id, created_at);"""
+CREATE INDEX IF NOT EXISTS joke_record_person ON joke_record(person_id, created_at);
+CREATE TABLE IF NOT EXISTS callback_moments(
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
+    person_id TEXT REFERENCES people(id) ON DELETE CASCADE, audience TEXT NOT NULL,
+    moment TEXT NOT NULL, created_at REAL NOT NULL,
+    uses INTEGER NOT NULL DEFAULT 0, last_used_at REAL, last_used_session TEXT);
+CREATE INDEX IF NOT EXISTS callback_moments_person ON callback_moments(person_id, created_at);"""
 
 REACTIONS = ('told', 'landed', 'flopped', 'asked_to_stop')
 GAG_DAYS = 60            # Landed bits about a person stay running-gag material this long.
 AVOID_DAYS = 30          # Flopped or stopped bits are left alone this long.
 # The writer's room: a call at most this often, at most this many an hour, and only after
 # a human turn. Each call is a small prompt to the planner model (owner budget ~$45 a month).
-WRITE_EVERY_S = 45.
-WRITES_PER_HOUR = 30
-FRESH_S = 120.           # Material older than this, or two human turns old, is dropped.
-FRESH_TURNS = 2
+# December 4: at 45 s the writer missed two of every three things said in a lively exchange, so what it had
+# on offer was usually about the line before last. Each call is about half a cent with the character cached.
+WRITE_EVERY_S = 25.
+WRITES_PER_HOUR = 40
+# December 4: material was on offer for 174 of his spoken turns in the week of November 28 and used in 21.
+# A drive command or two in between used to end it; it now lasts three turns or three minutes, and each piece
+# says what it was written about so a reply can tell whether the talk is still there.
+FRESH_S = 180.           # Material older than this, or three human turns old, is dropped.
+FRESH_TURNS = 3
 DAY_S = 86400.
+# The callback bank (V2 kept twelve premises a person, rested a used one a week, two a session).
+BANK_PER_AUDIENCE = 12   # Moments kept for one audience; the most used and oldest go first.
+CALLBACK_DAYS = 60       # A moment is callback material this long.
+CALLBACK_REST_DAYS = 7   # One brought back in an earlier visit rests this long.
+CALLBACK_AFTER_S = 180.  # A moment is "earlier tonight" once it is this old; before that it is just the talk.
+CALLBACK_GAP_S = 240.    # At most one callback this often,
+CALLBACKS_PER_VISIT = 3  # and this many a visit: a callback is a treat, not a habit.
+CALLBACK_MEANING = ('Moments worth bringing back, kept by your writers. earlier_tonight: things said or done earlier '
+                    'this visit, past the talk you can still see. last_time: from earlier visits, with when. A callback '
+                    'ties what was JUST said or done to one of these in a single line, as a surprise: only when '
+                    'the two really connect, in new words, never announced ("remember when", "like earlier", "speaking of") and never '
+                    'explained. Put the moment, exactly as listed, in used_material when you do. Most lines use '
+                    'none; never force one, and never in a serious moment.')
 
 
 def audience_key(person_id):
@@ -45,6 +75,64 @@ def audience_key(person_id):
 def record(conn, session_id, person_id, audience, premise, line, reaction, now):
     conn.execute('INSERT INTO joke_record VALUES(?,?,?,?,?,?,?,?)',
                  (uuid4().hex, session_id, person_id, audience, premise[:200], line[:400], reaction, now))
+
+
+def bank(conn, session_id, person_id, audience, moment, now):
+    """Keep a moment the writer named as worth calling back to. One much like a kept one is not kept twice."""
+    moment = ' '.join((moment or '').split())[:200]
+    if len(words(moment)) < 3:
+        return False
+    rows = conn.execute('SELECT id,moment FROM callback_moments WHERE audience=? AND created_at>=? '
+                        'ORDER BY uses DESC, created_at ASC', (audience, now - CALLBACK_DAYS * DAY_S)).fetchall()
+    if any(overlaps(row[1], moment) or overlaps(moment, row[1]) for row in rows):
+        return False
+    conn.execute('INSERT INTO callback_moments(id,session_id,person_id,audience,moment,created_at) VALUES(?,?,?,?,?,?)',
+                 (uuid4().hex, session_id, person_id, audience, moment, now))
+    conn.executemany('DELETE FROM callback_moments WHERE id=?',
+                     [(row[0],) for row in rows[:max(0, len(rows) + 1 - BANK_PER_AUDIENCE)]])
+    conn.execute('DELETE FROM callback_moments WHERE created_at<?', (now - CALLBACK_DAYS * DAY_S,))
+    return True
+
+
+def callbacks(store, session_id, person_id, audience, now):
+    """The moments on offer as callbacks for this audience right now, or {} between callbacks.
+
+    Moments about a known person follow that person; others belong to the general room. Earlier tonight needs
+    no rest (a moment is brought back once a visit); an earlier visit's moment rests a week after use."""
+    from .present import ago
+    rows = store.rows('SELECT id,session_id,moment,created_at,uses,last_used_at,last_used_session FROM callback_moments '
+                      'WHERE (person_id=? OR (person_id IS NULL AND (audience=? OR session_id=?))) AND created_at>=? '
+                      'ORDER BY uses ASC, created_at DESC', (person_id, audience, session_id, now - CALLBACK_DAYS * DAY_S))
+    here = [r for r in rows if r['last_used_session'] == session_id]
+    if len(here) >= CALLBACKS_PER_VISIT or any(now - r['last_used_at'] < CALLBACK_GAP_S for r in here):
+        return {}
+    tonight = [r for r in rows if r['session_id'] == session_id and r['last_used_session'] != session_id
+               and now - r['created_at'] >= CALLBACK_AFTER_S]
+    before = [r for r in rows if r['session_id'] != session_id and r['last_used_session'] != session_id
+              and (r['last_used_at'] is None or now - r['last_used_at'] >= CALLBACK_REST_DAYS * DAY_S)]
+    result = {}
+    if tonight:
+        result['earlier_tonight'] = [r['moment'] for r in sorted(tonight, key=lambda r: -r['created_at'])[:4]]
+    if before:
+        result['last_time'] = [{'moment': r['moment'], 'when': ago(now - r['created_at'])} for r in before[:3]]
+    if result:
+        result['meaning'] = CALLBACK_MEANING
+    return result
+
+
+def callback_named(offered, heard, named=None):
+    """The offered moment a heard line of his brought back: the one the reply named, else by its wording."""
+    moments = list((offered or {}).get('earlier_tonight', ())) + [m['moment'] for m in (offered or {}).get('last_time', ())]
+    named = ' '.join((named or '').split()).casefold()
+    return next((m for m in moments if named and m.casefold() == named), None) \
+        or next((m for m in moments if overlaps(heard, m)), None)
+
+
+def callback_used(conn, session_id, audience, person_id, moment, now):
+    """Rest a banked moment he just brought back. False when it is not one of this audience's moments."""
+    return conn.execute('UPDATE callback_moments SET uses=uses+1, last_used_at=?, last_used_session=? WHERE moment=? AND '
+                        '(person_id IS ? OR audience=? OR session_id=?)',
+                        (now, session_id, moment, person_id, audience, session_id)).rowcount > 0
 
 
 def context(store, person_id, audience, now):
@@ -77,9 +165,9 @@ SHAPES = {
     'case files, briefings, operations)': (re.compile(
         r"\b(department|logistic|paperwork|compliance|committee|case file|clipboard|briefing|deposition|probation|"
         r"performance review|qa department|filed? a complaint|files a complaint|command (?:center|post)|operation)", re.I), 1),
-    'your bad piloting (flight record, navigation, landings, overshooting Endor)': (re.compile(
-        r"\b(pilot|flight (?:record|plan|instructor)|navigation|landing record|overshot|overshoot|endor|cockpit|"
-        r"cleared to (?:fly|pilot))", re.I), 1),
+    'your bad piloting (flight record, navigation, steering, wrong turns, landings, overshooting Endor)': (re.compile(
+        r"\b(pilot|flight (?:record|plan|instructor|log)|navigat|landing record|overshot|overshoot|endor|cockpit|"
+        r"cleared to (?:fly|pilot)|steering|wrong turn|driving record|transport incident|scenic (?:route|detour))", re.I), 1),
 }
 
 
@@ -114,18 +202,39 @@ pilot with a famously bad flight record (overshot his first destination, fired, 
 Batuu), fond of them and unimpressed by them. Rex's
 conversation is handled by another model that answers people instantly; you never speak to anyone. You get a
 short summary of the moment. they_just_said is what the person said a second ago. Rex is answering it right now,
-with a line you cannot see, and your material is for the line after that: his next reply or his own next remark,
-ten seconds to a minute from now. So never write the obvious first comeback to they_just_said (he is giving
-that one now). Write the second and third angles on it, the ones that still work once the first laugh is over:
-what it gives away about them, the part they skipped over, where this subject is plainly heading, how it squares
-with what is known about them. An item about anything older than they_just_said is stale before it arrives;
+with a line you cannot see, and your material is for the line after that. It gets said in one of two places: as
+his next reply if they stay on the subject, or, more often, as his own topper a few seconds after his answer, in
+the quiet, the way a comic tags a joke. So never write the obvious first comeback to they_just_said (he is giving
+that one now). Write the second and third angles on it, the ones that still work once the first laugh is over
+and that stand on their own without a setup: what it gives away about them, the part they skipped over, where this
+subject is plainly heading, how it squares with what is known about them. An item about anything older than
+they_just_said is stale before it arrives, with one exception, the callback (below);
 their known interests are for sharpening an angle on it, never a subject of their own.
+CALLBACKS. callbacks lists moments from earlier tonight and from earlier visits. When they_just_said honestly
+connects to one (the same weakness showing again, the opposite of what they claimed then, the same thing going
+wrong twice), make ONE item the callback: a line about now that lands on the old moment without announcing it (no
+"remember when", "like earlier", "speaking of"), with that moment copied exactly, word for word, from callbacks
+into callback_to. Something from the conversation that is not listed in callbacks may still be called back to, with
+callback_to empty. A forced link is
+worse than none: most batches have no callback, and callback_to is then an empty string on every item.
+TWO NOTES, beside the material:
+- last_line: rex_last_line is what Rex said just before they_just_said. Did it get a laugh? landed when their words
+  or faces show it (they laugh, play along, top it, repeat it, say it was good, or a smile is listed in faces);
+  flopped when they say it was weak, weird, unfunny or tell him to quit it; unclear otherwise, which is most of
+  the time and always when his line was not a joke. With landed or flopped, last_line_premise names what that
+  joke was about in under 10 words; otherwise it is an empty string.
+- moment: the one thing in they_just_said or the exchange around it worth bringing back later tonight or next
+  week, in under 20 plain words that will make sense on their own then ("Bret called himself a beautiful man,
+  unprompted, at midnight" is the shape): a boast, a slip, a mix-up, a verdict, something ridiculous they or Rex or
+  a pet did. Most turns have none: an empty string. Never an ordinary fact, a plan, a request or a command, never
+  anything in the Never list below, and nothing already in callbacks.
 One exception: when they_just_said asks Rex to roast them or make fun of them, or says his roast was weak, they
 want more of it and he will need it: write three jabs at THEM, each on a different thing in known_about_them or in
 view (job, hobby, habit, pets, looks), never about the asking, his act or Rex himself.
 Return two or three pieces of material Rex could use in the next minute or two:
-a tease, a roast of what someone just said or did, a callback to one of their running gags, a ridiculous
-comparison, now and then a self-deprecating ex-pilot aside (at most one item, never when spent_shapes lists it). Each item: premise (what the bit is about, under 12 words) and line
+a tease, a roast of what someone just said or did, a callback, a ridiculous
+comparison. Nothing about Rex's flying, navigation or driving: he reaches for that far too often on his own
+(December 4: 35 of 513 lines). Each item: premise (what the bit is about, under 12 words) and line
 (one way Rex might say it, one short spoken sentence, under 25 words).
 
 Rex is a roaster, not a greeting card: write roasts and teases, never compliments or reassurance. Every item
@@ -221,11 +330,30 @@ def roast_brief(target, history, picture, own_material, known_facts=()):
 
 
 def writer_schema():
-    item = {'type': 'object', 'additionalProperties': False, 'required': ['premise', 'line'], 'properties': {
+    item = {'type': 'object', 'additionalProperties': False, 'required': ['premise', 'line', 'callback_to'], 'properties': {
         'premise': {'type': 'string', 'minLength': 1, 'maxLength': 120},
-        'line': {'type': 'string', 'minLength': 1, 'maxLength': 240}}}
-    return {'type': 'object', 'additionalProperties': False, 'required': ['items'],
-            'properties': {'items': {'type': 'array', 'maxItems': 3, 'items': item}}}
+        'line': {'type': 'string', 'minLength': 1, 'maxLength': 240},
+        'callback_to': {'type': 'string', 'maxLength': 200}}}
+    return {'type': 'object', 'additionalProperties': False,
+            'required': ['items', 'last_line', 'last_line_premise', 'moment'],
+            'properties': {'items': {'type': 'array', 'maxItems': 3, 'items': item},
+                           'last_line': {'type': 'string', 'enum': ['landed', 'flopped', 'unclear']},
+                           'last_line_premise': {'type': 'string', 'maxLength': 120},
+                           'moment': {'type': 'string', 'maxLength': 200}}}
+
+
+def writer_result(arguments):
+    """The writer's answer, cleaned: material, plus its two notes when they say anything."""
+    items = arguments.get('items')
+    if not isinstance(items, list):
+        raise ValueError('JokeMaterialMalformed')
+    cleaned = [{'premise': str(i['premise']).strip(), 'line': str(i['line']).strip(),
+                **({'callback_to': ' '.join(str(i['callback_to']).split())} if str(i.get('callback_to') or '').strip() else {})}
+               for i in items[:3] if isinstance(i, dict) and str(i.get('premise', '')).strip() and str(i.get('line', '')).strip()]
+    reaction, premise = arguments.get('last_line'), str(arguments.get('last_line_premise') or '').strip()
+    return {'items': cleaned,
+            'last_line': {'reaction': reaction, 'premise': premise[:120]} if reaction in {'landed', 'flopped'} and premise else None,
+            'moment': ' '.join(str(arguments.get('moment') or '').split())[:200] or None}
 
 
 class JokeRoom:
@@ -236,10 +364,11 @@ class JokeRoom:
         self.lock = threading.Lock()
         self.thread = None
         self.calls = []          # Times of recent calls, for the hourly cap.
-        self.material = None     # {'items', 'at', 'audience', 'turn'}
+        self.material = None     # {'items', 'at', 'audience', 'turn', 'about'}
+        self.notes = []          # The writer's notes (how a line landed, a moment to keep), for the session to apply.
         self.cancel = None
 
-    def ask(self, facts, audience, turn):
+    def ask(self, facts, audience, turn, about=None, rex_line=None, person_id=None):
         """Start writing for this moment unless a call is running or the pace forbids it."""
         now = self.clock()
         with self.lock:
@@ -251,23 +380,38 @@ class JokeRoom:
             self.calls.append(now)
             from .contracts import Cancellation
             cancel = self.cancel = Cancellation()
-            thread = self.thread = threading.Thread(target=self._write, args=(facts, audience, turn, cancel),
-                                                    name='r3x-joke-writer', daemon=True)
+            thread = self.thread = threading.Thread(
+                target=self._write, args=(facts, audience, turn, cancel, about, rex_line, person_id),
+                name='r3x-joke-writer', daemon=True)
         thread.start()
         return True
 
-    def _write(self, facts, audience, turn, cancel):
+    def _write(self, facts, audience, turn, cancel, about=None, rex_line=None, person_id=None):
         try:
-            items = self.writer.write(facts, cancel)
+            written = self.writer.write(facts, cancel)
         except Exception as exc:   # Material is optional: a failure never reaches a reply.
             self.trace.emit('joke_writer_failed', error_type=type(exc).__name__)
             return
         if cancel.event.is_set():
             return
+        if isinstance(written, list):
+            written = {'items': written}
+        items = written['items']
         with self.lock:
-            self.material = {'items': items, 'at': self.clock(), 'audience': audience, 'turn': turn}
+            self.material = {'items': items, 'at': self.clock(), 'audience': audience, 'turn': turn, 'about': about}
+            if written.get('last_line') or written.get('moment'):
+                self.notes.append({'audience': audience, 'person_id': person_id, 'rex_line': rex_line,
+                                   'last_line': written.get('last_line'), 'moment': written.get('moment')})
         self.trace.emit('joke_material', count=len(items), premises=[i['premise'] for i in items],
-                        lines=[i['line'] for i in items])
+                        lines=[i['line'] for i in items],
+                        callbacks=[i['callback_to'] for i in items if i.get('callback_to')],
+                        last_line=written.get('last_line'), moment=written.get('moment'))
+
+    def take_notes(self):
+        """The writer's notes since the last call, for the state owner to keep."""
+        with self.lock:
+            notes, self.notes = self.notes, []
+        return notes
 
     def roast(self, brief, audience, turn, cancel):
         """Jabs for a roast someone asked for, written now (the reply waits behind its lead-in). They are
@@ -278,7 +422,8 @@ class JokeRoom:
         with self.lock:
             if self.cancel is not None:
                 self.cancel.event.set()   # Side material being written beside this turn is about the asking.
-            self.material = {'items': [dict(i) for i in items], 'at': self.clock(), 'audience': audience, 'turn': turn}
+            self.material = {'items': [dict(i) for i in items], 'at': self.clock(), 'audience': audience, 'turn': turn,
+                             'about': None}
         self.trace.emit('roast_written', count=len(items), premises=[i['premise'] for i in items],
                         lines=[i['line'] for i in items])
         return items
@@ -292,6 +437,12 @@ class JokeRoom:
                     or now - material['at'] > FRESH_S or turn - material['turn'] > FRESH_TURNS):
                 return None
             return [dict(i) for i in material['items']]
+
+    def about(self, turn):
+        """What the material on offer was written about (their words), and whether a person has spoken since."""
+        with self.lock:
+            material = self.material
+            return (material.get('about'), turn > material['turn']) if material else (None, False)
 
     def used(self, heard, premise=None):
         """The material a heard line used, removed from the offer; None if none. `premise` is
@@ -309,16 +460,24 @@ class JokeRoom:
         return None
 
     def discard(self):
-        """Drop what is on offer (written beside a turn that went wrong)."""
+        """Drop what is on offer (written beside a turn that went wrong). Its notes are about Rex's
+        failure too, so they go with it."""
         with self.lock:
             self.material = None
+            self.notes = []
 
     def close(self):
         if self.cancel is not None:
             self.cancel.event.set()
 
 
-def summary(history, picture, audience_names, own_material, known_facts=(), just_said=None):
+def last_line(history):
+    """Rex's most recent line in the talk, for the writer to judge how it went over."""
+    return next((m['content'][:400] for m in reversed(history)
+                 if m.get('role') == 'assistant' and isinstance(m.get('content'), str)), None)
+
+
+def summary(history, picture, audience_names, own_material, known_facts=(), just_said=None, callbacks=None):
     """The small prompt for the writer: the last few exchanges, the moment, what is around, and
     what is known about the person Rex is with (only when private memory is in reach for them)."""
     picture = picture or {}
@@ -326,6 +485,9 @@ def summary(history, picture, audience_names, own_material, known_facts=(), just
                 if m.get('role') in {'user', 'assistant'} and isinstance(m.get('content'), str)][-8:]
     return json.dumps({'conversation': dialogue,
                        **({'they_just_said': just_said[:400]} if just_said else {}),
+                       **({'rex_last_line': last_line(history)} if just_said and last_line(history) else {}),
+                       **({'faces': picture['expressions'].get('faces')} if (picture.get('expressions') or {}).get('faces') else {}),
+                       **({'callbacks': {k: v for k, v in callbacks.items() if k != 'meaning'}} if callbacks else {}),
                        'people_here': [p.get('name') or 'someone new' for p in picture.get('people_here', [])]
                                       or audience_names,
                        'local_time': picture.get('local_time'),

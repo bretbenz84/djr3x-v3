@@ -447,6 +447,12 @@ class Session:
             self.state.bit_told(self.session_id, person, item['premise'], heard)
             self.trace.emit('joke_recorded', turn_id=turn_id, premise=item['premise'], reaction='told',
                             named=bool(named))
+        # A moment he brought back (December 4): his writers' callback piece, the moment the reply named,
+        # or one his heard words plainly reached for. It rests after that.
+        moment = (item or {}).get('callback_to') or jokes.callback_named(
+            context.get('callbacks'), heard, named if isinstance(named, str) else None)
+        if moment and self.state.callback_told(self.session_id, person, moment):
+            self.trace.emit('callback_told', turn_id=turn_id, moment=moment, written=bool((item or {}).get('callback_to')))
         if setback:
             self.joke_room.discard()
             self.trace.emit('joke_writer_skipped', turn_id=turn_id, reason='setback_turn')
@@ -519,10 +525,12 @@ class Session:
         # Callouts with a callback due are the writer's to build on too (owner, October 25).
         due = [{k: e[k] for k in ('about', 'famous_for', 'angles', 'off_limits')}
                for e in (context.get('callouts') or {}).get('here', ()) if e.get('riff_now')]
-        facts = jokes.summary(self.history_messages(), context.get('right_now'),
+        history = self.history_messages()
+        facts = jokes.summary(history, context.get('right_now'),
                               [], {**(context.get('humor') or {}), **({'callouts': due} if due else {})}, known,
-                              just_said=transcript.text)
-        if self.joke_room.ask(facts, jokes.audience_key(person), self.human_turns):
+                              just_said=transcript.text, callbacks=context.get('callbacks'))
+        if self.joke_room.ask(facts, jokes.audience_key(person), self.human_turns, about=transcript.text[:200],
+                              rex_line=jokes.last_line(history), person_id=person):
             self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='joke_material',
                             model=getattr(getattr(self.joke_room.writer, 'capability', None), 'model', None))
 
@@ -2007,14 +2015,28 @@ class Session:
                 from . import jokes
                 humor_person = context["personal_memory"].get('person_id')
                 humor_audience = jokes.audience_key(humor_person)
+                if self.joke_room is not None:
+                    # What the writer noted beside the last exchange: how his line landed, a moment to keep.
+                    for kept in self.state.writer_notes(self.session_id, self.joke_room.take_notes()):
+                        self.trace.emit('writer_note_kept', turn_id=turn_id, **kept)
                 humor = jokes.context(self.state.store, humor_person, humor_audience, self.state.wall_clock())
                 spent = jokes.spent_shapes(self.history_messages())
                 if spent:
                     humor = {**humor, 'spent_shapes': spent, 'meaning': GUIDE['humor']}
                 if humor: context['humor'] = humor
                 material = self.joke_room.offer(humor_audience, self.human_turns) if self.joke_room and not game_on else None
-                if material and not (opportunity and opportunity.kind in {'visual_arrival', 'unseen_presence'}):
+                arriving = opportunity and opportunity.kind in {'visual_arrival', 'unseen_presence'}
+                if material and not arriving:
                     context['joke_material'] = material
+                    # What it was written about, and whether a person has spoken since: a reply uses it only
+                    # while the talk is still there; his own beat in the quiet after is where it fits best.
+                    about, spoken_since = self.joke_room.about(self.human_turns)
+                    context['joke_material_for'] = {'their_words': about,
+                                                    'they_have_spoken_since': bool(spoken_since or not opportunity)}
+                if not game_on and not arriving and not context.get('sentry') and not self.state.frozen:
+                    offered_back = jokes.callbacks(self.state.store, self.session_id, humor_person, humor_audience,
+                                                   self.state.wall_clock())
+                    if offered_back: context['callbacks'] = offered_back
                 # Standing celebrity bits people asked for, for whoever is around (owner, October 25).
                 offered = self.state.callout_context(context)
                 if offered: context['callouts'] = offered

@@ -6,6 +6,52 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Callback humor, the joke writer used, the OpenAI humor wording — December 4
+
+Owner, after the week's logs were read back to him: "There's no callback humor. V2 of the project had a callback
+humor programmed into it ... Fix how the smarter joke writer gets used so it gets used more often." In the eight
+OpenAI runs of November 28 - December 3 (513 of Rex's lines) the writer wrote 275 lines and 21 were said, though
+they were on offer for 174 of his spoken turns; 35 lines joked about his own flying or steering and 34 dressed a
+pet or an errand up as royalty, a court or an expedition; the reply model noted a landed joke once, so no
+running gag ever formed; and the reply sees only the last 6 to 13 exchanges.
+- **Callback bank** (`jokes.py`, table `callback_moments`). The joke writer, already called beside each
+  exchange, now also names one moment worth bringing back (a boast, a slip, a mix-up) and says whether Rex's
+  previous line landed or flopped, from the person's words and any smile. The state owner keeps both
+  (`CoreState.writer_notes`): a landed line joins the joke record and returns as a running gag; a moment joins
+  the bank, twelve an audience, sixty days. Moments follow the person they were said with, or the general room
+  for an unrecognized voice, and go when the person is forgotten.
+- **Bringing one back.** `callbacks.earlier_tonight` (this visit, at least three minutes old) and
+  `callbacks.last_time` (earlier visits, with when) reach the reply and the writer. The reply model decides
+  whether what was just said connects; code only paces it: one every four minutes, three a visit, a moment
+  once a visit, a week's rest after use. Use is known from `used_material`, the writer's `callback_to`, or
+  his heard wording.
+- **The writer's lines.** Each batch now says what it was written about, lasts three turns or three minutes
+  (was two and two), and rides last on the request (`OpenAIBrain._humor_notes`): on a reply as "use one if they
+  are still on that subject", on a beat of his own with nobody having spoken as his topper in place of the
+  planned remark. Asked at most every 25 s and 40 times an hour (was 45 s and 30): about half a cent a call,
+  so at most about 20 cents an hour of talk, a few cents more than before.
+- **OpenAI character** (`adapters/hosted.py` only; Claude's copy untouched). His flight record is no longer the
+  first thing in his character and three of its sample lines are gone; a wrong turn or misheard word gets a
+  plain fix; the "office" joke is named in its other clothes (royalty, courts, tenants, expeditions); a
+  CALLBACKS section says what a callback is. A fuller rewrite with every sample line replaced by a described
+  situation was tried first and withdrawn: see the evidence.
+- **Evidence.** Synthetic: 2,074 touched blocked-I/O checks pass, eight new in `tests/test_jokes.py` (a landed
+  line becoming a gag with no `note_bit`, a moment offered only once it is earlier tonight, resting after use,
+  three a visit, a writer's callback piece, forgetting, the two last-word notes). Paid, text only, fictional
+  Sam, real `gpt-6-luna` replies and `gpt-5.6-terra` writer and judge (`tools/check_humor.py --live --before
+  HEAD`, about $1.15 in all, OpenAI): in the callback scenario Rex brought back the early boast in all three
+  runs ("Five a.m. Sam has been missing for six hours", a writer's line said word for word) and the bank
+  marked one, two and two of its moments as told. Writer lines said: 10 of 33 batches with the old character and 11
+  of 30 with the new, against 21 of 109 in the logs, so the gain is the code, not the wording. Jokes on his own
+  flying: 6 of 56 lines with the old character, none in the three runs of the new wordings. The judge's "funny" score did
+  not improve: 2.44 old, 2.20 for the full rewrite over nine scenarios, then 1.75 and 2.08 on four scenarios
+  (old: 2.62) for a tightened rewrite and for the wording now installed. One run each, six lines a scenario,
+  and a judge that sees one conversation cannot hear a joke repeated across a week.
+- **Not shown.** No robot run and nobody's laughter. The topper on his own beat has one probe step in one scenario
+  and was not counted separately. Whether callbacks across real visits feel earned or forced, whether the
+  writer's "landed" notes are right, and whether the plainer lines are funnier to the owner are for the next
+  live runs: `callback_told`, `writer_note_kept` and `joke_recorded` in the session log count them.
+
 ## A dark room: he offers the light — December 4
 
 Owner: "Rex has control of the lights for certain rooms that have IoT controls. Could he notice that a room is

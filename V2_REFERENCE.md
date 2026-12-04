@@ -1196,6 +1196,23 @@ supplies fresh material instead of pools. Not ported: the vision "roast me" prom
 appearance and build, and greeting-based speech styles (identity-based). No V2 personal data or
 eval corpora (they name the owner and his health) were read into V3.
 
+## Callback humor — December 4, 2026
+
+Owner: "V2 of the project had a callback humor programmed into it. I think we could do something like that."
+Source HEAD `95f2403e78c9ef786054fa13a31bb2ac534cc29d`; only firmware files are dirty, no humor file. Read,
+not copied as code: `docs/callback_humor_design.md` and the `CALLBACK_*` settings in `config.py`
+(`people.db person_callback_material`, `intelligence/callback_engine`).
+
+Preserved: a small bank of moments per person (twelve), a rest after one is used (a week), a few a visit with
+a gap between them, never during a serious moment, and firing on a connection to what is being said.
+Adapted: V2 banked self-volunteered "fun facts" by pattern and a deterministic sensitivity wall, picked one by
+keyword overlap or lull timer with a 0.6 chance, and handed the model a directive. In V3 the joke writer (a
+model that already reads each exchange) names the moment, the state owner keeps it, and the conversation model
+decides whether what was just said connects; pacing is code (`jokes.callbacks`). No relationship tiers, crowd
+limit, probability or separate switches. Not ported: the regex capture, `comedy_modes`, the lull cue.
+Dependencies: existing SQLite and the OpenAI writer only; no new model or service. Checks and what is still
+unproven: `docs/IMPLEMENTATION_STATUS.md` (December 4). No V2 file or personal database was read or modified.
+
 ## Dashboard (PySide6 GUI) — October 14, 2026
 
 Owner request: port V2's Python GUI (not a web GUI), with manual servo and drive control;

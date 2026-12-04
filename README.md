@@ -44,6 +44,9 @@ running.
 - Name a pet or an object and he remembers what it looks like.
 - He remembers what he's said lately, so he doesn't keep repeating the same topics, and he notices
   how long it has been since he last saw you.
+- He keeps the funny moments: a boast, a slip, something that went wrong. Later that evening, or next week,
+  when something you say lines up with one, he brings it back as a joke. A joke of his that got a laugh can
+  return as a running gag.
 
 ### Have a mind of his own
 - When nobody needs him, he picks something to do: catch up with someone he knows, get to know a
@@ -292,7 +295,8 @@ request before carrying it out.
 - `stop_chiming_in`: stop starting conversations (or stop talking altogether) when asked to.
 - `resume_chiming_in`: start talking again when invited.
 - `conversation_feedback`: note when someone turns down his idea or closes a topic, so he drops it.
-- `note_bit`: note whether a joke landed or flopped, so good ones can become running gags.
+- `note_bit`: note whether a joke landed or flopped, so good ones can become running gags (his joke writer
+  also notes this on its own, and keeps the moments worth calling back to).
 - `voice_mode`: switch an accent or character voice on or off, including Christmas mode (Santa) and a person's
   own voice kept on.
 - `roast`: have his writers work up jabs about someone who asked to be roasted.

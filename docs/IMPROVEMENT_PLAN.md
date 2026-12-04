@@ -172,7 +172,8 @@ blocks are actually doubtful are unmeasured until a floor run.
   last eight exchanges, who is here, the moment from step 1, his own material) to the planner
   model, which returns up to three joke angles. A later reply sees them as optional
   `joke_material` for two turns or two minutes; the reply never waits for the writer. At most
-  one call every 45 s and 30 an hour, only after human turns; `joke_writer_enabled` turns it
+  one call every 45 s and 30 an hour (25 s and 40 since December 4, with the callback bank;
+  `docs/IMPLEMENTATION_STATUS.md`), only after human turns; `joke_writer_enabled` turns it
   off. Estimated at under half a cent per call (Terra list rates; not measured live).
 
 Evidence: synthetic checks in `tests/test_jokes.py` (pacing, freshness, audience, use detection,
