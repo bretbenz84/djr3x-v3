@@ -218,6 +218,17 @@ CHANGE_PER_RUN = 12         # ...and how many a run may make (one small hosted c
 CHANGE_DONE = .92           # A view this like one already compared this run is not compared again.
 CHANGE_THINGS = 3           # New things named for one view.
 CHANGE_NEWS_DAYS = 3        # How long a thing stays new to him.
+# A dark room (owner, December 4: "Could he notice that a room is dark and offer to turn the light on"). His 120
+# described photos, by the picture's median grey level and the share of it darker than 40: every photo the
+# picture model itself called dim or dark with the lamps off sits at a median of 13 to 30 with .63 to .84 dark
+# (the December 3 tree run among them, where his owner's face went unrecognized); lamp-lit evening rooms are 30
+# to 67 with .38 to .57, daylight and ceiling lights above 80 with under .35. The camera brightens dim scenes
+# itself, so this is how dark the picture stays after it has tried.
+DARK_MEDIAN = 30.           # The picture's median grey level at or under this...
+DARK_SHARE = .6             # ...with this much of it darker than 40: a dark room.
+DARK_HOLD_S = 20.           # Dark for this long, standing still, before it counts...
+DARK_FRESH_S = 20.          # ...and seen dark this recently.
+DARK_NEAR_M = .6            # Something this close in front (a sofa back, a coat) is not a dark room.
 CHANGE_NEWS_S = 180.        # A just-noticed thing he has not got to mention in this long is no longer an opening.
 WAKE_WINDOW = 60.
 WAKE_FRAMES = 4
@@ -355,6 +366,7 @@ class Places:
         self.compared_at = float('-inf'); self.compare_count = 0; self.compare_failed = 0
         self.change_news = []        # [{'new','gone','things','at','queued'}]: just noticed, for his own next beat
         self.view_q = None           # The view of the latest familiarity check
+        self.dark_since = self.dark_at = None   # A dark view, standing still: since when, and last seen
         # Familiarity and waking up.
         self.views = []              # (vector, day, captured_at): stored samples and photos
         self.view = None             # {'days', 'best', 'at'}: the latest familiarity check
@@ -598,6 +610,7 @@ class Places:
         meta = {'at': frame.at, 'neck': self._safe(self.neck, 0.), 'deliberate': deliberate,
                 'settled': deliberate or self._safe(lambda: self.view_settled(frame.at), True),
                 'sharpness': self._sharpness(frame),
+                'dark': self._safe(lambda: self.encoder.darkness(frame), None) if hasattr(self.encoder, 'darkness') else None,
                 'depth': self._safe(self.depth, None), 'compass': self._safe(self.compass, None)}
         if meta['depth'] and abs(meta['neck']) > DEPTH_NECK_MAX_DEG:
             # A look to the side (a look-around's head looks, idle glances): the ring's reading straight ahead
@@ -664,6 +677,7 @@ class Places:
         self._woke_check(q, now)
         if moving is not True: self._note_view(q, now)
         if moving is False: self._want_compare(q, meta, now)
+        self._note_dark(meta, moving, now)
         return status
 
     # The fallback room vote ------------------------------------------------------------------------
@@ -1790,6 +1804,33 @@ class Places:
                     if thing.lower() not in {o['thing'].lower() for o in out[kind]} and len(out[kind]) < CHANGE_THINGS:
                         out[kind].append({'thing': thing, 'first_noticed': 'just now' if age < 120 else gap(age)})
         return out
+
+    # A dark room -----------------------------------------------------------------------------
+    def _note_dark(self, meta, moving, now):
+        dark, front = meta.get('dark'), (meta.get('depth') or {}).get('front_m')
+        if moving is False and (not meta['settled'] or dark is None):
+            return   # A turning head's smear says nothing either way.
+        if (moving is not False or dark[0] > DARK_MEDIAN or dark[1] < DARK_SHARE
+                or (front is not None and front < DARK_NEAR_M)):
+            if self.dark_since is not None and self.trace: self.trace.emit('place_dark', dark=False)
+            self.dark_since = self.dark_at = None
+            return
+        if self.dark_since is None:
+            self.dark_since = now
+            if self.trace: self.trace.emit('place_dark', dark=True, median=round(dark[0]), share=round(dark[1], 2))
+        self.dark_at = now
+
+    def dark_room(self):
+        """{'room_id','room'} when the room a person told him he is in has looked dark for a while, else None."""
+        with self.lock:
+            now, room = self.clock(), self.current
+            if (self.dark_since is None or now - self.dark_since < DARK_HOLD_S or now - self.dark_at > DARK_FRESH_S
+                    or not room or not room['sure']):
+                return None
+            return {'room_id': room['place_id'], 'room': room['name']}
+
+    def room_names(self):
+        with self.lock: return sorted(self.rooms.values())
 
     def change_to_mention(self):
         """The things he just noticed and has no beat for yet, or None (the initiative loop asks)."""

@@ -20,6 +20,10 @@ request. Not yet tried in a conversation; the thermostat has never been changed 
   white-only bulb asked to go red), the ones that can change and he says which did not.
 - **Only when asked.** The tool is offered on a person's turn only: never in a lull, a goal of his own,
   an arrival greeting, sentry mode, a Jeopardy game, replay or an evaluation.
+- **He may offer a light in a dark room** (owner, December 4). When the room he was told he is in has looked
+  dark for twenty seconds, a light named for that room reads off and no TV is on, he asks once whether to turn
+  it on; the light changes only on the person's yes, through the same tool on their turn. Details in
+  [implementation status](IMPLEMENTATION_STATUS.md).
 - **Never opened by voice.** Locks, garage doors, doors, windows, blinds and alarm systems can be checked
   ("is the front door locked?"), never changed. A voice in the room or on the TV must not open the house.
 - **No reach, no pretending.** If Homebridge refuses his login, is not answering or lists nothing he can

@@ -458,6 +458,31 @@ class House:
                     'meaning': GUIDE['house']}
         return None
 
+    def lights_off_in(self, room, rooms=()):
+        """For an offer of his own in a dark room (owner, December 4): {'lights': the lights named for this room,
+        all reading off just now} or {'lights': [], 'why'}: no light carries the room's name, one of them is on,
+        a TV is on (dark on purpose), or the house did not answer. One fresh read; nothing is written. A device
+        belongs to a room when its name holds the room's name ("Kitchen Light", "workshop lights")."""
+        room = room.casefold().strip()
+        with self.lock:
+            devices = dict(self.devices)
+        lights = [d for d in devices.values() if d.kind == 'light' and room and room in d.name.casefold()]
+        if not lights:
+            return {'lights': [], 'why': 'no_light'}
+        try:
+            found = {s.get('uniqueId'): s for s in self.services() if isinstance(s, dict)}
+        except ProviderFailure:
+            return {'lights': [], 'why': 'unreachable'}
+        on = lambda d: d.unique_id in found and report(d, found[d.unique_id]).get('on')
+        if any(d.unique_id not in found or on(d) is not False for d in lights):
+            return {'lights': [], 'why': 'light_on'}
+        others = [r.casefold() for r in rooms if r.casefold().strip() != room]
+        for d in devices.values():
+            # A TV named for this room, or for no room he knows (it could be this one).
+            if d.kind == 'TV' and on(d) and not any(r in d.name.casefold() for r in others):
+                return {'lights': [], 'why': 'tv_on'}
+        return {'lights': [d.name for d in lights]}
+
     # ------------------------------------------------------------------ requests
 
     def run(self, action, names, value=None, color=None, cancel=None):

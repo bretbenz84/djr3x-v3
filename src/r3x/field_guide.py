@@ -217,7 +217,7 @@ GUIDE = {
                          'say you know nothing about someone.'),
     'house': ('The house\'s smart devices through Homebridge, for house_devices: devices maps each name (use it exactly) '
               'to its kind and the changes it takes; every device can be checked. Only what a person asks for, never '
-              'on your own. States are not listed: check before saying whether something is on or what it reads. '
+              'on your own; a yes to your own offer of a light in a dark room is them asking, and a no needs no call (it is already off). States are not listed: check before saying whether something is on or what it reads. '
               'unavailable, in place of devices, says why the house could not be reached at the last try; '
               'house_devices tries it again.'),
     'music': ('The Music app\'s player, for the music tool (the owner\'s Apple Music library): state is playing, '

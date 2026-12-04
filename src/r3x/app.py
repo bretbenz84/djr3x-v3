@@ -675,6 +675,10 @@ class App:
                 runtime.music = output.music   # Wake words pause it; quiet talk lets it play again.
                 if room_sounds is not None and 'room_sounds' in active:
                     runtime.room_sounds = room_sounds   # Logged only: nothing it hears reaches the conversation.
+                if state.house is not None and getattr(state, 'places', None) is not None:
+                    # A dark room with a light he can switch: he offers (owner, December 4).
+                    from .dark_room import DarkRoomOffer
+                    runtime.dark_room = DarkRoomOffer(state.places, state.house, state.store, trace.clock, state.wall_clock, trace)
                 if output.drive is not None:
                     # A depth sensor dark for a few seconds, or back, is said aloud (owner, November 15).
                     runtime.depth_watch = depth_watch.DepthSensorWatch()

@@ -134,6 +134,7 @@ class VoiceRuntime:
         self._initiative_gate = None
         self.speech_confirmed = False   # The forming capture has lasted like speech, or began in stillness.
         self.sentry = None   # sentry_guard.SentryGuard: while it is on, what Rex hears goes to it first.
+        self.dark_room = None     # dark_room.DarkRoomOffer: when to offer a light, with places and the house.
         self.room_sounds = None   # room_sounds.RoomSounds: hears every frame, logs household sounds, never acts.
         self.music = None         # music.AppleMusic: a wake word pauses it, quiet talk lets it play again.
         self._music_quiet_since = float('-inf')   # The last moment the talk it paused for was still going.
@@ -785,6 +786,13 @@ class VoiceRuntime:
                         from .session import change_beat
                         if agency.insert_beat(change_beat(news), now, new_thing=list(news['things'])):
                             news['queued'] = True
+                    # A dark room with a light of his that is off (owner, December 4): he offers, once.
+                    offer = self.dark_room.poll() if self.dark_room is not None and not news else None
+                    if offer:
+                        from .session import dark_room_beat
+                        if agency.insert_beat(dark_room_beat(offer), now, dark_room=offer['room_id']):
+                            self.dark_room.made(offer['room_id'])
+                            self.trace.emit('dark_room_offer', room=offer['room'], lights=offer['lights'])
                 if agency.needs_plan(now):
                     if self.session.planning_active():
                         self.initiative_gate('planning_goal')

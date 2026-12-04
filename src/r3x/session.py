@@ -34,6 +34,20 @@ GONE_THING_BEAT = ('You just noticed that something which has always been in fro
                    'never alarmed. One or two short sentences. Skip it only if the conversation has already covered it.')
 
 
+# Owner, December 4: "Could he notice that a room is dark and offer to turn the light on in that room?" An offer
+# only (dark_room.py); the lights themselves change on the person's answer, through house_devices on their turn.
+DARK_ROOM_BEAT = ('It is dark in the {room}, where you are, and {lights}, which you can switch, {reads} off. Offer '
+                  'now, unprompted, to turn {it} on: one short question of your own, naming the light. Your own eyes '
+                  'are a fair reason: you see badly in the dark. You cannot switch anything on this turn and must '
+                  'not say you did; if they say yes, their answer is them asking and you switch it then.')
+
+
+def dark_room_beat(offer):
+    lights = offer['lights']
+    return DARK_ROOM_BEAT.format(room=offer['room'], lights=' and '.join(lights), reads='read' if len(lights) > 1 else 'reads',
+                                 it='them' if len(lights) > 1 else 'it')
+
+
 def change_beat(news):
     """His next beat for what the room evidence owner just noticed (places.change_to_mention)."""
     return ' '.join(beat.format(things=', '.join(things)) for beat, things in
@@ -2133,6 +2147,11 @@ class Session:
                     if agency_step and agency_step.get('requires_visor_shut') and not context.get('visor_over_eyes'):
                         agency.let_go('visor_open', self.trace.clock())   # Raised again before he got to it.
                         agency_step = agency.step(self.trace.clock())
+                    if agency_step and agency_step.get('dark_room'):
+                        places = getattr(self.state, 'places', None)
+                        if places is None or (places.dark_room() or {}).get('room_id') != agency_step['dark_room']:
+                            agency.let_go('room_lit', self.trace.clock())   # Lit, or he left, before he got to it.
+                            agency_step = agency.step(self.trace.clock())
                     if agency_step and agency_step.get('new_thing'):
                         places = getattr(self.state, 'places', None)
                         if places is None or not places.change_open(agency_step['new_thing']):
@@ -2389,6 +2408,7 @@ class Session:
                 repeated = (self._repeats_recent_line(calls[0])
                             if len(calls) == 1 and not generated.strip() else None)
             if (not repeated and agency_step and not agency_step.get('wonder') and not agency_step.get('new_thing')
+                    and not agency_step.get('dark_room')
                     and len(calls) == 1 and not generated.strip() and self._asks_over_open_question(calls[0])):
                 # A "what if" after 45 quiet seconds is the one new question the owner asked for (October 23), and
                 # so is asking after something that just appeared or vanished ("where did your telescope go?",

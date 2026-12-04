@@ -99,6 +99,15 @@ class PlaceEncoder:
         return sharpness(frame)
 
     @staticmethod
+    def darkness(frame):
+        """(median grey level 0-255, share of the picture darker than 40) on a small copy: how dark the view is."""
+        import cv2
+        import numpy as np
+        image = np.frombuffer(frame.pixels, dtype=np.uint8).reshape(frame.height, frame.width, 3)
+        grey = cv2.cvtColor(cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        return float(np.median(grey)), float((grey < 40).mean())
+
+    @staticmethod
     def jpeg(frame):
         """The photo kept on his own disk: 640 px wide, about 40 KB."""
         return jpeg(frame)

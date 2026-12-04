@@ -6,6 +6,31 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## A dark room: he offers the light — December 4
+
+Owner: "Rex has control of the lights for certain rooms that have IoT controls. Could he notice that a room is
+dark and offer to turn the light on in that room?" Agreed with him: an offer only, quiet when a TV is on, no
+hour excluded. In the December 3 run his picture was that dark and his owner's face went unrecognized.
+- **Dark** (`places.py`). From the camera picture while he stands still: median grey level 30 or under with
+  .6 or more of it darker than 40, for twenty seconds, in the room a person told him he is in. Calibrated on
+  his 120 described photos: lamps-off rooms the picture model itself called dim or dark are 13 to 30 with .63
+  to .84; lamp-lit evening rooms 30 to 67 with .38 to .57; daylight above 80. Something within 0.6 m in front
+  is not a dark room; rolling starts the count again.
+- **Which light** (`house.lights_off_in`). The lights whose Homebridge name holds the room's name ("Kitchen
+  Light", "workshop lights"), read fresh and all off. Nothing if one is on, if the house does not answer, or if
+  a TV is on that is named for this room or for no room he knows. Read on its own thread; nothing is written.
+- **The offer** (`dark_room.py`, `session.DARK_ROOM_BEAT`). His next beat when someone is around, a question
+  naming the light. He cannot switch on that turn. A yes is a person's turn, where `house_devices` already
+  works. One offer a room in six hours whatever the answer, kept across restarts; lit before he gets to it,
+  the beat is let go.
+- **Evidence.** Synthetic: 2,074 touched blocked-I/O checks pass, eleven new (`tests/test_dark_room.py`).
+  Real reply model, fictional Sam, fake Homebridge, text only (`tools/check_dark_room.py --live`, OpenAI, about
+  a dollar): he offered the kitchen light in 8 of 8; "Yeah, go ahead." switched it on in 3 of 3; after "No,
+  leave it off." it stayed off in 5 of 5, though in 4 of those he sent a needless "off" to the already-off light.
+- **Not shown.** No robot run, no real Homebridge (it did not answer from this machine on December 4), no real
+  light. The darkness bar is from saved photos, not live frames. Rooms need a person's naming, and a light
+  needs the room's name in its own ("Left Light" belongs to no room). He does not ask which room a TV is in.
+
 ## Something gone from a room he knows; a change is not a surprise twice — December 4
 
 Owner: "would it work in reverse, if a thing that's been there a lot, like my telescope, that's suddenly gone?
