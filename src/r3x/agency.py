@@ -271,6 +271,7 @@ WHAT MAKES IT GOOD
   bit unless the person brings it up, and a used_lately one needs something genuinely new (October 31: the
   telescope opened 8 of 35 runs). When right_now.familiar.view says everyday, the room and the things always
   in it are his usual surroundings, not something to investigate or remark on as new; a fresh view may be.
+  What view.new_here lists was not in this room before: while it is new it is the best subject in sight.
   spent_joke_shapes are joke shapes his lines this visit used up: no beat in them, in any wording.
 - Tuned to the room. engagement.unanswered_lines counts Rex's spoken lines since anyone answered. At 0 or 1,
   talk freely. engagement.ignored (2 or more) means they let his last lines go by and this goal replaces the

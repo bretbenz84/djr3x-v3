@@ -4,7 +4,10 @@ rex sees 20 minutes apart vs 20 days apart has no current avenue of expression."
 out across days and rests; a view he sees most days is everyday; a greeting knows how long it has been.
 Production Session, state owner and room evidence owner with fake clocks, synthetic fingerprints and a
 scripted reply model; no I/O."""
+import base64
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from r3x import familiarity, jokes
@@ -13,6 +16,7 @@ from r3x.places import Places, VIEW_EVERYDAY_DAYS
 from r3x.session import Session
 from r3x.speakers import SpeakerTracker
 from r3x.state import CoreState
+from tests import test_agency_plan as plans
 from tests import test_memory_core as memory_tests
 from tests.test_curiosity import Brain, CuriosityFixture, say
 from tests.test_places import PlaceFixture, HALL, KITCHEN, near, unit
@@ -223,6 +227,155 @@ class ViewTests(PlaceFixture):
         self.restart()
         self.look(near(KITCHEN, 5), 15)
         self.assertEqual(self.places.view_context()['this_view'], 'seen_before')
+
+
+class NewThingTests(PlaceFixture):
+    """Owner, December 3 (run 86614190): "I wanted to show Rex our new christmas tree, and he saw it and named
+    it, but there was no excitement simulated about the novelty." The tree stood where his November 24 photo
+    of the same doorway shows shelving, and nothing told him so. A fake picture model stands in for the hosted
+    one (tools/check_room_changes.py is the paid probe on his real photos)."""
+    restart = lambda self, days=1: ViewTests.restart(self, days)
+    look = lambda self, vector, seconds: ViewTests.look(self, vector, seconds)
+    DOORWAY = unit(21)
+
+    def home(self, folder, answers):
+        """A doorway photographed nine days ago, and a picture model that answers from `answers` in turn."""
+        self.restart(0)
+        self.room('living room', self.DOORWAY)
+        self.folder, self.asked = Path(folder), []
+        (self.folder / 'home').mkdir()
+        (self.folder / 'home/doorway.jpg').write_bytes(b'then')
+        self.places.map.add_photo('home', None, None, self.places.namespace, self.DOORWAY, file='home/doorway.jpg')
+        self.answers = list(answers)
+        self.restart(9)
+        self.watching()
+
+    def watching(self):
+        def changer(image, earlier, cancel):
+            self.asked.append((image.data_url, [i.frame_id for i in earlier]))
+            answer = self.answers.pop(0)
+            if isinstance(answer, Exception): raise answer
+            return {'new': [{'thing': t} for t in answer]}
+        self.encoder.jpeg = lambda frame: b'now'
+        self.places.photos_dir, self.places.changer = self.folder, changer
+
+    def stand(self, vector, seconds=6):
+        self.look(vector, seconds)
+        self.places._compare_one()      # The worker's turn.
+
+    def test_a_big_thing_his_earlier_photo_of_the_view_does_not_show_is_new_here(self):
+        with TemporaryDirectory() as folder:
+            self.home(folder, [['lit Christmas tree']])
+            self.stand(near(self.DOORWAY, 1, .95))
+            self.assertEqual(len(self.asked), 1)                       # The frame beside his own earlier photo.
+            self.assertTrue(self.asked[0][0].endswith(base64.b64encode(b'now').decode()))
+            self.assertEqual(len(self.asked[0][1]), 1)
+            view = self.places.view_context()
+            self.assertEqual(view['new_here'], [{'thing': 'lit Christmas tree', 'first_noticed': 'just now'}])
+            self.assertEqual(self.places.change_to_mention()['things'], ['lit Christmas tree'])
+            self.stand(near(self.DOORWAY, 2, .95), 120)                # The same view is not asked about again.
+            self.assertEqual(len(self.asked), 1)
+            self.look(unit(22), 15)                                    # Looking somewhere else: nothing new there.
+            self.assertNotIn('new_here', self.places.view_context() or {})
+            self.restart(2); self.watching(); self.answers = [[]]      # Two days on it is still recent...
+            self.stand(near(self.DOORWAY, 3, .95))
+            self.assertEqual(self.places.view_context()['new_here'][0]['first_noticed'], 'about 2 days ago')
+            self.assertIsNone(self.places.change_to_mention())         # ...but no longer a surprise to announce.
+            self.restart(2); self.watching(); self.answers = [[]]      # And then it is part of the room.
+            self.stand(near(self.DOORWAY, 4, .95))
+            self.assertNotIn('new_here', self.places.view_context())
+
+    def test_an_unchanged_view_a_view_with_no_earlier_photo_and_a_drive_past_say_nothing(self):
+        with TemporaryDirectory() as folder:
+            self.home(folder, [[]])
+            self.moving[0] = True
+            self.stand(near(self.DOORWAY, 1, .95))                     # Rolling: not asked.
+            self.moving[0] = False
+            self.stand(unit(23))                                       # No photo of this view: not asked.
+            self.assertEqual(self.asked, [])
+            self.stand(near(self.DOORWAY, 1, .95))                     # Nothing changed.
+            self.assertEqual(len(self.asked), 1)
+            self.assertNotIn('new_here', self.places.view_context())
+            self.assertEqual(self.store.rows('SELECT * FROM place_changes'), [])
+
+    def test_a_photo_from_this_evening_is_not_how_it_was_before(self):
+        with TemporaryDirectory() as folder:
+            self.home(folder, [])
+            with self.store.transaction() as c:    # The only photo of the view was taken an hour ago.
+                c.execute('UPDATE room_photos SET captured_at=? WHERE file IS NOT NULL', (T0 + self.clock.now - 3600,))
+            self.places.load()
+            self.stand(near(self.DOORWAY, 1, .95))
+            self.assertEqual(self.asked, [])
+
+    def test_a_failed_look_claims_nothing_and_they_stop_after_a_few(self):
+        with TemporaryDirectory() as folder:
+            self.home(folder, [RuntimeError('no network')] * 3)
+            for i in range(5):
+                self.stand(near(self.DOORWAY, i, .95), 45)
+            self.assertEqual(len(self.asked), 3)
+            self.assertNotIn('new_here', self.places.view_context())
+
+    def test_the_same_tree_from_another_side_is_not_news_twice_and_saying_it_closes_the_opening(self):
+        with TemporaryDirectory() as folder:
+            self.home(folder, [['lit Christmas tree'], ['Christmas tree', 'red armchair']])
+            other = unit(24)
+            (self.folder / 'home/other.jpg').write_bytes(b'then')
+            self.places.map.add_photo('home', None, None, self.places.namespace, other, file='home/other.jpg',
+                                      at=T0 + self.clock.now - 5 * DAY)
+            self.places.load()
+            self.stand(near(self.DOORWAY, 1, .95))
+            news = self.places.change_to_mention()
+            news['queued'] = True                                      # His next beat is about it.
+            self.assertTrue(self.places.change_open(['lit Christmas tree']))
+            self.places.change_said('I was only told about the kettle.')
+            self.assertTrue(self.places.change_open(['lit Christmas tree']))
+            self.places.change_said('Hold on, that tree was not here before.')
+            self.assertFalse(self.places.change_open(['lit Christmas tree']))   # Said: the beat is let go.
+            self.stand(near(other, 2, .95), 45)
+            self.assertEqual(self.places.change_to_mention()['things'], ['red armchair'])
+            self.clock.now += 200                                      # Not got to in three minutes: the moment passed.
+            self.assertIsNone(self.places.change_to_mention())
+
+
+class NewThingBeatTests(memory_tests.MemoryFixture):
+    setup_owner, tick = plans.PlanTests.setup_owner, plans.PlanTests.tick
+
+    def noticing(self, things):
+        news = [{'things': things, 'at': 0., 'queued': False}]
+        self.state.places = SimpleNamespace(
+            view_context=lambda: None, woke_context=lambda: None, context=lambda: None, news=news,
+            change_to_mention=lambda: next((n for n in news if not n['queued']), None),
+            change_open=lambda t: any(n['things'] == list(t) for n in news),
+            change_said=lambda text: news.clear() if 'tree' in text else None)
+        return news
+
+    def test_a_new_thing_in_the_room_becomes_his_next_beat(self):
+        from r3x.session import NEW_THING_BEAT
+        self.setup_owner()
+        self.tick(100)                                                 # A goal is under way.
+        goal = self.state.agency.record['id']
+        news = self.noticing(['lit Christmas tree'])
+        self.tick(self.trace.at + 9)                                   # The next lull: it goes ahead of the goal's beats.
+        record = self.state.agency.record
+        step = record['steps'][record['cursor'] - 1]
+        self.assertEqual(step['instruction'], NEW_THING_BEAT.format(things='lit Christmas tree'))
+        self.assertEqual(step['new_thing'], ['lit Christmas tree'])
+        self.assertTrue(news[0]['queued'])
+        self.assertEqual(record['outcomes'][-1]['status'], 'completed')   # He brought it up.
+        self.assertEqual(record['id'], goal)                           # The goal carries on.
+
+    def test_the_beat_is_let_go_once_it_has_been_said(self):
+        from r3x.session import NEW_THING_BEAT
+        self.setup_owner()
+        self.tick(100)
+        news = self.noticing(['lit Christmas tree'])
+        news[0]['queued'] = True
+        self.assertTrue(self.state.agency.insert_beat(NEW_THING_BEAT.format(things='lit Christmas tree'), self.trace.at,
+                                                      new_thing=['lit Christmas tree']))
+        self.session._talked_about('Wait, that tree is new.', {}, 'turn')   # His reply got there first.
+        self.assertEqual(news, [])
+        self.tick(self.trace.at + 9)
+        self.assertIn('new_thing_said', [o.get('revision_reason') for o in self.state.agency.record['outcomes']])
 
 
 class VisitTests(memory_tests.MemoryFixture):

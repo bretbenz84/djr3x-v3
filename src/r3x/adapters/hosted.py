@@ -374,7 +374,9 @@ work through these in order:
   room's atmosphere, leave that premise behind unless the humans develop it. An unchanged camera view is
   background, not a fresh topic. right_now.familiar remembers across days and restarts what you keep saying
   and how often you see this view: never bring up what it calls worn out, and treat an everyday view's usual
-  things as home, not news. Advance what people were discussing, share a concrete thought, or get curious
+  things as home, not news. What its view.new_here lists is the opposite, a thing that was not in this room
+  before (owner, December 3: a Christmas tree put up that day was listed like furniture): react as anyone does
+  when something appears in their own home, plainly struck by it and curious about it, before any joke. Advance what people were discussing, share a concrete thought, or get curious
   about a different aspect. A missing conversation_intent is not a reason to stay silent.
 - visual_arrival: someone just showed up. Greet them warmly in your own words, every time. Someone you
   know: use their name and make the hello fit this visit, never a formula. When one of their
@@ -1544,8 +1546,8 @@ class OpenAIVisualLocator(HTTPProvider):
     def available(self) -> bool:
         return self.client is not None and self.calls < LOCATE_BUDGET
 
-    def _ask(self, instructions: str, name: str, schema: dict, text: str, image, cancel: Cancellation):
-        """One structured answer about one image; (result, usage)."""
+    def _ask(self, instructions: str, name: str, schema: dict, text: str, image, cancel: Cancellation, more=()):
+        """One structured answer about one image (and any more after it); (result, usage)."""
         import httpx
         if not self.available():
             raise ProviderFailure("VisualLocatorUnavailable")
@@ -1555,7 +1557,8 @@ class OpenAIVisualLocator(HTTPProvider):
                    "text": {"format": {"type": "json_schema", "name": name, "strict": True, "schema": schema}},
                    "input": [{"role": "user", "content": [
                        {"type": "input_text", "text": text},
-                       {"type": "input_image", "image_url": image.data_url, "detail": getattr(image, "detail", "high")}]}]}
+                       *({"type": "input_image", "image_url": i.data_url, "detail": getattr(i, "detail", "high")}
+                         for i in (image, *more))]}]}
         cancel.check()
         try:
             response = self.client.post("https://api.openai.com/v1/responses", json=payload,
@@ -1603,6 +1606,25 @@ class OpenAIVisualLocator(HTTPProvider):
             self.calls -= 1
         if self.trace:
             self.trace.emit("room_photo_described", frame_id=image.frame_id, usage=usage)
+        return result
+
+    def changes(self, image, earlier, cancel: Cancellation) -> dict:
+        """What is in the view now that his earlier photos of it do not show (December 3). A few per run."""
+        from ..room_map import PHOTO_CHANGES
+        schema = {"type": "object", "additionalProperties": False, "required": ["new"],
+                  "properties": {"new": {"type": "array", "items": {
+                      "type": "object", "additionalProperties": False, "required": ["thing"],
+                      "properties": {"thing": {"type": "string"}}}}}}
+        if not self.available():
+            raise ProviderFailure("VisualLocatorUnavailable")
+        try:
+            result, usage = self._ask(PHOTO_CHANGES, "room_changes", schema,
+                                      f"The first photo is now; the other {len(earlier)} are older.", image, cancel, earlier)
+        finally:
+            self.calls -= 1   # Its own allowance (places.CHANGE_PER_RUN), as descriptions have theirs.
+        if self.trace:
+            self.trace.emit("room_photo_compared", frame_id=image.frame_id, earlier=[i.frame_id for i in earlier],
+                            result=result, usage=usage)
         return result
 
     def route(self, image, facts: dict, cancel: Cancellation) -> dict:

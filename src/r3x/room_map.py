@@ -72,6 +72,20 @@ room later: the main furniture and fixtures, a doorway or hall and where it is, 
 like (kitchen, living room, bedroom, hallway, workshop...). No people, no names, no guesses about who lives
 there, nothing about image quality."""
 
+# What the hosted picture model is asked when he stands in front of a view he has photographed before (owner,
+# December 3: a Christmas tree put up that day went unremarked). Words for his sense of what is new only.
+PHOTO_CHANGES = """You see photos from a small home robot's head camera. The first is what it sees right now. The
+others are its own older photos of the same part of the same home, taken on earlier days from nearly the same
+place, perhaps at a slightly different angle or in different light.
+Name what is in the room now that was not there before: something big and plain to see in the first photo,
+standing where the older photos show something else or nothing (new furniture, a decoration such as a Christmas
+tree, a large object brought in, something large moved to a new place). At most three, each in a few plain
+words, the most striking first.
+Leave out people, pets, what people hold or wear, small loose things (cups, bags, papers, clutter), screens'
+contents, lights merely switched on or off, doors merely opened or closed, and anything that may only be outside
+the older photos' edges or hidden in them by the angle, darkness or blur. When the photos do not clearly show
+the same part of a room, or you are not sure a thing is new, name nothing: an empty list is the usual answer."""
+
 # Tiny grey copies (adapters.places.thumbnail): 48 columns across the ~90 degree view.
 THUMB_W, THUMB_H = 48, 27
 DEG_PER_COLUMN = 90. / THUMB_W

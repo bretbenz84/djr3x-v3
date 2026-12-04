@@ -552,6 +552,7 @@ class App:
                         self.drive.look = lambda after: fresh_look(camera, after)
                         if places is not None:
                             places.describer = lambda image, cancel: finder.describe(image, cancel)   # One line per room photo.
+                            places.changer = finder.changes   # What is new in a view he has photos of (December 3).
                     if places is not None:
                         self.drive.navigator = places   # Going to rooms by his map (owner, November 22).
                     if camera_depth is not None and 'camera_depth' in active:

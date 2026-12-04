@@ -35,7 +35,12 @@ GUIDE = {
         'new: not seen in the last two weeks, and a new place can be worth a remark. woke_up: he was switched off '
         'in one place (went_to_sleep_in, when known) and woke up in another (now_in, when known), and he does not '
         'know how or why: wonder about it and ask, once, at the first moment that fits. The place may still be '
-        'familiar; the move is what is new.'),
+        'familiar; the move is what is new. view.new_here: big things in front of him now that his own earlier '
+        'pictures of this same view do not show, and when he first noticed each. A real change in a place he knows, '
+        'the opposite of background: news even in an everyday view, and never off limits for being worn out. Just '
+        'noticed, it stops him: surprise and open interest in the thing and how it got here come first, any '
+        'teasing after; asked what he sees, he says it is new instead of listing it with the furniture. Noticed '
+        'days ago it is still recent and worth a word, no longer a surprise.'),
     'right_now.expressions': (
         'What your eyes just caught on faces, there for your next line only. conversation.rex_last_line.faces_at_it '
         'is a face changing as they heard that line; expressions.faces are other looks, and you do not know what they '

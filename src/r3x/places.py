@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS place_views(
 CREATE INDEX IF NOT EXISTS place_views_at ON place_views(namespace, captured_at);
 CREATE TABLE IF NOT EXISTS place_last_views(
  id TEXT PRIMARY KEY, namespace TEXT NOT NULL, vector BLOB NOT NULL, captured_at REAL NOT NULL, room_id TEXT);
+CREATE TABLE IF NOT EXISTS place_changes(
+ id TEXT PRIMARY KEY, namespace TEXT NOT NULL, vector BLOB NOT NULL, things TEXT NOT NULL,
+ first_at REAL NOT NULL, last_at REAL NOT NULL);
 """ + MAP_SCHEMA
 
 
@@ -190,6 +193,21 @@ VIEW_KEPT_DAYS = 30
 # them mean he was moved while off: on October 31's real fingerprints two different rooms' views were mostly
 # .47-.70 apart. Anything between, or a drive before deciding, claims nothing.
 LAST_VIEWS = 12
+# What is new in a view he knows (owner, December 3, run 86614190: a Christmas tree put up that day stood
+# where his November 24 photo of the same doorway shows cube shelving; he listed it flatly, his view counted
+# as "everyday", and nothing told him it had not been there). Standing still, the frame in front of him goes
+# to the hosted picture model beside his own earlier photos of that view, which names the big things that
+# were not there. That evening's tree view matched its two November photos at .905 and .899; other rooms'
+# doorways reached .88, and the picture model is the judge of what it is shown.
+CHANGE_SAME = .85           # An earlier photo this like the view in front of him shows the same view...
+CHANGE_OLD_S = 12 * 3600.   # ...and one this old shows how it was before today.
+CHANGE_PHOTOS = 2           # Earlier photos sent with the frame.
+CHANGE_EVERY_S = 30.        # Seconds between comparisons...
+CHANGE_PER_RUN = 12         # ...and how many a run may make (one small hosted call each).
+CHANGE_DONE = .92           # A view this like one already compared this run is not compared again.
+CHANGE_THINGS = 3           # New things named for one view.
+CHANGE_NEWS_DAYS = 3        # How long a thing stays new to him.
+CHANGE_NEWS_S = 180.        # A just-noticed thing he has not got to mention in this long is no longer an opening.
 WAKE_WINDOW = 60.
 WAKE_FRAMES = 4
 WOKE_MOVED = .70
@@ -225,7 +243,7 @@ def light_of(wall):
 class Places:
     def __init__(self, camera, encoder, store, *, trace=None, motion=None, heading=None,
                  clock=time.monotonic, wall_clock=time.time, odometer=None, neck=None, view_settled=None,
-                 depth=None, compass=None, network=None, photos_dir=None, describer=None):
+                 depth=None, compass=None, network=None, photos_dir=None, describer=None, changer=None):
         self.camera, self.encoder, self.store, self.trace = camera, encoder, store, trace
         # motion() -> True/False, or None with no trustworthy base signal (disables the freeze gate).
         self.motion = motion or (lambda: None)
@@ -239,6 +257,8 @@ class Places:
         self.network = network                # () -> router hardware digest, or None.
         self.photos_dir = Path(photos_dir) if photos_dir else None
         self.describer = describer            # (image, cancel) -> {'text'}: one line per photo, hosted.
+        # (frame image, earlier photo images, cancel) -> {'new': [{'thing'}]}: what was not in the earlier ones, hosted.
+        self.changer = changer
         self.namespace = NAMESPACE
         self.capability = Capability('places', encoder.capability.provider,
                                      'which building, spot and room Rex is in, and the ways between rooms',
@@ -304,6 +324,13 @@ class Places:
         self.described_at = float('-inf'); self.described = 0
         self.describe_failed = 0     # Failures in a row.
         self.describe_skip = set()   # Photos whose description failed this run: tried again another run.
+        # What is new in a view he knows.
+        self.changes = []            # [{'id','vector','things','first_at','last_at'}], kept CHANGE_NEWS_DAYS
+        self.change_pending = None   # {'q','photos'[, 'jpeg']}: a comparison waiting for the worker
+        self.compared = []           # Views compared this run
+        self.compared_at = float('-inf'); self.compare_count = 0; self.compare_failed = 0
+        self.change_news = []        # [{'things','at','queued'}]: just noticed, for his own next beat
+        self.view_q = None           # The view of the latest familiarity check
         # Familiarity and waking up.
         self.views = []              # (vector, day, captured_at): stored samples and photos
         self.view = None             # {'days', 'best', 'at'}: the latest familiarity check
@@ -345,6 +372,7 @@ class Places:
                 self.tick()
                 self._retry_network()
                 self._describe_one()
+                self._compare_one()
                 with self.lock:
                     settled = (self.current is not None and self.here is not None and self.motion() is False
                                and not self._wants_photo())
@@ -390,6 +418,14 @@ class Places:
                                      'ORDER BY captured_at', (self.namespace, since)):
                 vector = array('f'); vector.frombytes(r['vector'])
                 if len(vector) == 512: self.views.append((vector, r['day'], r['captured_at']))
+            import json
+            self.changes = []
+            for r in self.store.rows('SELECT * FROM place_changes WHERE namespace=? AND first_at>=? ORDER BY first_at',
+                                     (self.namespace, self.wall_clock() - CHANGE_NEWS_DAYS * 86400)):
+                vector = array('f'); vector.frombytes(r['vector'])
+                if len(vector) == 512:
+                    self.changes.append({'id': r['id'], 'vector': vector, 'things': json.loads(r['things']),
+                                         'first_at': r['first_at'], 'last_at': r['last_at']})
             self.started = True
 
     def _load_building(self):
@@ -546,7 +582,13 @@ class Places:
         with self.lock:
             status = self._reading(vector, thumb, meta, now)
             files, self.files = self.files, []
+            pending = self.change_pending if self.change_pending and 'jpeg' not in self.change_pending else None
         self._write(files, frame)
+        if pending is not None:   # This frame is the one to compare: its JPEG is made outside the lock.
+            data = self._safe(lambda: self.encoder.jpeg(frame), None) if hasattr(self.encoder, 'jpeg') else None
+            with self.lock:
+                if data: pending['jpeg'] = data
+                elif self.change_pending is pending: self.change_pending = None
         return status
 
     @staticmethod
@@ -595,6 +637,7 @@ class Places:
                             **({'spot': self.here[:8]} if self.here else {}))
         self._woke_check(q, now)
         if moving is not True: self._note_view(q, now)
+        if moving is False: self._want_compare(q, meta, now)
         return status
 
     # The fallback room vote ------------------------------------------------------------------------
@@ -1571,6 +1614,7 @@ class Places:
                       'WHERE namespace=? ORDER BY captured_at DESC LIMIT ?)', (self.namespace, self.namespace, LAST_VIEWS))
         before = self.view_kind()
         self.view = {'days': len(days), 'best': round(best, 3), 'at': now}
+        self.view_q = array('f', q)
         if self.trace and self.view_kind() != before:
             self.trace.emit('view_familiarity', kind=self.view_kind(), days=len(days), best=round(best, 3))
         if wall - self.view_stored >= VIEW_SAMPLE and stored_today < VIEW_DUPLICATE and kept_today < VIEW_PER_DAY:
@@ -1592,7 +1636,114 @@ class Places:
         with self.lock:
             kind = self.view_kind()
             if kind is None or self.clock() - self.view['at'] > VIEW_FRESH: return None
-            return {'this_view': kind, 'seen_on': f"{self.view['days']} of the last {VIEW_WINDOW_DAYS} days"}
+            new = self._new_here()
+            return {'this_view': kind, 'seen_on': f"{self.view['days']} of the last {VIEW_WINDOW_DAYS} days",
+                    **({'new_here': new} if new else {})}
+
+    # What is new in a view he knows ----------------------------------------------------------
+    def _want_compare(self, q, meta, now):
+        """Standing still with a sharp frame of a view he has earlier photos of: ask for it to be compared."""
+        if (self.changer is None or self.photos_dir is None or self.change_pending is not None
+                or self.compare_count >= CHANGE_PER_RUN or self.compare_failed >= DESCRIBE_FAILURES
+                or now - self.compared_at < CHANGE_EVERY_S or not meta['settled']
+                or (meta.get('sharpness') is not None and meta['sharpness'] < PHOTO_SHARP_MIN)
+                or any(dot(q, v) >= CHANGE_DONE for v in self.compared)):
+            return
+        before = self.wall_clock() - CHANGE_OLD_S
+        earlier = sorted(((dot(q, p['vector']), p) for p in self.photos if p.get('file') and p['captured_at'] <= before),
+                         key=lambda r: -r[0])[:CHANGE_PHOTOS]
+        earlier = [(s, p) for s, p in earlier if s >= CHANGE_SAME]
+        if earlier:
+            self.change_pending = {'q': array('f', q), 'photos': earlier}
+
+    def _compare_one(self):
+        """One hosted look at the frame beside his earlier photos of the same view (worker thread)."""
+        with self.lock:
+            pending = self.change_pending
+            if pending is None or 'jpeg' not in pending:
+                return
+            self.change_pending = None
+            self.compared_at = self.clock(); self.compare_count += 1
+        import base64
+        from .contracts import Cancellation
+        from .scene import SceneImage
+        url = lambda data: 'data:image/jpeg;base64,' + base64.b64encode(data).decode()
+        try:
+            earlier = [SceneImage('room-photo:' + p['id'], self.clock(), url((self.photos_dir / p['file']).read_bytes()), 'low')
+                       for _, p in pending['photos'] if (self.photos_dir / p['file']).is_file()]
+            if not earlier:
+                return
+            answer = self.changer(SceneImage('room-view:' + uuid4().hex, self.clock(), url(pending['jpeg']), 'low'),
+                                  earlier, Cancellation())
+        except Exception as exc:
+            self.compare_failed += 1
+            if self.trace: self.trace.emit('place_change', outcome='failed', error_type=type(exc).__name__)
+            return
+        self.compare_failed = 0
+        things = []
+        for item in (answer.get('new') or [])[:CHANGE_THINGS]:
+            thing = ' '.join(str(item.get('thing') or '').split())[:60]
+            if thing and thing.lower() not in {t.lower() for t in things}: things.append(thing)
+        with self.lock:
+            self.compared.append(pending['q'])
+            news = self._note_change(pending['q'], things) if things else False
+        if self.trace:
+            self.trace.emit('place_change', outcome='new' if things else 'same', things=things, news=news,
+                            earlier=[{'photo': p['id'][:8], 'similarity': round(s, 3)} for s, p in pending['photos']])
+
+    def _note_change(self, q, things):
+        """Keep what was named new for this view; True when it is news to him (not a thing he already noticed)."""
+        import json
+        from .familiarity import words
+        wall = self.wall_clock()
+        known = {w for c in self.changes for t in c['things'] for w in words(t)}
+        row = max(((dot(q, c['vector']), c) for c in self.changes), key=lambda r: r[0], default=(0., None))
+        with self.store.transaction() as c:
+            if row[0] >= CHANGE_SAME:   # The same view noticed before (a restart the same evening): one record.
+                row[1].update(things=things, last_at=wall)
+                c.execute('UPDATE place_changes SET things=?, last_at=? WHERE id=?', (json.dumps(things), wall, row[1]['id']))
+            else:
+                change = {'id': uuid4().hex, 'vector': q, 'things': things, 'first_at': wall, 'last_at': wall}
+                self.changes.append(change)
+                c.execute('INSERT INTO place_changes VALUES(?,?,?,?,?,?)',
+                          (change['id'], self.namespace, q.tobytes(), json.dumps(things), wall, wall))
+            c.execute('DELETE FROM place_changes WHERE first_at<?', (wall - VIEW_KEPT_DAYS * 86400,))
+        fresh = [t for t in things if not set(words(t)) & known]   # The same tree from another side is not news twice.
+        if fresh:
+            self.change_news.append({'things': fresh, 'at': self.clock(), 'queued': False})
+        return bool(fresh)
+
+    def _new_here(self):
+        """Things named new in the view in front of him over the last few days, newest first."""
+        from .conversation_memory import gap
+        if self.view_q is None: return []
+        wall, out = self.wall_clock(), []
+        for change in sorted(self.changes, key=lambda c: -c['first_at']):
+            age = wall - change['first_at']
+            if age > CHANGE_NEWS_DAYS * 86400 or dot(self.view_q, change['vector']) < VIEW_SAME: continue
+            for thing in change['things']:
+                if thing.lower() not in {o['thing'].lower() for o in out}:
+                    out.append({'thing': thing, 'first_noticed': 'just now' if age < 120 else gap(age)})
+        return out[:CHANGE_THINGS]
+
+    def change_to_mention(self):
+        """The things he just noticed and has no beat for yet, or None (the initiative loop asks)."""
+        with self.lock:
+            now = self.clock()
+            self.change_news = [n for n in self.change_news if now - n['at'] <= CHANGE_NEWS_S]
+            return next((n for n in self.change_news if not n['queued']), None)
+
+    def change_open(self, things):
+        """Whether a beat about these things still has something to say: nobody, he included, has got to it."""
+        with self.lock:
+            return any(n['things'] == list(things) and self.clock() - n['at'] <= CHANGE_NEWS_S for n in self.change_news)
+
+    def change_said(self, text):
+        """A heard line of his own: what it named is no longer waiting to be brought up."""
+        from .familiarity import words
+        said = set(words(text))
+        with self.lock:
+            self.change_news = [n for n in self.change_news if not any(set(words(t)) & said for t in n['things'])]
 
     def tick(self):
         with self.lock:

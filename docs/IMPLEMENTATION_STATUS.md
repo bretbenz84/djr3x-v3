@@ -1,10 +1,43 @@
 # Current implementation status
 
-Updated December 2, 2026. This is the consolidated
+Updated December 3, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Something new in a room he knows — December 3, run `86614190`
+
+Owner: "I wanted to show Rex our new christmas tree, and he saw it and named it, but there was no excitement
+simulated about the novelty. I thought we had programmed a novelty routine ... I had to coax it out of him."
+In the run he listed "a lit Christmas tree on the left, an open doorway ahead" like furniture; told "Yeah, the
+Christmas tree is new" he joked about getting lost in the hallway. Cause: only the familiar half of October 31
+existed. His view counted as *everyday* (the room is background), "Christmas" was on his worn-out list, and
+nothing compared the room with how it had been ([room recognition](ROOM_RECOGNITION.md) said object novelty
+was not ported). The object detector has no Christmas tree either.
+- **Noticing** (`places.py`, the room evidence owner). Standing still with a sharp frame, when he has photos
+  of the same view at least twelve hours old (fingerprint .85 or closer, the two nearest), the frame and those
+  photos go to the hosted picture model (`changes()` beside `describe()`), which names up to three big things
+  that were not there before and is told to name nothing when unsure. One small call a view a run, at most
+  twelve a run, thirty seconds apart; kept in `place_changes` for three days.
+- **Knowing** (`right_now.familiar.view.new_here`): the things, and when he first noticed each, while that
+  view is in front of him. The guide and both providers' characters say a new thing is news even in an
+  everyday view, never off limits for being worn out, and met with surprise and interest before any joke.
+- **Bringing it up** (`session.NEW_THING_BEAT`, `runtime.py`). A thing just noticed becomes his next beat,
+  ahead of his goal's, when someone is around. If a heard line of his names it first, the beat is let go; not
+  got to in three minutes, it is dropped. The same thing seen from another side is not news twice.
+- **Evidence.** Synthetic: 2,197 touched blocked-I/O checks pass, seven new (`tests/test_familiarity.py`).
+  Real picture model on his saved photos, no robot (`tools/check_room_changes.py --live`, about half a cent):
+  that evening's tree view against its November 24 and 25 photos named "Christmas tree" (1.8 s); three other
+  views with earlier photos named nothing (2.6 to 4.1 s). Real reply model, fictional Sam, text only
+  (`tools/check_new_thing.py --live`, three runs each, OpenAI): with nobody mentioning it he brought the tree
+  up in 3 of 3; told it was new he answered about the tree in 3 of 3, in his dry voice, where the run's line
+  was about the hallway. How excited that sounds is the owner's to judge.
+- **Not shown.** No robot run. That evening he stood where he had no earlier photo from that exact place; the
+  comparison uses the nearest earlier photos of the view, which the probe shows existed. The reply to "tell me
+  what you see" is written as the comparison starts, so the tree is listed first and remarked on a few seconds
+  later. False "new" things (a different angle, a moved chair) are measured on four views only. Small things,
+  and things that have gone missing, are not noticed.
 
 ## The same two runs, second pass: a voice kept on, asked roasts, "repeat after me", talk to the dog — December 2
 

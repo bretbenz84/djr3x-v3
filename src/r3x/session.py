@@ -19,6 +19,13 @@ DARK_BEAT = ('Your visor just shut over your eyes and you see nothing. Say one s
 PET_QUESTION_BEAT = ('The pet you just greeted is here. Ask the person one thing you do not know yet about that pet '
                      'from curiosity.still_unknown, in your own words, with that topic id in asked_about. Skip it if '
                      'the pet has left or they are busy with something else.')
+# Owner, December 3 (run 86614190): a Christmas tree put up that day, seen and named, got no reaction until he
+# was coaxed. When the room evidence owner finds a big thing his earlier photos of the view do not show
+# (places.change_to_mention), bringing it up is his next beat; said first by anyone, the beat is let go.
+NEW_THING_BEAT = ('You just noticed something in front of you that was not in this room the last times you saw it: '
+                  '{things}. In a home you know, that is an event. Bring it up now, unprompted: let it stop you, say '
+                  'what strikes you about it and be openly curious how it got here; a tease can follow, never lead. '
+                  'One or two short sentences. Skip it only if the conversation has already reacted to it.')
 from .speakers import VoiceObservation
 from .history import TurnHistory
 from .output import Delivery, OutputOwner, Phrases, put_phrase
@@ -499,6 +506,9 @@ class Session:
         A Star Tours line heard here starts its rest (signature_lines)."""
         from . import familiarity, signature_lines
         from .output import plain_text
+        places = getattr(self.state, 'places', None)
+        if places is not None and hasattr(places, 'change_said'):
+            places.change_said(plain_text(heard))   # A new thing he has now spoken of is not brought up again.
         album = self.state.photo_memory.catalog() if getattr(self.state, 'photo_memory', None) else ()
         keep = {w for row in [*self.state.store.people(), *album] for w in str(row.get('name') or '').lower().split()}
         try:
@@ -2111,6 +2121,11 @@ class Session:
                     if agency_step and agency_step.get('requires_visor_shut') and not context.get('visor_over_eyes'):
                         agency.let_go('visor_open', self.trace.clock())   # Raised again before he got to it.
                         agency_step = agency.step(self.trace.clock())
+                    if agency_step and agency_step.get('new_thing'):
+                        places = getattr(self.state, 'places', None)
+                        if places is None or not places.change_open(agency_step['new_thing']):
+                            agency.let_go('new_thing_said', self.trace.clock())   # He or the talk got to it first.
+                            agency_step = agency.step(self.trace.clock())
                     from . import curiosity
                     while agency_step:
                         if (agency_step['kind'] == 'inspect'

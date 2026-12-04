@@ -480,7 +480,7 @@ class ClaudeVisualLocator(OpenAIVisualLocator):
                                      'locate described things and open floor for the drive base',
                                      model, ('httpx',), ('network',), required=False)
 
-    def _ask(self, instructions, name, schema, text, image, cancel):
+    def _ask(self, instructions, name, schema, text, image, cancel, more=()):
         if not self.available():
             raise ProviderFailure('VisualLocatorUnavailable')
         self.calls += 1
@@ -488,7 +488,8 @@ class ClaudeVisualLocator(OpenAIVisualLocator):
         request = {'model': model, 'max_tokens': 1500, 'system': instructions, 'thinking': THINKING[model],
                    'output_config': {'format': {'type': 'json_schema', 'schema': plain(schema)}},
                    'messages': [{'role': 'user', 'content': _blocks([
-                       {'type': 'input_text', 'text': text}, {'type': 'input_image', 'image_url': image.data_url}])}]}
+                       {'type': 'input_text', 'text': text},
+                       *({'type': 'input_image', 'image_url': i.data_url} for i in (image, *more))])}]}
         cancel.check()
         body = _post(self.client, self.key, request, 20)
         cancel.check()
