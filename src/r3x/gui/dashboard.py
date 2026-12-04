@@ -16,9 +16,10 @@ from PySide6.QtCore import QSize, QTimer, Qt
 from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QPushButton,
                                QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-from ..servo_poses import JOINT_RANGES, joint_percents
+from ..servo_poses import joint_percents
 from . import theme
 from .avatar import RexAvatar
+from .feed import actuator_rows
 from .jeopardy import JeopardyPanel
 from .logs import LogPanel
 from .motivator import MotivatorControlDialog
@@ -370,8 +371,8 @@ class ActuatorsPanel(QWidget):
         self._result = QLabel("")
         self._result.setObjectName("servoState")
         layout.addWidget(self._result, 1, 0, 1, 4)
-        for row, joint in enumerate(JOINT_RANGES, start=2):
-            label = QLabel(joint.replace('_', ' '))
+        for row, (joint, name) in enumerate(actuator_rows(), start=2):   # The servo menu's order and names.
+            label = QLabel(name)
             label.setObjectName("servoName")
             layout.addWidget(label, row, 0)
             slider = ServoGauge()

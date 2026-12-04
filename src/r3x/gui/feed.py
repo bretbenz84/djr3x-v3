@@ -167,7 +167,7 @@ class DashboardFeed:
                 self.activity = 'stopped'
         body = self.body
         if body is not None:
-            posted = {'turn': 'heard', 'playback_started': 'speaking', 'delivery': 'done',
+            posted = {'startup': 'ready', 'turn': 'heard', 'playback_started': 'speaking', 'delivery': 'done',
                       'shutdown_requested': 'shutdown'}.get(event)
             if event == 'model_request' and row.get('primary_calls'):
                 posted = 'thinking'
@@ -437,6 +437,31 @@ class DashboardFeed:
             'Radar': status(get('radar_port'), 'radar', lambda: radar and radar.state == 'ready' and not radar.link.failure),
             'Camera': status(get('camera_enabled'), 'camera', lambda: camera and not camera.failure),
         }
+
+
+def actuator_rows(wiring_path=None):
+    """(joint, label) for the Actuators tab, in the servo menu's order (owner, December 4): by board
+    channel, from the top of Rex down, under the board's names. The head's pitch and tilt move its
+    two servos together and sit where they are plugged in. An unreadable wiring file keeps the
+    joints in id order under their own names, so the window still opens."""
+    from .. import servo_wiring
+    from ..servo_poses import HEAD_PAIR, JOINT_RANGES
+    try:
+        path = wiring_path or servo_wiring.PATH
+        wiring, board_names = servo_wiring.load(path), servo_wiring.names(path)
+    except (OSError, ValueError):
+        wiring, board_names = {servo: servo for servo in range(servo_wiring.CHANNELS)}, {}
+    head = sorted(wiring[servo] for servo in HEAD_PAIR)
+    rows = []
+    for joint, (servo, _, _) in JOINT_RANGES.items():
+        if isinstance(servo, str):   # 'pitch' or 'tilt'
+            at = (head[0], servo == 'tilt')
+            label = f"ch{head[0]}+{head[1]} {joint.replace('_', ' ').title()}"
+        else:
+            at = (wiring[servo], False)
+            label = f"ch{wiring[servo]} {board_names.get(servo, joint).replace('_', ' ').title()}"
+        rows.append((at, joint, label))
+    return [(joint, label) for _, joint, label in sorted(rows)]
 
 
 class OperatorServos:

@@ -413,6 +413,7 @@ class SimulatedBodyTests(unittest.TestCase):
             feed = DashboardFeed()
             parts = LiveParts(settings=Settings())
             feed.attach(parts)
+            feed(row('startup'))
             feed(row('turn', turn_id='t', original_text='hi'))
             feed(row('playback_started', turn_id='t'))
             feed(row('delivery', turn_id='t', status='completed', completed_text='x'))
@@ -421,7 +422,52 @@ class SimulatedBodyTests(unittest.TestCase):
             other = DashboardFeed()
             other.attach(LiveParts(settings=Settings()))
             self.assertIsNone(other.body)
-        self.assertEqual(posted, ['start', 'heard', 'speaking', 'done'])
+        self.assertEqual(posted, ['start', 'ready', 'heard', 'speaking', 'done'])
+
+    def test_the_simulated_visor_opens_once_rex_is_up(self):
+        """Owner, December 4: the droid's visor stayed shut all run. The wake holds it over his eyes
+        until everything has loaded (November 15); the simulated body opens it on 'ready', as the app
+        does on the robot, and not before."""
+        from r3x.gui.sim import SimulatedBody
+        from r3x.servo_poses import VISOR_OPEN
+        clock = Clock()
+        body = SimulatedBody(clock=clock)
+        robot = body.robot
+        robot.owner.wait = lambda seconds: setattr(clock, 'now', clock.now + max(seconds, .01))
+        seen = []
+        robot.before_frame = lambda **_: seen.append((robot.owner.commanded[3], 3 in robot.owner.held_channels))
+        robot.close = lambda: seen.append('park')
+        body.post('heard')
+        body.post('ready')
+        body.post('shutdown')
+        body._run()   # The real wake on the software board, in fake time.
+        self.assertEqual(seen[0], (VISOR_DOWN, True))   # Woken, eyes still shut.
+        self.assertEqual(seen[1:], [(VISOR_OPEN, False), 'park'])
+
+
+class ActuatorOrderTests(unittest.TestCase):
+    def test_actuators_follow_the_servo_menu_from_the_top_of_rex_down(self):
+        """Owner, December 4: the dashboard lists the joints as the Servo Control menu does, by board
+        channel under the board's names; the head's pitch and tilt sit where its two servos are."""
+        from r3x.gui.feed import actuator_rows
+        from r3x.servo_poses import JOINT_RANGES
+        rows = actuator_rows()
+        self.assertEqual(sorted(joint for joint, _ in rows), sorted(JOINT_RANGES))
+        self.assertEqual([label for _, label in rows], [
+            'ch0 Visor', 'ch1+2 Head Pitch', 'ch1+2 Head Tilt', 'ch3 Neck Turn', 'ch4 Neck Lift',
+            'ch5 Hero Swing', 'ch6 Hero Elbow', 'ch7 Hero Wrist', 'ch8 Hero Fingers',
+            'ch9 Throttle Shoulder', 'ch10 Throttle Elbow', 'ch11 Throttle Forearm', 'ch12 Throttle Wrist',
+            'ch13 Throttle Fingers', 'ch14 Poker Swing', 'ch15 Poker Elbow', 'ch16 Poker Forearm', 'ch17 Poker Wrist'])
+
+    def test_an_unreadable_wiring_file_still_lists_every_joint(self):
+        import tempfile
+        from pathlib import Path
+        from r3x.gui.feed import actuator_rows
+        from r3x.servo_poses import JOINT_RANGES
+        with tempfile.TemporaryDirectory() as folder:
+            rows = actuator_rows(Path(folder) / 'missing.toml')
+        self.assertEqual(sorted(joint for joint, _ in rows), sorted(JOINT_RANGES))
+        self.assertEqual(rows[0], ('neck', 'ch0 Neck'))
 
 
 class RampMirrorTests(unittest.TestCase):

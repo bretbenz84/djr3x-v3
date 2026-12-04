@@ -39,3 +39,10 @@ def load(path: Path = PATH) -> Mapping[int, int]:
         raise ValueError('ServoWiringThrottleNotConsecutive')
     return MappingProxyType(wiring)
 
+
+def names(path: Path = PATH) -> Mapping[int, str]:
+    """id -> the board's name for that servo (the file's section names, e.g. 'neck_turn'), from a
+    file load() accepts. The servo menu and the dashboard label servos with these."""
+    load(path)
+    return MappingProxyType({entry['id']: name for name, entry in tomllib.loads(Path(path).read_text())['servos'].items()})
+

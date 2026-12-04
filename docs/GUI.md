@@ -28,7 +28,7 @@ the centre, the transcript on the right.
 | --- | --- |
 | Top bar | Activity badge (listening, thinking, speaking, quiet, shutting down) from the trace and the quiet flag; device lights from settings and provider start results; pack charge/current/voltage from wheel telemetry. |
 | Visual feed | Newest camera frame (`FrameHub.peek`, no consumer slot), face tracker rows labelled with the recognized name, tracked objects. A face name is visibility, never the speaker. Under each face read by the [expression reader](FACE_EXPRESSIONS.md), what it shows (November 10): the held look (smiling, surprised, frowning) or neutral, with the smile reading; the FPS chip says "expressions off" when the reader is not running. Measured FPS and a STALE/NO SIGNAL chip as in V2. |
-| Actuators | Every joint of `servo_poses.JOINT_RANGES` as a percentage of its calibrated range, where the joint's output pulse is now (see [Motion timing](#motion-timing)). |
+| Actuators | Every joint of `servo_poses.JOINT_RANGES` as a percentage of its calibrated range, where the joint's output pulse is now (see [Motion timing](#motion-timing)). Listed as the Servo Control menu lists them (December 4): by board channel from the top of Rex down, under the board's names from `servo_wiring.toml` ("ch0 Visor" to "ch17 Poker Wrist"); head pitch and tilt sit at the head pair's channels. |
 | Scene | Current goal, recognized room, faces and objects in view, indoor climate. |
 | Logs | One line per trace event (periodic samples left out); the JSON session file stays the complete record. |
 | Droid bay | V2's Qt Quick 3D rig, posed from the ramped output pulses: neck, lift, two-servo head pitch and side tilt, inverted visor, hero arm/elbow/hand, poker arm. Eyes, mouth equalizer and chest lamps mirror the LED commands written. The throttle arm and poker elbow/wrist are not separate meshes in V2's export and stay fixed. Without a servo controller, see [Simulated body](#simulated-body). |
@@ -55,7 +55,8 @@ With no `servo_port` (a dev Mac), the droid still moves as the robot would, like
 software Maestro honours the commanded speed and acceleration, so motion takes as long as on
 the board.
 
-- **What it shows:** the wake choreography, idle life (aimed at faces when the camera is on),
+- **What it shows:** the wake choreography (visor shut until the run's `startup` row, then up, as the robot
+  opens it once everything has loaded; before December 4 the simulated visor stayed shut all run), idle life (aimed at faces when the camera is on),
   the head cock on a heard turn, talking sway during playback, and the park at shutdown.
 - **Display only:** Rex is not given this body. He has no pose tools, no motion flags on his
   speech and no trace rows from it, so he never believes he moved.
@@ -305,6 +306,12 @@ at the old caps, quiet for 0.6 s or closed stops, nonsense never drives). Not ye
   641 MB peak RSS for the whole preview process. Most of it is Qt Quick 3D rendering with
   V2's lighting (SSAO, shadow maps, MSAA). The robot's M2 / 16 GB cost alongside Rex's models
   is **unmeasured**.
+
+December 4 (owner: the Actuators order did not match the Servo Control menu, and the simulated visor
+stayed shut): `tests/test_dashboard.py` checks the menu's order and names, a missing wiring file still
+listing every joint, and the simulated body's real wake in fake time leaving the visor shut until
+`ready`, then open (that check fails on the old code). A 20 s render of `tools/preview_dashboard.py`
+showed the new order and the droid's visor up. Synthetic only; no robot run.
 
 Owner, November 16: the joystick console works on the robot. Still open: manual override on the
 robot, and whether the render cost needs a lower avatar rate on the M2.

@@ -147,7 +147,11 @@ class SimulatedBody:
                     event = None
                 if event == 'shutdown':
                     break
-                if event == 'heard':
+                if event == 'ready':
+                    # As on the robot (November 15), the wake leaves the visor shut over his eyes until
+                    # everything has loaded; without this the droid stayed blind all run.
+                    robot.open_eyes()
+                elif event == 'heard':
                     self.thinking = True
                     robot.heard()
                 elif event == 'thinking':
