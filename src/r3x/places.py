@@ -197,11 +197,22 @@ LAST_VIEWS = 12
 # where his November 24 photo of the same doorway shows cube shelving; he listed it flatly, his view counted
 # as "everyday", and nothing told him it had not been there). Standing still, the frame in front of him goes
 # to the hosted picture model beside his own earlier photos of that view, which names the big things that
-# were not there. That evening's tree view matched its two November photos at .905 and .899; other rooms'
-# doorways reached .88, and the picture model is the judge of what it is shown.
-CHANGE_SAME = .85           # An earlier photo this like the view in front of him shows the same view...
+# were not there. That evening's tree view matched its November 24 and 25 photos at .905 and .899 and its
+# November 29 one at .882; the picture model is the judge of what it is shown.
+# Owner, December 4: "would it work in reverse ... 'oh hey where did your telescope go?' mainly for large omissions
+# of things that are usually there but suddenly gone", and the tree gone in January. The same look names what
+# every earlier photo shows and is plainly gone, and counts only with photos from two earlier days. He files a
+# photo once per direction, so old photos stayed "before" for good and the same change would have surprised him
+# again once its three days were up: the frame of a noticed change is kept as a photo, and so is one a day of a
+# view he compares, the newest few each view; the latest earlier days are what "before" means.
+# December 4, his photos swapped (the earlier one as now): the tree came back as gone, and one pair at .869, a
+# different angle on the television wall, named furniture new and gone that had not moved; pairs at .882 and
+# .906 named nothing in three looks each.
+CHANGE_SAME = .88           # An earlier photo this like the view in front of him shows the same view...
 CHANGE_OLD_S = 12 * 3600.   # ...and one this old shows how it was before today.
-CHANGE_PHOTOS = 2           # Earlier photos sent with the frame.
+CHANGE_PHOTOS = 2           # Earlier photos sent with the frame: the latest, one a day.
+CHANGE_KEEP_S = 20 * 3600.  # A compared view with no photo this recent has its frame kept...
+CHANGE_KEPT = 4             # ...and this many kept photos a view, the newest.
 CHANGE_EVERY_S = 30.        # Seconds between comparisons...
 CHANGE_PER_RUN = 12         # ...and how many a run may make (one small hosted call each).
 CHANGE_DONE = .92           # A view this like one already compared this run is not compared again.
@@ -228,6 +239,19 @@ def unit(values):
 
 def dot(a, b):
     return math.fsum(map(mul, a, b))
+
+
+def earlier_views(q, photos, before):
+    """[(similarity, photo)]: how a view has been lately, from his photos of it taken by `before`: the closest
+    one from each of the latest CHANGE_PHOTOS days that have one."""
+    best = {}
+    for p in photos:
+        if not p.get('file') or p['captured_at'] > before: continue
+        similarity = dot(q, p['vector'])
+        day = day_of(p['captured_at'])
+        if similarity >= CHANGE_SAME and similarity > best.get(day, (0., None))[0]:
+            best[day] = (similarity, p)
+    return [best[day] for day in sorted(best, reverse=True)[:CHANGE_PHOTOS]]
 
 
 def day_of(wall):
@@ -257,7 +281,7 @@ class Places:
         self.network = network                # () -> router hardware digest, or None.
         self.photos_dir = Path(photos_dir) if photos_dir else None
         self.describer = describer            # (image, cancel) -> {'text'}: one line per photo, hosted.
-        # (frame image, earlier photo images, cancel) -> {'new': [{'thing'}]}: what was not in the earlier ones, hosted.
+        # (frame image, earlier photo images, cancel) -> {'new': [{'thing'}], 'gone': [...]}: what changed since, hosted.
         self.changer = changer
         self.namespace = NAMESPACE
         self.capability = Capability('places', encoder.capability.provider,
@@ -325,11 +349,11 @@ class Places:
         self.describe_failed = 0     # Failures in a row.
         self.describe_skip = set()   # Photos whose description failed this run: tried again another run.
         # What is new in a view he knows.
-        self.changes = []            # [{'id','vector','things','first_at','last_at'}], kept CHANGE_NEWS_DAYS
+        self.changes = []            # [{'id','vector','new','gone','first_at','last_at'}], kept a month
         self.change_pending = None   # {'q','photos'[, 'jpeg']}: a comparison waiting for the worker
         self.compared = []           # Views compared this run
         self.compared_at = float('-inf'); self.compare_count = 0; self.compare_failed = 0
-        self.change_news = []        # [{'things','at','queued'}]: just noticed, for his own next beat
+        self.change_news = []        # [{'new','gone','things','at','queued'}]: just noticed, for his own next beat
         self.view_q = None           # The view of the latest familiarity check
         # Familiarity and waking up.
         self.views = []              # (vector, day, captured_at): stored samples and photos
@@ -420,12 +444,14 @@ class Places:
                 if len(vector) == 512: self.views.append((vector, r['day'], r['captured_at']))
             import json
             self.changes = []
+            # Kept a month so a thing noticed once is not news again; shown as new or gone for CHANGE_NEWS_DAYS.
             for r in self.store.rows('SELECT * FROM place_changes WHERE namespace=? AND first_at>=? ORDER BY first_at',
-                                     (self.namespace, self.wall_clock() - CHANGE_NEWS_DAYS * 86400)):
+                                     (self.namespace, self.wall_clock() - VIEW_KEPT_DAYS * 86400)):
                 vector = array('f'); vector.frombytes(r['vector'])
                 if len(vector) == 512:
-                    self.changes.append({'id': r['id'], 'vector': vector, 'things': json.loads(r['things']),
-                                         'first_at': r['first_at'], 'last_at': r['last_at']})
+                    things = json.loads(r['things'])
+                    self.changes.append({'id': r['id'], 'vector': vector, 'new': things.get('new') or [],
+                                         'gone': things.get('gone') or [], 'first_at': r['first_at'], 'last_at': r['last_at']})
             self.started = True
 
     def _load_building(self):
@@ -1636,9 +1662,10 @@ class Places:
         with self.lock:
             kind = self.view_kind()
             if kind is None or self.clock() - self.view['at'] > VIEW_FRESH: return None
-            new = self._new_here()
+            changed = self._changed_here()
             return {'this_view': kind, 'seen_on': f"{self.view['days']} of the last {VIEW_WINDOW_DAYS} days",
-                    **({'new_here': new} if new else {})}
+                    **({'new_here': changed['new']} if changed['new'] else {}),
+                    **({'gone_from_here': changed['gone']} if changed['gone'] else {})}
 
     # What is new in a view he knows ----------------------------------------------------------
     def _want_compare(self, q, meta, now):
@@ -1650,9 +1677,7 @@ class Places:
                 or any(dot(q, v) >= CHANGE_DONE for v in self.compared)):
             return
         before = self.wall_clock() - CHANGE_OLD_S
-        earlier = sorted(((dot(q, p['vector']), p) for p in self.photos if p.get('file') and p['captured_at'] <= before),
-                         key=lambda r: -r[0])[:CHANGE_PHOTOS]
-        earlier = [(s, p) for s, p in earlier if s >= CHANGE_SAME]
+        earlier = earlier_views(q, self.photos, before)
         if earlier:
             self.change_pending = {'q': array('f', q), 'photos': earlier}
 
@@ -1669,62 +1694,102 @@ class Places:
         from .scene import SceneImage
         url = lambda data: 'data:image/jpeg;base64,' + base64.b64encode(data).decode()
         try:
-            earlier = [SceneImage('room-photo:' + p['id'], self.clock(), url((self.photos_dir / p['file']).read_bytes()), 'low')
-                       for _, p in pending['photos'] if (self.photos_dir / p['file']).is_file()]
-            if not earlier:
+            shown = [(s, p) for s, p in pending['photos'] if (self.photos_dir / p['file']).is_file()]
+            if not shown:
                 return
             answer = self.changer(SceneImage('room-view:' + uuid4().hex, self.clock(), url(pending['jpeg']), 'low'),
-                                  earlier, Cancellation())
+                                  [SceneImage('room-photo:' + p['id'], self.clock(), url((self.photos_dir / p['file']).read_bytes()), 'low')
+                                   for _, p in shown], Cancellation())
         except Exception as exc:
             self.compare_failed += 1
             if self.trace: self.trace.emit('place_change', outcome='failed', error_type=type(exc).__name__)
             return
         self.compare_failed = 0
-        things = []
-        for item in (answer.get('new') or [])[:CHANGE_THINGS]:
-            thing = ' '.join(str(item.get('thing') or '').split())[:60]
-            if thing and thing.lower() not in {t.lower() for t in things}: things.append(thing)
+        def named(key):
+            things = []
+            for item in (answer.get(key) or [])[:CHANGE_THINGS]:
+                thing = ' '.join(str(item.get('thing') or '').split())[:60]
+                if thing and thing.lower() not in {t.lower() for t in things}: things.append(thing)
+            return things
+        new = named('new')
+        # Usually there, suddenly gone: only with photos from two earlier days, all showing it (the model's part).
+        gone = named('gone') if len(shown) >= 2 else []
         with self.lock:
             self.compared.append(pending['q'])
-            news = self._note_change(pending['q'], things) if things else False
+            news = self._note_change(pending['q'], new, gone) if new or gone else False
+            kept = self._keep_view(pending['q'], pending['jpeg'], bool(new or gone))
         if self.trace:
-            self.trace.emit('place_change', outcome='new' if things else 'same', things=things, news=news,
-                            earlier=[{'photo': p['id'][:8], 'similarity': round(s, 3)} for s, p in pending['photos']])
+            self.trace.emit('place_change', outcome='changed' if new or gone else 'same', things=new, gone=gone, news=news,
+                            kept=kept, earlier=[{'photo': p['id'][:8], 'similarity': round(s, 3)} for s, p in shown])
 
-    def _note_change(self, q, things):
-        """Keep what was named new for this view; True when it is news to him (not a thing he already noticed)."""
+    def _keep_view(self, q, jpeg, changed):
+        """Keep the compared frame as a photo of this view: always when it changed, else once a day, so how
+        the room is now becomes what later looks are compared with. The newest few a view."""
+        wall = self.wall_clock()
+        same = [p for p in self.photos if dot(q, p['vector']) >= CHANGE_DONE]
+        if any(wall - p['captured_at'] < (3600. if changed else CHANGE_KEEP_S) for p in same):
+            return False
+        key = uuid4().hex
+        file = Path(self.building_id) / (key + '.jpg')
+        try:
+            (self.photos_dir / file).parent.mkdir(parents=True, exist_ok=True)
+            (self.photos_dir / file).write_bytes(jpeg)
+        except OSError:
+            return False
+        photo = self.map.add_photo(self.building_id, None, None, self.namespace, q, file=str(file), source='kept')
+        self.map.describe(photo, '')   # Compared, never described: no room or spot reads it.
+        old = sorted((p for p in same if p['source'] == 'kept'), key=lambda p: -p['captured_at'])[CHANGE_KEPT - 1:]
+        with self.store.transaction() as c:
+            for p in old:
+                c.execute('DELETE FROM room_photos WHERE id=?', (p['id'],))
+        for p in old:
+            try: (self.photos_dir / p['file']).unlink()
+            except OSError: pass
+        self._reload()
+        return True
+
+    def _note_change(self, q, new, gone):
+        """Keep what was named new or gone for this view; True when it is news to him (not already noticed)."""
         import json
         from .familiarity import words
         wall = self.wall_clock()
-        known = {w for c in self.changes for t in c['things'] for w in words(t)}
-        row = max(((dot(q, c['vector']), c) for c in self.changes), key=lambda r: r[0], default=(0., None))
+        known = {(kind, w) for c in self.changes for kind in ('new', 'gone') for t in c[kind] for w in words(t)}
+        row = max(((dot(q, c['vector']), c) for c in self.changes if wall - c['first_at'] <= CHANGE_NEWS_DAYS * 86400),
+                  key=lambda r: r[0], default=(0., None))
+        body = json.dumps({'new': new, 'gone': gone})
         with self.store.transaction() as c:
-            if row[0] >= CHANGE_SAME:   # The same view noticed before (a restart the same evening): one record.
-                row[1].update(things=things, last_at=wall)
-                c.execute('UPDATE place_changes SET things=?, last_at=? WHERE id=?', (json.dumps(things), wall, row[1]['id']))
+            if row[0] >= CHANGE_SAME:   # The same view noticed lately (a restart the same evening): one record.
+                row[1].update(new=new, gone=gone, last_at=wall)
+                c.execute('UPDATE place_changes SET things=?, last_at=? WHERE id=?', (body, wall, row[1]['id']))
             else:
-                change = {'id': uuid4().hex, 'vector': q, 'things': things, 'first_at': wall, 'last_at': wall}
+                change = {'id': uuid4().hex, 'vector': q, 'new': new, 'gone': gone, 'first_at': wall, 'last_at': wall}
                 self.changes.append(change)
                 c.execute('INSERT INTO place_changes VALUES(?,?,?,?,?,?)',
-                          (change['id'], self.namespace, q.tobytes(), json.dumps(things), wall, wall))
+                          (change['id'], self.namespace, q.tobytes(), body, wall, wall))
             c.execute('DELETE FROM place_changes WHERE first_at<?', (wall - VIEW_KEPT_DAYS * 86400,))
-        fresh = [t for t in things if not set(words(t)) & known]   # The same tree from another side is not news twice.
-        if fresh:
-            self.change_news.append({'things': fresh, 'at': self.clock(), 'queued': False})
-        return bool(fresh)
+        self.changes = [c for c in self.changes if c['first_at'] >= wall - VIEW_KEPT_DAYS * 86400]
+        # The same tree from another side is not news twice, nor a thing he already noticed this month.
+        fresh = {kind: [t for t in things if not {(kind, w) for w in words(t)} & known]
+                 for kind, things in (('new', new), ('gone', gone))}
+        if fresh['new'] or fresh['gone']:
+            self.change_news.append({**fresh, 'things': fresh['new'] + fresh['gone'], 'at': self.clock(), 'queued': False})
+            return True
+        return False
 
-    def _new_here(self):
-        """Things named new in the view in front of him over the last few days, newest first."""
+    def _changed_here(self):
+        """Things named new in, or gone from, the view in front of him over the last few days, newest first."""
         from .conversation_memory import gap
-        if self.view_q is None: return []
-        wall, out = self.wall_clock(), []
+        out = {'new': [], 'gone': []}
+        if self.view_q is None: return out
+        wall = self.wall_clock()
         for change in sorted(self.changes, key=lambda c: -c['first_at']):
             age = wall - change['first_at']
             if age > CHANGE_NEWS_DAYS * 86400 or dot(self.view_q, change['vector']) < VIEW_SAME: continue
-            for thing in change['things']:
-                if thing.lower() not in {o['thing'].lower() for o in out}:
-                    out.append({'thing': thing, 'first_noticed': 'just now' if age < 120 else gap(age)})
-        return out[:CHANGE_THINGS]
+            for kind in out:
+                for thing in change[kind]:
+                    if thing.lower() not in {o['thing'].lower() for o in out[kind]} and len(out[kind]) < CHANGE_THINGS:
+                        out[kind].append({'thing': thing, 'first_noticed': 'just now' if age < 120 else gap(age)})
+        return out
 
     def change_to_mention(self):
         """The things he just noticed and has no beat for yet, or None (the initiative loop asks)."""

@@ -1,5 +1,5 @@
 """Explicit paid probe: does Rex react to something new in a room he knows? Fictional input.
-Run: .venv/bin/python tools/check_new_thing.py --live [--runs 2] [--scenario told|beat|control]
+Run: .venv/bin/python tools/check_new_thing.py --live [--runs 2] [--scenario told|beat|control|gone]
 
 December 3 (run 86614190), the owner: "I wanted to show Rex our new christmas tree, and he saw it and named
 it, but there was no excitement simulated about the novelty ... I had to coax it out of him." He listed the
@@ -12,6 +12,8 @@ an everyday view with a lit Christmas tree first noticed just now.
 - told: Rex has just listed what he sees; Sam says the tree is new. His reply, with the tree in new_here.
 - control: the same without new_here (what the model was given that night).
 - beat: nobody mentions it; the tree is noticed during a quiet stretch and his next beat should bring it up.
+- gone (owner, December 4: "oh hey where did your telescope go?"): Sam builds telescopes and one always stood
+  in this view; during a quiet stretch it is noticed gone, and his next beat should ask after it.
 Printed: each line. No pass or fail: whether a line sounds struck by the tree is for a person to judge.
 Text only: no voice, timing, camera or body.
 """
@@ -75,7 +77,7 @@ def run(scenario, index, key, folder):
                 return Capture(uuid4().hex, session.session_id, uuid4().bytes * int(2000 * seconds), trace.at - seconds,
                                trace.at, trace.at, voiced_intervals=((0., seconds),))
             observation = lambda: VoiceObservation(NS, VOICE, ((0., 2., VOICE),), 3., 1.)
-            for text in ('My name is Sam.', 'I like old radios.', 'I work at a design studio.'):
+            for text in ('My name is Sam.', 'I build telescopes as a hobby.', 'I work at a design studio.'):
                 state.begin(uuid4().hex, capture(), Transcript(text, -.01, True), observation())
                 if text.startswith('My name'):
                     state.execute(ToolCall(uuid4().hex, 'introduce_person', {'name': 'Sam', 'aliases': [],
@@ -90,17 +92,18 @@ def run(scenario, index, key, folder):
             runtime.camera = SimpleNamespace(latest=faces)
             # The room evidence owner after its comparison: the tree is new in an everyday view.
             news = []
+            thing = 'telescope on a tripod' if scenario == 'gone' else THING
             view = {'this_view': 'everyday', 'seen_on': '5 of the last 14 days'}
             noticed = [scenario == 'told']
             state.places = SimpleNamespace(
-                view_context=lambda: {**view, **({'new_here': [{'thing': THING, 'first_noticed': 'just now'}]}
-                                                  if noticed[0] else {})},
+                view_context=lambda: {**view, **({('gone_from_here' if scenario == 'gone' else 'new_here'):
+                                                   [{'thing': thing, 'first_noticed': 'just now'}]} if noticed[0] else {})},
                 woke_context=lambda: None,
                 context=lambda: {'status': 'recognized', 'room': {'room_id': 'living', 'name': 'living room', 'sure': True,
                                                                    'seconds_here': 40}},
                 change_to_mention=lambda: next((n for n in news if not n['queued']), None),
                 change_open=lambda things: any(n['things'] == list(things) for n in news),
-                change_said=lambda text: news.clear() if 'tree' in text.lower() else None)
+                change_said=lambda text: news.clear() if thing.split()[-1 if scenario != 'gone' else 0] in text.lower() else None)
             seen_until = [trace.at]
             def human(text):
                 trace.at += 3; session.note_speech(trace.at)
@@ -125,13 +128,14 @@ def run(scenario, index, key, folder):
                 human("Hi Rex, it's Sam.")
                 tick(10)                                   # The plan and its first beat.
                 noticed[0] = True
-                news.append({'things': [THING], 'at': trace.at, 'queued': False})
+                news.append({'new': [] if scenario == 'gone' else [thing], 'gone': [thing] if scenario == 'gone' else [],
+                             'things': [thing], 'at': trace.at, 'queued': False})
                 trace.emit('probe_tree_noticed')
                 tick(9)
             session.close()
         finally:
             store.close()
-    lines, after = [], scenario != 'beat'
+    lines, after = [], scenario in ('told', 'control')
     for row in trace.rows:
         if row['event'] == 'probe_tree_noticed': after = True
         elif row['event'] == 'delivery' and after:
@@ -150,12 +154,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--live', action='store_true', required=True, help='Authorize paid model calls with fictional inputs.')
     parser.add_argument('--runs', type=int, default=2)
-    parser.add_argument('--scenario', action='append', choices=('told', 'control', 'beat'))
+    parser.add_argument('--scenario', action='append', choices=('told', 'control', 'beat', 'gone'))
     args = parser.parse_args()
     key = Secrets.load(ROOT / 'local').openai_api_key
     folder = ROOT / 'local' / 'validation' / ('new-thing-' + uuid4().hex[:8])
     folder.mkdir(parents=True)
-    for scenario in args.scenario or ('told', 'control', 'beat'):
+    for scenario in args.scenario or ('told', 'control', 'beat', 'gone'):
         for index in range(args.runs):
             print(json.dumps(run(scenario, index, key, folder)), flush=True)
     print(json.dumps({'traces': str(folder)}))

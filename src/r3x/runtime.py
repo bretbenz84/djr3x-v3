@@ -778,13 +778,12 @@ class VoiceRuntime:
                     if quiet_seconds >= QUIET_SECONDS and present.here(None, now):
                         # One "Do you ever think..." per quiet stretch (owner, October 23), for someone in view.
                         agency.long_quiet(now)
-                    # Something in the room that was not there before (owner, December 3): his next beat.
+                    # Something in the room that was not there before, or is gone (owner, December 3 and 4): his next beat.
                     places = getattr(self.session.state, 'places', None)
                     news = places.change_to_mention() if places is not None and hasattr(places, 'change_to_mention') else None
                     if news:
-                        from .session import NEW_THING_BEAT
-                        if agency.insert_beat(NEW_THING_BEAT.format(things=', '.join(news['things'])), now,
-                                              new_thing=list(news['things'])):
+                        from .session import change_beat
+                        if agency.insert_beat(change_beat(news), now, new_thing=list(news['things'])):
                             news['queued'] = True
                 if agency.needs_plan(now):
                     if self.session.planning_active():

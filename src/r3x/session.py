@@ -26,6 +26,18 @@ NEW_THING_BEAT = ('You just noticed something in front of you that was not in th
                   '{things}. In a home you know, that is an event. Bring it up now, unprompted: let it stop you, say '
                   'what strikes you about it and be openly curious how it got here; a tease can follow, never lead. '
                   'One or two short sentences. Skip it only if the conversation has already reacted to it.')
+# Owner, December 4: "oh hey where did your telescope go?", and of the tree in January "guess the tree got too
+# dry and Christmas is over". A big thing every earlier photo of the view shows and this look does not.
+GONE_THING_BEAT = ('You just noticed that something which has always been in front of you here is gone: {things}. '
+                   'Notice the gap out loud now, unprompted: ask where it went, or say your own guess at what became '
+                   'of it when the date or what you know of these people explains it. Curious and a little put out, '
+                   'never alarmed. One or two short sentences. Skip it only if the conversation has already covered it.')
+
+
+def change_beat(news):
+    """His next beat for what the room evidence owner just noticed (places.change_to_mention)."""
+    return ' '.join(beat.format(things=', '.join(things)) for beat, things in
+                    ((NEW_THING_BEAT, news['new']), (GONE_THING_BEAT, news['gone'])) if things)
 from .speakers import VoiceObservation
 from .history import TurnHistory
 from .output import Delivery, OutputOwner, Phrases, put_phrase
@@ -2376,9 +2388,11 @@ class Session:
                     'Do this beat now, in your own voice; silence only if they are clearly busy or upset.'})))
                 repeated = (self._repeats_recent_line(calls[0])
                             if len(calls) == 1 and not generated.strip() else None)
-            if (not repeated and agency_step and not agency_step.get('wonder') and len(calls) == 1 and not generated.strip()
-                    and self._asks_over_open_question(calls[0])):
-                # A "what if" after 45 quiet seconds is the one new question the owner asked for (October 23).
+            if (not repeated and agency_step and not agency_step.get('wonder') and not agency_step.get('new_thing')
+                    and len(calls) == 1 and not generated.strip() and self._asks_over_open_question(calls[0])):
+                # A "what if" after 45 quiet seconds is the one new question the owner asked for (October 23), and
+                # so is asking after something that just appeared or vanished ("where did your telescope go?",
+                # December 4; paid probe: 1 of 3 such beats was refused here after an unanswered weekend question).
                 # Owner ruling, September 18: after his own unanswered question Rex cracks a joke
                 # rather than asking again. October 13 probe: a beat stacked a second question.
                 self.trace.emit('agency_question_stacked', turn_id=turn_id, name=calls[0].name)

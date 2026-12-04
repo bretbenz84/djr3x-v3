@@ -1,10 +1,39 @@
 # Current implementation status
 
-Updated December 3, 2026. This is the consolidated
+Updated December 4, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Something gone from a room he knows; a change is not a surprise twice — December 4
+
+Owner: "would it work in reverse, if a thing that's been there a lot, like my telescope, that's suddenly gone?
+Would he say 'oh hey where did your telescope go?' mainly for large omissions of things that are usually there
+but suddenly gone? Or ... if the christmas tree was gone in January". It did not: December 3 looked only for
+what had appeared. Extends the section below, which describes the first version.
+- **Gone.** The same hosted look now also names big things that every earlier photo shows and that are plainly
+  not there, their place in clear sight. Code counts it only with photos from two earlier days ("usually
+  there"). It reaches him as `right_now.familiar.view.gone_from_here` and as his next beat
+  (`session.GONE_THING_BEAT`): ask where it went, or guess from the date and what he knows.
+- **Not a surprise twice.** He files a photo once per direction, so old photos stayed "before" for good and the
+  same change would have been news again after its three days. Now the frame of a noticed change is kept as a
+  photo, and so is one a day of any view he compares (the newest four a view; `source='kept'`, no spot or room).
+  "Before" is the closest photo from each of the two latest earlier days. Noticed changes are remembered a
+  month, shown as new or gone for three days.
+- **Same view** raised from .85 to .88: with his photos swapped, a pair at .869 (another angle on the television
+  wall) named furniture new and gone that had not moved.
+- **His question is allowed.** A beat about something new or gone may ask even while an earlier question of his
+  is unanswered, as the October 23 "what if" may (September 18 ruling otherwise unchanged).
+- **Evidence.** Synthetic: 2,202 touched blocked-I/O checks pass, five more new. Real picture model on his
+  saved photos, no robot (`tools/check_room_changes.py --live [--reverse]`, about four cents in all): forward,
+  the tree named new and two other views nothing; swapped (the November photo as now, the tree photo as
+  before), "Christmas tree" named gone in 4 of 4 looks and the two other pairs nothing in 3 each. Real reply
+  model, fictional Sam, text only (`tools/check_new_thing.py --live --scenario gone`): after the question was
+  allowed he asked after a vanished telescope in 3 of 3; before, 1 of 3 was refused as a stacked question.
+- **Not shown.** No robot run. No photo of his shows a room with something truly removed, so "gone" is tested
+  only by swapping photos, and with one earlier day where production wants two. The January tree guess was not
+  probed (it needs a January date). Small things are still not noticed.
 
 ## Something new in a room he knows — December 3, run `86614190`
 
@@ -36,8 +65,8 @@ was not ported). The object detector has no Christmas tree either.
 - **Not shown.** No robot run. That evening he stood where he had no earlier photo from that exact place; the
   comparison uses the nearest earlier photos of the view, which the probe shows existed. The reply to "tell me
   what you see" is written as the comparison starts, so the tree is listed first and remarked on a few seconds
-  later. False "new" things (a different angle, a moved chair) are measured on four views only. Small things,
-  and things that have gone missing, are not noticed.
+  later. False "new" things (a different angle, a moved chair) are measured on four views only. Small things
+  are not noticed. Things gone missing: see December 4 above.
 
 ## The same two runs, second pass: a voice kept on, asked roasts, "repeat after me", talk to the dog — December 2
 

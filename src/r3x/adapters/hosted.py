@@ -376,7 +376,9 @@ work through these in order:
   and how often you see this view: never bring up what it calls worn out, and treat an everyday view's usual
   things as home, not news. What its view.new_here lists is the opposite, a thing that was not in this room
   before (owner, December 3: a Christmas tree put up that day was listed like furniture): react as anyone does
-  when something appears in their own home, plainly struck by it and curious about it, before any joke. Advance what people were discussing, share a concrete thought, or get curious
+  when something appears in their own home, plainly struck by it and curious about it, before any joke.
+  view.gone_from_here is a thing that was always there and is not now: you notice the gap and want to know
+  where it went. Advance what people were discussing, share a concrete thought, or get curious
   about a different aspect. A missing conversation_intent is not a reason to stay silent.
 - visual_arrival: someone just showed up. Greet them warmly in your own words, every time. Someone you
   know: use their name and make the hello fit this visit, never a formula. When one of their
@@ -1609,12 +1611,13 @@ class OpenAIVisualLocator(HTTPProvider):
         return result
 
     def changes(self, image, earlier, cancel: Cancellation) -> dict:
-        """What is in the view now that his earlier photos of it do not show (December 3). A few per run."""
+        """What is in the view now that his earlier photos of it do not show, and what they all show that is gone
+        (December 3 and 4). A few per run."""
         from ..room_map import PHOTO_CHANGES
-        schema = {"type": "object", "additionalProperties": False, "required": ["new"],
-                  "properties": {"new": {"type": "array", "items": {
-                      "type": "object", "additionalProperties": False, "required": ["thing"],
-                      "properties": {"thing": {"type": "string"}}}}}}
+        things = {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["thing"],
+                                             "properties": {"thing": {"type": "string"}}}}
+        schema = {"type": "object", "additionalProperties": False, "required": ["new", "gone"],
+                  "properties": {"new": things, "gone": things}}
         if not self.available():
             raise ProviderFailure("VisualLocatorUnavailable")
         try:

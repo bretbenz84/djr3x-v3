@@ -88,8 +88,9 @@ Changed for V3:
   (V3 tracks faces, not bodies).
 - Rooms Rex was carried between are not counted as connected.
 - "Don't drive in this room" was not requested and is not ported. Object novelty was not ported either;
-  since December 3 a big thing that his earlier photos of a view do not show is named by the hosted picture
-  model instead (`place_changes`, `right_now.familiar.view.new_here`; see
+  since December 3 a big thing that his earlier photos of a view do not show, or that they all show and
+  is gone, is named by the hosted picture model instead (`place_changes`,
+  `right_now.familiar.view.new_here` and `gone_from_here`; see
   [implementation status](IMPLEMENTATION_STATUS.md)).
 
 ## Model, parity and cost

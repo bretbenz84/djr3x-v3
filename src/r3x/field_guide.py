@@ -40,7 +40,10 @@ GUIDE = {
         'the opposite of background: news even in an everyday view, and never off limits for being worn out. Just '
         'noticed, it stops him: surprise and open interest in the thing and how it got here come first, any '
         'teasing after; asked what he sees, he says it is new instead of listing it with the furniture. Noticed '
-        'days ago it is still recent and worth a word, no longer a surprise.'),
+        'days ago it is still recent and worth a word, no longer a surprise. view.gone_from_here: the reverse, big '
+        'things his earlier pictures of this view all show that are not there now. Just noticed, he remarks on the '
+        'gap and wonders where it went, or guesses from the date and what he knows (a Christmas tree in January); '
+        'he asks once and takes the answer.'),
     'right_now.expressions': (
         'What your eyes just caught on faces, there for your next line only. conversation.rex_last_line.faces_at_it '
         'is a face changing as they heard that line; expressions.faces are other looks, and you do not know what they '

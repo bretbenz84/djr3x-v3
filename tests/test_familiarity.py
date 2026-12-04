@@ -255,7 +255,8 @@ class NewThingTests(PlaceFixture):
             self.asked.append((image.data_url, [i.frame_id for i in earlier]))
             answer = self.answers.pop(0)
             if isinstance(answer, Exception): raise answer
-            return {'new': [{'thing': t} for t in answer]}
+            answer = answer if isinstance(answer, dict) else {'new': answer}
+            return {kind: [{'thing': t} for t in answer.get(kind, ())] for kind in ('new', 'gone')}
         self.encoder.jpeg = lambda frame: b'now'
         self.places.photos_dir, self.places.changer = self.folder, changer
 
@@ -337,17 +338,88 @@ class NewThingTests(PlaceFixture):
             self.assertIsNone(self.places.change_to_mention())
 
 
+class GoneThingTests(PlaceFixture):
+    """Owner, December 4: "would it work in reverse ... 'oh hey where did your telescope go?' mainly for large
+    omissions of things that are usually there but suddenly gone", and the Christmas tree gone in January."""
+
+    restart, look, DOORWAY = NewThingTests.restart, NewThingTests.look, NewThingTests.DOORWAY
+    home, watching, stand = NewThingTests.home, NewThingTests.watching, NewThingTests.stand
+
+    def second_day(self, days_ago=4):
+        (self.folder / 'home/again.jpg').write_bytes(b'then too')
+        self.places.map.add_photo('home', None, None, self.places.namespace, near(self.DOORWAY, 50, .97),
+                                  file='home/again.jpg', at=T0 + self.clock.now - days_ago * DAY)
+        self.places.load()
+
+    def test_a_big_thing_photos_from_two_earlier_days_show_is_gone_from_here(self):
+        with TemporaryDirectory() as folder:
+            self.home(folder, [{'gone': ['telescope']}])
+            self.second_day()
+            self.stand(near(self.DOORWAY, 1, .95))
+            self.assertEqual(len(self.asked[0][1]), 2)                 # Both earlier days beside the frame.
+            view = self.places.view_context()
+            self.assertEqual(view['gone_from_here'], [{'thing': 'telescope', 'first_noticed': 'just now'}])
+            self.assertNotIn('new_here', view)
+            news = self.places.change_to_mention()
+            self.assertEqual((news['new'], news['gone'], news['things']), ([], ['telescope'], ['telescope']))
+            self.places.change_said('Where did your telescope go?')
+            self.assertIsNone(self.places.change_to_mention())
+
+    def test_there_on_one_earlier_day_only_is_not_usually_there(self):
+        with TemporaryDirectory() as folder:
+            self.home(folder, [{'gone': ['moving box']}])
+            self.stand(near(self.DOORWAY, 1, .95))
+            self.assertEqual(len(self.asked), 1)
+            self.assertNotIn('gone_from_here', self.places.view_context())
+            self.assertIsNone(self.places.change_to_mention())
+
+    def test_how_the_room_is_now_becomes_what_later_looks_are_compared_with(self):
+        with TemporaryDirectory() as folder:
+            self.home(folder, [['lit Christmas tree']])
+            self.stand(near(self.DOORWAY, 1, .95))
+            kept = self.store.rows("SELECT id,file FROM room_photos WHERE source='kept'")
+            self.assertEqual(len(kept), 1)                             # The frame with the tree is a photo now.
+            self.assertEqual((self.folder / kept[0]['file']).read_bytes(), b'now')
+            # Five days on, past its three days as news, the model is shown the tree photo first; even if it
+            # named the tree again, a thing he already noticed is not a surprise twice.
+            self.restart(5); self.watching(); self.answers = [['Christmas tree']]
+            self.stand(near(self.DOORWAY, 2, .95))
+            self.assertEqual(self.asked[-1][1][0], 'room-photo:' + kept[0]['id'])
+            self.assertIsNone(self.places.change_to_mention())
+
+    def test_an_unchanged_view_is_kept_once_a_day_and_only_the_newest_few(self):
+        with TemporaryDirectory() as folder:
+            self.home(folder, [[]])
+            self.stand(near(self.DOORWAY, 1, .95))
+            count = lambda: self.store.rows("SELECT COUNT(*) n FROM room_photos WHERE source='kept'")[0]['n']
+            self.assertEqual(count(), 1)
+            self.restart(0); self.watching(); self.answers = [[]]      # Restarted the same evening: not kept again.
+            self.stand(near(self.DOORWAY, 2, .95))
+            self.assertEqual(count(), 1)
+            for day in range(6):
+                self.restart(); self.watching(); self.answers = [[]]
+                self.stand(near(self.DOORWAY, 10 + day, .97))
+            self.assertEqual(count(), 4)
+            self.assertEqual(len(list((self.folder / 'home').glob('*.jpg'))), 5)   # The four, and his first photo.
+
+
 class NewThingBeatTests(memory_tests.MemoryFixture):
     setup_owner, tick = plans.PlanTests.setup_owner, plans.PlanTests.tick
 
     def noticing(self, things):
-        news = [{'things': things, 'at': 0., 'queued': False}]
+        news = [{'new': things, 'gone': [], 'things': things, 'at': 0., 'queued': False}]
         self.state.places = SimpleNamespace(
             view_context=lambda: None, woke_context=lambda: None, context=lambda: None, news=news,
             change_to_mention=lambda: next((n for n in news if not n['queued']), None),
             change_open=lambda t: any(n['things'] == list(t) for n in news),
             change_said=lambda text: news.clear() if 'tree' in text else None)
         return news
+
+    def test_a_missing_thing_gets_its_own_words(self):
+        from r3x.session import GONE_THING_BEAT, NEW_THING_BEAT, change_beat
+        self.assertEqual(change_beat({'new': [], 'gone': ['telescope']}), GONE_THING_BEAT.format(things='telescope'))
+        both = change_beat({'new': ['green sofa'], 'gone': ['telescope']})
+        self.assertEqual(both, NEW_THING_BEAT.format(things='green sofa') + ' ' + GONE_THING_BEAT.format(things='telescope'))
 
     def test_a_new_thing_in_the_room_becomes_his_next_beat(self):
         from r3x.session import NEW_THING_BEAT
