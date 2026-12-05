@@ -148,6 +148,30 @@ class HeadTurnArrivalTests(unittest.TestCase):
         self.visible(a, 0, 4, [(None, 'visitor')])
         self.assertEqual(a.take('s', 4, 0, known_just_now=False).target_track, 'visitor')
 
+    def with_picture(self, arrivals, start, end, person, track):
+        # December 4 (dev Mac run 6d08e9b3): a 21 px face in a picture on the wall behind the
+        # owner, a new track every look, beside him in every frame. He sat 24 s unhailed.
+        for i in range(int((end - start) * 2) + 1):
+            at = start + i * .5
+            picture = {**test_proactive.face(at, None, f'picture-{i}', width=21), 'box': [.9, .1, .02, .03]}
+            arrivals.observe([test_proactive.face(at, person, track), picture], at)
+
+    def test_a_picture_on_the_wall_does_not_keep_a_known_person_from_a_hello(self):
+        a = Arrivals()
+        self.with_picture(a, 0, 4, 'bret', 'face')
+        self.assertEqual(a.take('s', 4, 0).person_id, 'bret')
+
+    def test_a_picture_on_the_wall_does_not_keep_a_stranger_from_a_hello(self):
+        a = Arrivals()
+        self.with_picture(a, 0, 4, None, 'visitor')
+        self.assertEqual(a.take('s', 4, 0).target_track, 'visitor')
+
+    def test_a_real_second_person_still_unsettles_the_group(self):
+        a = Arrivals()
+        self.visible(a, 0, 4, [('bret', 'face')])
+        self.visible(a, 4.5, 6, [('bret', 'face'), (None, 'guest')])
+        self.assertIsNone(a.take('s', 6, 0))                   # The group changed 1.5 s ago.
+
     def test_recently_recognized_covers_face_and_voice(self):
         present = Present()
         self.assertFalse(present.recently_recognized(100, 60))

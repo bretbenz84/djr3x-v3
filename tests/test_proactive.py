@@ -57,15 +57,20 @@ class ArrivalTests(unittest.TestCase):
         self.assertIsNotNone(a.take('s',109,0))
 
     def test_background_face_settles_before_lull_and_is_not_hidden_from_context(self):
-        for width in (32,150):
-            with self.subTest(width=width):
-                a=Arrivals();self.visible(a,0,4)
-                a.observe([face(4),face(4,track='background',width=width)],4)
-                self.assertEqual(a.audience(4),())
-                for at in (4.5,5,5.5,6,6.5,7):
-                    a.observe([face(at),face(at,track='background',width=width)],at)
-                audience=a.audience(7)
-                self.assertEqual(len(audience),2)
+        a=Arrivals();self.visible(a,0,4)
+        a.observe([face(4),face(4,track='background')],4)
+        self.assertEqual(a.audience(4),())
+        for at in (4.5,5,5.5,6,6.5,7):
+            a.observe([face(at),face(at,track='background')],at)
+        audience=a.audience(7)
+        self.assertEqual(len(audience),2)
+
+    def test_a_face_too_small_to_be_someone_does_not_unsettle_but_stays_in_context(self):
+        # December 4: a 21 px picture on the wall restarted the settled seconds every look. Under
+        # 48 px is not someone in the room (October 17), but the audience still lists it.
+        a=Arrivals();self.visible(a,0,4)
+        a.observe([face(4),face(4,track='background',width=32)],4)
+        self.assertEqual(len(a.audience(4)),2)
 
     def test_unheard_cancelled_arrival_can_retry_but_partial_audio_cannot(self):
         from r3x.output import Delivery

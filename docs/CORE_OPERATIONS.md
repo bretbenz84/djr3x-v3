@@ -414,6 +414,9 @@ choices also impose a two-minute pause. Greetings are limited to one attempt per
 visit, with a 45-second global gap and five-minute per-person gap. A return needs
 at least 30 seconds of absence. Anonymous invitations are limited to one per
 occupied scene until the target is named or the scene empties for 30 seconds.
+Only faces at least 48 px wide settle the group (December 4): a face in a picture on
+the wall, a new track every look, had restarted the three settled seconds and left a
+quiet owner unhailed. Smaller faces stay in the audience the reply is told about.
 
 A face question becomes pending only after its audio finishes playing. A companion
 can answer for the targeted person through the existing third-party introduction

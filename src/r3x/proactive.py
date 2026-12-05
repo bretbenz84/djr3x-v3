@@ -6,7 +6,7 @@ import threading
 import math
 from uuid import uuid4
 from .contracts import Cancellation
-from .faces import VISIBLE_FACE_MAX_AGE, fresh, iou
+from .faces import PERSON_MIN_PX, VISIBLE_FACE_MAX_AGE, fresh, iou
 
 
 @dataclass(frozen=True)
@@ -223,6 +223,7 @@ class Arrivals:
         self.last_attempt = float('-inf')
         self._members = ()
         self._audience_key = ()
+        self._people_key = ()
         self._audience_since = float('inf')
         self.moved_at = float('-inf')
         self.moved_allows_new = False
@@ -267,9 +268,14 @@ class Arrivals:
             used.add(token)
             members.append((face,token))
         key = tuple(sorted((token,f.get('identity'),f.get('face_epoch',0)) for f,token in members))
-        if key != self._audience_key:
+        # Only people settle the group (owner, December 4: "the tiny face is a picture on the wall
+        # behind me. that's not a group"). The 21 px picture face of November 10, a new track every
+        # frame, restarted the three settled seconds twice a second and the owner sat unhailed.
+        # Size alone, not counts_as_person: a person's first frame on a renumbered track is theirs still.
+        people = tuple(sorted(tok for f,tok in members if (f.get('face_width_px') or PERSON_MIN_PX) >= PERSON_MIN_PX))
+        if people != self._people_key:
             self._audience_since = max((f['at'] for f in faces), default=float('inf'))
-        self._members, self._audience_key = tuple(members), key
+        self._members, self._audience_key, self._people_key = tuple(members), key, people
 
     def observe(self, faces, now):
         with self.lock:
