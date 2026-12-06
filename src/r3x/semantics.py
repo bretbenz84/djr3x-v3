@@ -116,10 +116,14 @@ TOOLS = (
     # examples, drew "Can you..." requests: 15 wrong calls in 7 runs since October 16, among them
     # "Can you make your chest lights sparkle?" and "Can you raise it now?" switching Rex quiet.
     # Two plainly named tools, offered only when they change something, no motion examples.
-    schema("stop_chiming_in", "Only when someone asks you to stop chiming in. quiet: stop starting conversations and stop interrupting; you still answer when spoken to (\"stop interrupting\", \"leave me alone for a while\", \"no more chatter\", \"be quiet\"). silent: say nothing at all, not even answers, until they say so or until something they name happens (\"not a word until I get back\", \"stop talking until I greet you again\"). It lasts for this run; another person's speech or eye contact does not end it. Never from tiredness, grief, short answers, teasing, criticism or a question. Use current source_turn_id.",
-           {"mode":{"type":"string","enum":["quiet","silent"]},"source_turn_id":TEXT}),
-    schema("resume_chiming_in", "You are quiet or silent now (participation): they invited you to talk and start conversations again (\"you can talk again\", \"go ahead, chime in\", or the release they named). Whatever else they asked in the same words, you do right after this. Use current source_turn_id.",
-           {"source_turn_id":TEXT}),
+    # December 5 (run 93469838): "Can you speak less for a while?" had only stop_chiming_in(quiet), and he
+    # started nothing for five minutes. One tool, levels on two dials; motion here is only his own fidgeting.
+    schema("conversation_settings", "Only when someone asks you to change how much you talk or fidget on your own. talk: less = a line of your own only every few minutes (\"speak less\", \"not so chatty\", \"talk less for a while\"); rare = only now and then (\"only once in a while\"); quiet = start nothing and stop interrupting, you still answer (\"stop interrupting\", \"leave me alone for a while\", \"no more chatter\", \"be quiet\"); silent = say nothing at all, not even answers, until they say so or something they name happens (\"not a word until I get back\"); normal = back to your usual chattiness, also the release from quiet or silent (\"you can talk again\", \"go ahead, chime in\", or the release they named). every_minutes only when they give a number (\"once every five minutes\"). idle_motion is how much you move between lines on your own: calm = less fidgeting (\"you're fidgety\", \"move less\"), still = no idle arm or visor moves, head only following people (\"stop fidgeting\"), lively = more, normal = usual. Holding a pose or keeping the arms where they are is set_robot_pose, not this. for_minutes only when they give a time (\"for the next hour\"); null lasts until changed or until you restart. null for a dial they did not mention. Your replies are never limited by talk. Another person's speech or eye contact does not end it. Never from tiredness, grief, short answers, teasing, criticism or a question. Whatever else they asked in the same words, you do right after this. Use current source_turn_id.",
+           {"talk":{"type":["string","null"],"enum":["normal","less","rare","quiet","silent",None]},
+            "every_minutes":{"type":["integer","null"],"minimum":1,"maximum":60},
+            "idle_motion":{"type":["string","null"],"enum":["lively","normal","calm","still",None]},
+            "for_minutes":{"type":["integer","null"],"minimum":1,"maximum":240},
+            "source_turn_id":TEXT}),
     schema("introduce_person", "Another name for someone already known (\"she also goes by Tjoy\"): this tool with their person_id and the new name in aliases. Unless they asked you to remember a face, never tell anyone that a face or voice was saved, scanned, captured or learned (October 18: \"I couldn't get a clear enough look to save your face\" to a guest). Asked to remember, learn, save or take a good look at the face of a person named in these words (\"this is Exudica, remember her face\"), someone new or someone already known: this tool, subject other, their person_id when known; it saves the face in view under their name and adds views to someone already saved. That is never inspect_visual_memory or remember_object, which keep pets and things and cannot save a person. People only, someone here, and only with a name: a person named in a story who is not here (\"my sister's name is Jennifer\") is record_claim, the relationship as the speaker's self_report with other_person naming them. A relationship or role alone (\"my dad\", \"the boss\", \"my neighbor\") is not a name, so greet them and ask what to call them first (October 17: \"My dad.\" saved a person named Dad). A pet or an object being named is never introduce_person (photo memory handles those, and NameBelongsToSavedPet rejects a saved pet's name). Interpret an explicit introduction, including a speaker giving the name of an existing person. Select face_track_id from visual evidence when clear, or null when unsure (the one face in view that is nobody else\'s is then taken as theirs); naming a shy friend keeps the current speaker separate. A face_status other than saved/already_saved means the face has NOT been enrolled; use a targeted clarification or closer look if needed. This is not a rename. subject=self saves the self-reported name immediately and starts a provisional voice association when usable audio is available; this is not independent recognition. Ambiguous older unnamed voices do not prevent a fresh introduction. other never enrolls the current speaker as the mentioned person; Rex then learns the one unrecognized face and the one unknown voice around as that person by himself (voice_status listening_for_their_voice). Prefer a face with no identity and no resembles. Use existing candidate ID when resolved, otherwise null. Never use unrelated next utterance as a name answer.",
            {"name":TEXT,"aliases":{"type":"array","items":TEXT},"subject":{"type":"string","enum":["self","other"]},"person_id":NULL_TEXT,"face_track_id":NULL_TEXT}),
     schema("ask_face_question", "Ask a natural targeted name or closer-look question about one visible face. This targets a face, not necessarily the speaker. Another person may answer for them. Pending state begins only after delivery.",
@@ -301,7 +305,7 @@ TOOLS = (
             "source_turn_id":TEXT}),
     schema("repeat_after_me", "Someone tells you to repeat after them or say what they say (\"repeat after me\", \"say what I say\", \"say this\", \"repeat this\"): they want their own words back from you, as Rex, in your own voice. Always this tool for it, never an impression, a recording, a comeback or silence. text: when the words came in the same turn (\"Repeat after me: I am the best droid ever\"), exactly those words and nothing else (\"I am the best droid ever\"). null when they stopped after \"repeat after me\" and the words are still to come: you say nothing now, and whatever they say next, even after a long pause, is said back by you word for word, by code, with no call to you.",
            {"text":NULL_TEXT}),
-    schema("remain_silent", "End this turn without speech for an unfinished thought/thinking pause, clear external conversation/device announcements, or an uninvited fragment. Use unfinished_thought when a clause is still waiting for its action/object/destination or the speaker asks for time to think; do not ask them to finish. \"Repeat after me\" is never silence: it is repeat_after_me. Use talking_to_animal when they are speaking to a pet (\"Max, why are you crying?\", \"Come here, Toby\", \"Toby, sit\"): a call or a command with a pet\'s name on it is for the pet, never a request for you to move or fetch, so no drive and no reply; a brief aside, after which you may chime in again; other_addressee is for talking to another person. Explicit requests to stop unsolicited conversation use stop_chiming_in; addressee corrections require silence, never an acknowledgment. Listening acknowledgments and incidental coughs normally use no_response_needed; interpret meaning in context, not by word matching. Short answers authorizing an action still require the action. Complete introductions and ordinary questions normally deserve speech. Unknown speaker identity does not justify silence. No follow-up model call; no acoustic synthetic-voice claim.",
+    schema("remain_silent", "End this turn without speech for an unfinished thought/thinking pause, clear external conversation/device announcements, or an uninvited fragment. Use unfinished_thought when a clause is still waiting for its action/object/destination or the speaker asks for time to think; do not ask them to finish. \"Repeat after me\" is never silence: it is repeat_after_me. Use talking_to_animal when they are speaking to a pet (\"Max, why are you crying?\", \"Come here, Toby\", \"Toby, sit\"): a call or a command with a pet\'s name on it is for the pet, never a request for you to move or fetch, so no drive and no reply; a brief aside, after which you may chime in again; other_addressee is for talking to another person. Explicit requests to stop or reduce unsolicited conversation use conversation_settings; addressee corrections require silence, never an acknowledgment. Listening acknowledgments and incidental coughs normally use no_response_needed; interpret meaning in context, not by word matching. Short answers authorizing an action still require the action. Complete introductions and ordinary questions normally deserve speech. Unknown speaker identity does not justify silence. No follow-up model call; no acoustic synthetic-voice claim.",
            {"reason":{"type":"string","enum":["other_addressee","talking_to_animal","device_speech","background_conversation","no_response_needed","unfinished_thought"]}}),
 )
 
@@ -533,7 +537,9 @@ for _definition in TOOLS:
 # executor reports success, otherwise the result goes back to the model as before.
 # set_initiative left the set the same day: given a text field, it was called three times to answer
 # "raise your head" (511ce677), turning quiet mode on while promising a move that never came.
-INITIATIVE_TOOLS = frozenset({'stop_chiming_in', 'resume_chiming_in'})
+INITIATIVE_TOOLS = frozenset({'conversation_settings'})
+# After conversation_settings the turn says so in plain words (session._change_initiative).
+AFTER_SETTINGS_WORDS_ONLY = frozenset({'quiet', 'silent', 'changed'})
 SPOKEN_RESULT_TOOLS = frozenset({'remember_followup', 'remember_interest', 'record_claim', 'correct_claim',
                                  'retract_claim', 'settle_question', 'name_room', 'name_place', 'correct_room', 'note_bit',
                                  'voice_mode', 'callout', 'house_devices', 'music', 'relay_message', 'deliver_message', 'repeat_after_me'})
@@ -596,7 +602,7 @@ def grounded_tools(context):
         return []   # Speaking for the guard (sentry mode): words only, no tool.
     if context.get('jeopardy'):
         # A game is on (owner, October 26): its moves for this moment, silence and shutdown, nothing else.
-        if context.get('initiative_changed') in {'quiet', 'silent'}:
+        if context.get('initiative_changed') in AFTER_SETTINGS_WORDS_ONLY:
             return []
         from .jeopardy import ground, offered
         names = offered(context['jeopardy'])
@@ -617,8 +623,9 @@ def grounded_tools(context):
                                                                'respond_with_gesture','remain_silent'}]
     elif context.get('trigger')=='unseen_presence':
         definitions = [d for d in definitions if d['name'] in {'drive_base','remain_silent'}]
-    if context.get('initiative_changed') in {'quiet', 'silent'}:
-        # Quiet is always heard (October 3): the turn that switched it says so in words, with no tool.
+    if context.get('initiative_changed') in AFTER_SETTINGS_WORDS_ONLY:
+        # Quiet is always heard (October 3): the turn that switched it says so in words, with no tool. Any other
+        # change too, unless it released him from quiet (session._change_initiative).
         return []
     if context.get('drive_refusal_replan'):
         # October 16: "go look around" ended at one refused turn though the right side was open.
@@ -744,9 +751,9 @@ def grounded_tools(context):
         if name=='house_devices' and (context.get('trigger') or not context.get('house')):continue
         if name=='music' and (context.get('trigger') or not context.get('music')):continue   # A person's turns only.
         if name=='calendar' and context.get('trigger'):continue   # Answers a person; not a lull activity.
-        participation = context.get('participation', {})
-        if name=='stop_chiming_in' and (participation.get('silent_until_released') or context.get('initiative_changed')):continue
-        if name=='resume_chiming_in' and (not participation.get('initiative_quiet') or context.get('initiative_changed')):continue
+        if name=='conversation_settings' and (context.get('trigger') or context.get('initiative_changed')):continue
+        # Released from quiet, the rest of what was asked (October 22): never the switch again, never silence.
+        if name in {'remain_silent','conversation_feedback'} and context.get('initiative_changed'):continue
         if name in {"recall_conversations","remember_episode","retract_episode"} and not context.get("personal_memory",{}).get("person_id"): continue
         if name in {'remember_followup','remember_interest'} and not context.get('speaker',{}).get('speaker_id'):continue
         if name in {'name_room','correct_room','name_place'}:
@@ -788,7 +795,7 @@ def grounded_tools(context):
         if not enrollments and name=="cancel_association":
             continue
         if (context.get('participation',{}).get('silent_until_released') and not context.get('trigger')
-                and name not in {'resume_chiming_in','remain_silent','shut_down'}):
+                and name not in {'conversation_settings','remain_silent','shut_down'}):
             continue   # Told not to speak: the only choices are to stay silent or to be released.
         if not context.get("pending_question") and name=="settle_question":
             continue
@@ -1011,6 +1018,9 @@ def validate(name, args):
         elif name=='house_devices' and key=='value':
             import math
             if type(value) not in (int,float) or not math.isfinite(value):raise ValueError('InvalidHouseValue')
+        elif name=='conversation_settings' and key in {'every_minutes','for_minutes'}:
+            if type(value) is not int or not spec['minimum']<=value<=spec['maximum']:
+                raise ValueError('InvalidSettingMinutes')
         elif name=='remember_followup' and key=='due_in_minutes':
             if type(value) is not int:raise ValueError('InvalidFollowupDueMinutes')   # Range: resolve_due.
         elif name=='revise_visual' and key=='revisions':

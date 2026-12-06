@@ -76,6 +76,11 @@ SCAN_CENTRE_CHANCE = .25
 GLANCE_EVERY = (4., 10.)
 GLANCE_DEG = (15., 30.)
 SCAN_EVERY = (3.5, 7.)
+# Owner, December 5: a person can ask him to fidget less (conversation_settings idle_motion). Each
+# level stretches the waits between idle moves, glances and room looks, and the rests of the poker
+# and throttle arms; still moves no arm or visor and keeps the head on people, without glances or
+# room looks. Talking motion is not idle and is never changed by it.
+PACE_STRETCH = {'lively': .7, 'normal': 1., 'calm': 2.5, 'still': 2.5}
 
 
 class IdleMotion:
@@ -85,6 +90,7 @@ class IdleMotion:
         self.trace = None
         self.face = None           # () -> {'neck': pulse centring the face, 'y': 0..1, 'at': seen} or None
         self.busy = lambda: False  # True while talking motion owns the servos: idle never competes with it.
+        self.pace = lambda: 'normal'   # The level a person set (PACE_STRETCH), read from the state owner.
         self._lock = threading.Lock()
         self._thread = None
         self._cancel = None
@@ -237,18 +243,20 @@ class IdleMotion:
                 aim = self.face()
             except Exception:
                 aim = None   # Looking around needs no face.
+        pace = self._pace()
+        stretch, still = PACE_STRETCH[pace], pace == 'still'
         if aim is not None:
             self._face_at = now
             if self._glance_at is None:
-                self._glance_at = now + rng.uniform(*GLANCE_EVERY)
+                self._glance_at = now + rng.uniform(*GLANCE_EVERY) * stretch
         if now < self._glance_until:
             return (), 0.          # Still looking away; drift there.
         if aim is not None and aim.get('at', now) > self.owner.head_moved_at + .1:
-            if now >= self._glance_at and not calm:
+            if now >= self._glance_at and not calm and not still:
                 # Break eye contact like V2's gaze engine: 15-30 degrees aside, level or a
                 # little down, never up, with a slight cock of the head, then back.
                 self._glance_until = now + rng.uniform(1.4, 2.8)
-                self._glance_at = self._glance_until + rng.uniform(*GLANCE_EVERY)
+                self._glance_at = self._glance_until + rng.uniform(*GLANCE_EVERY) * stretch
                 self._doing('glancing_away', now)
                 neck = aim['neck'] + rng.choice((-1, 1)) * rng.uniform(*GLANCE_DEG) * NECK_PER_DEG
                 glance_pitch = pitch_from_degrees(degrees_from_pitch(pitch) - rng.uniform(0., 5.))
@@ -277,8 +285,8 @@ class IdleMotion:
         # Nobody in view: look around the room now and then (V2's scan leaned downward,
         # where seated people are), drifting in place between looks.
         self._glance_at = None
-        if now >= self._scan_at and not calm:
-            self._scan_at = now + rng.uniform(*SCAN_EVERY)
+        if now >= self._scan_at and not calm and not still:
+            self._scan_at = now + rng.uniform(*SCAN_EVERY) * stretch
             self.owner.gaze_pitch = None
             self._doing('looking_around_the_room', now)
             vertical = rng.uniform(-.3, 1.)           # Negative looks up, positive down.
@@ -301,6 +309,13 @@ class IdleMotion:
                 break
             best = max(best, draw(), key=away)
         return best
+
+    def _pace(self):
+        try:
+            pace = self.pace()
+        except Exception:
+            return 'normal'   # Fidgeting never waits on the conversation.
+        return pace if pace in PACE_STRETCH else 'normal'
 
     def energy(self, now):
         """1 as a line of speech ends, fading toward 0 (AFTER_SPEECH_SECONDS)."""
@@ -327,6 +342,8 @@ class IdleMotion:
 
     def _compose(self, now, calm):
         held = set(self.owner.held_channels)
+        pace = self._pace()
+        stretch = PACE_STRETCH[pace]
         energy = self.energy(now)
         for part, span in PART_SECONDS.items():
             # First times are spread out so startup is not one synchronized move.
@@ -335,7 +352,7 @@ class IdleMotion:
             self._swing_at = now + self.rng.uniform(0., SWING_SECONDS[1])
         due = sorted((at, part) for part, at in self._due.items()
                      if at <= now and now >= self._rest.get(part, float('-inf'))
-                     and not held.intersection(IDLE_CHANNELS[part]))
+                     and not held.intersection(IDLE_CHANNELS[part]) and (pace != 'still' or part == 'head'))
         if not due:
             return None
         chosen = [part for _, part in due[:PHRASE_PARTS + round(energy)]]   # One more just after speech.
@@ -350,14 +367,15 @@ class IdleMotion:
         for part in chosen:
             parts.append((part, round(wait, 2)))
             wait += self.rng.uniform(.2, .8) * (1 - .6 * energy)
-            self._due[part] = now + self.rng.uniform(*PART_SECONDS[part]) * (1 - .7 * energy)
+            self._due[part] = now + self.rng.uniform(*PART_SECONDS[part]) * (1 - .7 * energy) * (
+                1. if part == 'head' else stretch)   # The head keeps following people at its own pace.
         settle = False
         if 'poker' in chosen:
             if self._tail_until is None:
                 self._tail_until = now + self.rng.uniform(*TAIL_SWAY_SECONDS)   # A bout begins.
             elif now >= self._tail_until:
                 settle, self._tail_until = True, None
-                self._due['poker'] = now + self.rng.uniform(*TAIL_REST_SECONDS)
+                self._due['poker'] = now + self.rng.uniform(*TAIL_REST_SECONDS) * stretch
         lower, run_on = False, ()
         if 'throttle' in chosen and self._run_on:
             sent = self.owner.profiles_sent
@@ -370,7 +388,7 @@ class IdleMotion:
                 self._throttle_left = self.rng.randint(*THROTTLE_BOUT_MOVES)
             if self._throttle_left <= 0:
                 lower, self._throttle_left = True, self.rng.randint(*THROTTLE_BOUT_MOVES)
-                self._due['throttle'] = now + self.rng.uniform(*THROTTLE_REST_SECONDS)
+                self._due['throttle'] = now + self.rng.uniform(*THROTTLE_REST_SECONDS) * stretch
             else:
                 self._throttle_left -= 1
         head, dwell = self._head(now, calm) if 'head' in chosen else ((), 0.)

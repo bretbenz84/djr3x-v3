@@ -716,6 +716,10 @@ class VoiceRuntime:
             present.saw_things(objects.snapshot() if objects else (), now)
             initiative = self.session.state.initiative
             agency = self.session.state.agency
+            with self.session._lock:
+                ended = initiative.expire(now)   # A level set "for the next hour" ends by itself.
+            for dial in ended:
+                self.trace.emit('conversation_settings_ended', dial=dial)
             present.saw_faces(self.arrivals.faces, now)
             self.session.state.note_visits(now)
             quiet_seconds = min(now-self.started_at, now-self.session.last_trusted_speech_at,
@@ -764,7 +768,11 @@ class VoiceRuntime:
                 # again (October 5-13: 6 of 8 greetings went to someone seen under two minutes before).
                 self.trace.emit('arrival_skipped', person_id=event.person_id, reason='same_visit')
                 event = None
-            if event is None and present.someone_around(now, self.started_at):
+            # Told to talk less (owner, December 5): a line of his own waits until the spacing since his last
+            # heard line has passed. A newcomer is still greeted and a dropped reply is still owed.
+            last_line = present.last_rex
+            spacing = initiative.spacing_left(now, last_line['at'] if last_line else None)
+            if event is None and not spacing and present.someone_around(now, self.started_at):
                 # Then an animal coming into view: Max in someone's arms is worth a remark.
                 event = present.pet_arrival(self.session.session_id, now, self.session._latest_speech, audience)
             # A person's words whose reply was dropped unheard (not for more speech) come next, before
@@ -772,6 +780,10 @@ class VoiceRuntime:
             if event is None and getattr(self.session, '_unanswered_turn', None) is None:
                 if not present.someone_around(now, self.started_at):
                     self.initiative_gate('nobody_around')
+                    return
+                if spacing:
+                    # Nothing planned or prepared meanwhile either: a goal written now would be stale by then.
+                    self.initiative_gate('talk_spacing')
                     return
                 with self.session._lock:
                     agency.adopt_prepared(now)   # A plan written ahead follows the last beat at once.

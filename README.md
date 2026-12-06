@@ -264,7 +264,7 @@ on its own. The program on the Mac does all of that and tells the model what is 
 2. The program packs up everything the model needs into one request:
    - **Who Rex is:** his personality and how he talks.
    - **The rules:** what he may and may not do, and how to use his abilities.
-   - **His tools:** a list of 66 things he can do besides talk, each with a short description (all
+   - **His tools:** a list of 69 things he can do besides talk, each with a short description (all
     listed [below](#rexs-tools)).
      Examples: look through his camera, drive, move his arms, change the lights, save a fact about
      someone, play a song, check the thermostat, start Jeopardy or sentry mode.
@@ -292,8 +292,11 @@ request before carrying it out.
 - `remain_silent`: say nothing, when someone is mid-thought, talking to a pet, or talking to someone else.
 - `ask_question`: ask someone a question.
 - `settle_question`: mark a question he asked as answered, declined or no longer needed.
-- `stop_chiming_in`: stop starting conversations (or stop talking altogether) when asked to.
-- `resume_chiming_in`: start talking again when invited.
+- `conversation_settings`: how much he talks and fidgets on his own, when someone asks. Talk: normal, less (a
+  line of his own every 3 minutes, or the number they give), rare (every 10), quiet (starts nothing, still
+  answers) or silent (not a word until released); normal again is how he is invited back. Idle movement:
+  lively, normal, calm (about 2½ times fewer idle moves) or still (no idle arm or visor moves, head only on
+  people). Either can be for a set time. His replies and his talking motion never change.
 - `conversation_feedback`: note when someone turns down his idea or closes a topic, so he drops it.
 - `note_bit`: note whether a joke landed or flopped, so good ones can become running gags (his joke writer
   also notes this on its own, and keeps the moments worth calling back to).
@@ -344,6 +347,7 @@ request before carrying it out.
 - `edit_object_memory`: correct or forget a pet or object he was taught.
 - `defer_photo_teaching`: hold off saving a pet or object when it isn't clear which one was meant.
 - `name_room`: learn the name of the room he's in.
+- `name_place`: learn the name of the building he's in (home, work, a friend's house).
 - `correct_room`: fix or forget a room he got wrong.
 
 **Moving and lights**

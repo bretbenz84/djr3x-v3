@@ -17,7 +17,7 @@ import time
 from uuid import uuid4
 
 from ..contracts import Cancellation
-from ..terminal import clean
+from ..terminal import clean, settings_text
 from .lights import LightMirror
 
 TRANSCRIPT_LINES = 300   # V2 GUI_CONVERSATION_LOG_MAX_LINES
@@ -155,6 +155,8 @@ class DashboardFeed:
                 self.goal = None
             elif event == 'initiative_quiet':
                 self.system('Rex will stay quiet until someone asks him to talk again.')
+            elif event == 'conversation_settings':
+                self.system(settings_text(row))
             elif event in {'operator_servos', 'operator_drive'}:
                 what = 'Manual servo override' if event == 'operator_servos' else 'Manual driving'
                 self.system(f"{what} {row.get('status')}.")
@@ -288,6 +290,8 @@ class DashboardFeed:
         snap['quiet'] = bool(initiative and initiative.quiet)
         if snap['quiet'] and snap['activity'] == 'listening':
             snap['activity'] = 'quiet'
+        elif initiative is not None and getattr(initiative, 'talk', None) in ('less', 'rare') and snap['activity'] == 'listening':
+            snap['activity'] = 'less_talk'
         snap['camera'] = self._camera(parts, now)
         snap['objects'] = [dict(r) for r in (parts.objects.snapshot() if parts.objects else ())]
         if now - self.room_at >= 2.:   # places.context() queries the store; the room changes slowly.

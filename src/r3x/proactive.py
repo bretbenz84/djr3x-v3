@@ -29,6 +29,15 @@ class Opportunity:
     pet: dict | None = None   # pet_arrival: the detection that arrived.
 
 
+# Owner, December 5 (run 93469838): "Can you speak less for a while?" could only switch him quiet, and he
+# said nothing of his own for the next five minutes. How much he talks and fidgets on his own is now a
+# level a person sets (conversation_settings): less and rare space his own lines, counted from the last
+# line of his that was heard; quiet and silent are the old switches; replies are never spaced.
+TALK_LEVELS = ('normal', 'less', 'rare', 'quiet', 'silent')
+TALK_EVERY_SECONDS = {'less': 180., 'rare': 600.}
+MOTION_LEVELS = ('lively', 'normal', 'calm', 'still')
+
+
 # Nullable additions keep ordinary streamed prose unchanged. These are resource
 # bounds, not speech deadlines: a due request always reconsiders fresh context.
 def next_opportunity_schema():
@@ -106,14 +115,67 @@ class Initiative:
         from .invitations import Invitations
         self.invitations = Invitations(trace)
         self.schedule_revision = 0
-        self.quiet = False
-        self.silent = False   # Not a word, replies included, until the person releases him.
+        self.talk = 'normal'        # TALK_LEVELS; silent: not a word, replies included, until released.
+        self.talk_every = None      # Seconds between lines of his own at less/rare.
+        self.talk_until = None      # When the talk level ends by itself (None: until changed or restart).
+        self.motion = 'normal'      # MOTION_LEVELS: how much he fidgets between lines.
+        self.motion_until = None
         self.policy_source = None
         self.attempts = deque(maxlen=16)
         self.outcomes = deque(maxlen=16)
         self.lull_source = None
         self.lull_attempts = 0
         self.feedback = deque(maxlen=32)
+
+    @property
+    def quiet(self) -> bool:
+        """Starts nothing of his own (quiet or silent)."""
+        return self.talk in ('quiet', 'silent')
+
+    @quiet.setter
+    def quiet(self, value: bool) -> None:
+        # The stop phrases' switch: "be quiet" keeps silence silent, and lifting it restores normal talk.
+        self.talk, self.talk_until = ('silent' if self.talk == 'silent' else 'quiet') if value else 'normal', None
+        self.talk_every = None
+
+    @property
+    def silent(self) -> bool:
+        return self.talk == 'silent'
+
+    @silent.setter
+    def silent(self, value: bool) -> None:
+        self.talk = 'silent' if value else 'quiet' if self.talk == 'silent' else self.talk
+
+    def settings(self, data: dict, now: float) -> None:
+        """Apply a validated conversation_settings result (the state owner's only writer)."""
+        if data.get('talk'):
+            self.talk, self.talk_every = data['talk'], data.get('every_seconds')
+            self.talk_until = None if data.get('for_seconds') is None or data['talk'] == 'normal' else now + data['for_seconds']
+        if data.get('idle_motion'):
+            self.motion = data['idle_motion']
+            self.motion_until = None if data.get('for_seconds') is None or data['idle_motion'] == 'normal' else now + data['for_seconds']
+        self.policy_source = data['source_turn_id']
+
+    def expire(self, now: float) -> list[str]:
+        """End a level whose time is up; the names of the dials that went back to normal."""
+        ended = []
+        if self.talk_until is not None and now >= self.talk_until:
+            self.talk, self.talk_every, self.talk_until = 'normal', None, None
+            ended.append('talk')
+        if self.motion_until is not None and now >= self.motion_until:
+            self.motion, self.motion_until = 'normal', None
+            ended.append('idle_motion')
+        return ended
+
+    def motion_level(self, now: float) -> str:
+        return 'normal' if self.motion_until is not None and now >= self.motion_until else self.motion
+
+    def spacing_left(self, now: float, last_line_at: float | None) -> float:
+        """Seconds before a line of his own may start at less/rare (0 when it may)."""
+        if self.talk not in TALK_EVERY_SECONDS or (self.talk_until is not None and now >= self.talk_until):
+            return 0.
+        every = self.talk_every or TALK_EVERY_SECONDS[self.talk]
+        return 0. if last_line_at is None else max(0., last_line_at + every - now)
 
     def floor_held(self, now: float) -> bool:
         return any(r['action']=='yield_floor' and now < r['expires_at'] for r in self.feedback)
@@ -182,7 +244,12 @@ class Initiative:
         return row
 
     def context(self, now: float | None = None) -> dict:
+        left = lambda until: None if until is None or now is None else max(1, round((until - now) / 60))
         return {"initiative_quiet": self.quiet, "silent_until_released": self.silent, "policy_source_turn_id": self.policy_source,
+                # What a person set (conversation_settings): he can say why he is quiet or still.
+                "talk": self.talk, "own_line_every_minutes": round((self.talk_every or TALK_EVERY_SECONDS[self.talk]) / 60, 1)
+                if self.talk in TALK_EVERY_SECONDS else None, "talk_minutes_left": left(self.talk_until),
+                "idle_motion": self.motion, "idle_motion_minutes_left": left(self.motion_until),
                 # October 17 (reply context diet): sixteen rows with up to 1,200 characters of spoken
                 # text each, already in the history, reached every reply. The last ten, words shortened.
                 "recent_opportunities": [public_outcome(row) for row in list(self.outcomes)[-RECENT_OUTCOMES:]],

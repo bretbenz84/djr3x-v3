@@ -199,7 +199,7 @@ class ConversationIntentTests(MemoryFixture):
         class Quiet(Brain):
             def reply(inner,snapshot,cancel):
                 if snapshot.context.get('initiative_changed'): yield 'Quiet until you say so.'
-                else: yield ToolCall('quiet','stop_chiming_in',dict(mode='quiet',source_turn_id=snapshot.context['source_turn_id']))
+                else: yield ToolCall('quiet','conversation_settings',dict(talk='quiet',every_minutes=None,idle_motion=None,for_minutes=None,source_turn_id=snapshot.context['source_turn_id']))
         self.session.brain=Quiet()
         self.assertEqual(self.human('Please stop starting conversations.').completed_text,['Quiet until you say so.'])
         self.assertEqual(self.state.conversation_intent.record.status,'suspended')

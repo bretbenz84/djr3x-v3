@@ -103,12 +103,12 @@ class PacingTests(memory_tests.MemoryFixture):
                 else:
                     yield ToolCall(uuid4().hex, name, {**args, 'source_turn_id': snapshot.context['source_turn_id']})
             return choose
-        self.assertEqual(self.say('Stop interrupting for a while.', switch('stop_chiming_in', mode='quiet')).status,
+        self.assertEqual(self.say('Stop interrupting for a while.', switch('conversation_settings', talk='quiet', every_minutes=None, idle_motion=None, for_minutes=None)).status,
                          'completed')
         self.assertTrue(self.state.initiative.quiet)
         self.assertEqual(self.state.agency.record['id'], goal)
         self.assertIsNone(self.tick(self.trace.at + 30))            # Nothing runs while quiet.
-        self.say('Okay, you can talk again.', switch('resume_chiming_in'))
+        self.say('Okay, you can talk again.', switch('conversation_settings', talk='normal', every_minutes=None, idle_motion=None, for_minutes=None))
         self.assertFalse(self.state.initiative.quiet)
         self.tick(self.trace.at + 30)
         self.assertEqual(self.state.agency.record['id'], goal)
@@ -133,7 +133,7 @@ class ChimeInTests(memory_tests.MemoryFixture):
         list(brain.reply(Snapshot('s', 't', 0, (), context=context, tools_enabled=True), Cancellation()))
         choice = brain.client.calls[-1][1]['json']['tool_choice']   # Later turns while silent: a tool, always.
         self.assertEqual(choice['mode'], 'required')
-        self.assertEqual({t['name'] for t in choice['tools']}, {'remain_silent', 'shut_down', 'resume_chiming_in'})
+        self.assertEqual({t['name'] for t in choice['tools']}, {'remain_silent', 'shut_down', 'conversation_settings'})
 
 
 class LookBackTests(memory_tests.MemoryFixture):

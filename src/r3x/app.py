@@ -628,6 +628,8 @@ class App:
                             speaker = (player, now)   # The player whose turn it is draws his eyes (V2).
                         return turns(faces, self.robot.owner.neck_degrees(), speaker)
                     self.robot.idle.face = idle_face
+                    # How much he fidgets between lines, as a person set it (conversation_settings); a read only.
+                    self.robot.idle.pace = lambda: state.initiative.motion_level(trace.clock())
                     def reflex_faces():
                         now = trace.clock()
                         return [f['box'] for f in camera.latest(now) if 0 <= now-f['at'] <= VISIBLE_FACE_MAX_AGE and f.get('box')]

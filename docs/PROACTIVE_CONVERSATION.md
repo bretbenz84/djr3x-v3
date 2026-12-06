@@ -351,7 +351,9 @@ Other illustrative possibilities (not a canned runtime phrase bank):
 - Consider the audience, recent conversation, accepted interests and the mood of
   the exchange. Topics may be personalized when supported, but general curiosity
   must remain possible without a recognized person or a known interest profile.
-- Respect quiet requests, unfinished thoughts, human-to-human conversation and
+- Respect requests to talk less (December 5: `conversation_settings` spaces his own lines, counted
+  from his last heard line; quiet and silent are levels of the same setting), unfinished thoughts,
+  human-to-human conversation and
   sensitive moments. A long silence alone does not establish boredom or permission
   to demand engagement. The model can choose another contribution or remain silent.
 - Offer one concise question and leave space for an answer. If someone engages,

@@ -1,10 +1,46 @@
 # Current implementation status
 
-Updated December 4, 2026. This is the consolidated
+Updated December 5, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Talking less without going quiet; calmer idle movement — December 5, run `93469838`
+
+Owner: "I asked him to speak less for a while, and instead the LLM chose to be silent for a while ... I was
+hoping he would just speak less frequently, maybe every few minutes instead. It would also be cool if we could
+have a tool call that would allow the LLM to slow down the amount of idle servo motion." In that run his own
+lines came every 10-45 s; "Can you speak less for a while?" could only call `stop_chiming_in(quiet)`, and he
+started nothing for the remaining five minutes. Agreed with him: merge the quiet switch into levels.
+- **One tool** (`semantics.conversation_settings`, replacing `stop_chiming_in` and `resume_chiming_in`).
+  `talk`: normal, less, rare, quiet, silent; `every_minutes` when a number is given (a number alone means
+  less); `idle_motion`: lively, normal, calm, still; `for_minutes` ends a level by itself. A person's turn
+  only; a spoken "be quiet" still sets quiet without the model. The state owner keeps the levels on the
+  initiative record (`proactive.Initiative`; `quiet` and `silent` are now views of `talk`); they reach the
+  reply as `participation.talk`, `own_line_every_minutes`, `idle_motion` and minutes left, and reset on restart.
+- **Spacing** (`runtime.proactive_tick`, gate `talk_spacing`). At less (3 min) or rare (10 min) nothing of his
+  own starts, and no goal is planned, until that long after his last heard line; replies, a newcomer's
+  greeting and an owed reply are not spaced; a pet's arrival is skipped meanwhile.
+- **Idle pace** (`idle_motion.PACE_STRETCH`, read through `IdleMotion.pace`). calm stretches the arm and
+  visor rhythms, the poker and throttle rests, glances and room looks by 2.5; still sends no idle arm or visor
+  move, glance or room look and keeps the head on people; lively 0.7. Talking motion and poses are unchanged.
+- **The acknowledgment.** Every change is said in plain words with no tool; only a release from quiet or
+  silent keeps tools for the rest of the request (October 22). Probes found every looser choice misused:
+  offered all tools, 9 of 10 follow-ups said the line through `conversation_feedback` ("conversation_settings"
+  once, "I can't change that setting" twice); offered fewer, an accent, empty joint moves, and `hold_arms`
+  freezing arms that were asked only to fidget less.
+- **Prompts.** The SOCIAL STATE paragraph, in both the OpenAI (`adapters/hosted.py`) and Claude
+  (`adapters/claude_prompt.py`) copies, names the levels: "speak less" is less, never quiet; "stop fidgeting"
+  is idle movement; "keep your arms still" stays a held pose.
+- **Evidence.** Synthetic: 14 new blocked-I/O checks (`tests/test_conversation_settings.py`), the old quiet
+  tests moved to the new tool. Real reply model, fictional Sam, text only, stand-in body
+  (`tools/check_conversation_settings.py --live`, OpenAI, $1.17 for all seven passes): the final pass chose the
+  right level in 22 of 22 (two runs of eleven phrases, among them the owner's own words, a release from quiet
+  and from less, "quit fidgeting", a sparkle request that must not change anything), each said in a plain line.
+  "Can you also stop moving your arms for a while?" stays `hold_arms`.
+- **Not shown.** No robot run: whether calm looks calm rather than dead, whether still looks frozen, and
+  whether three minutes feels right are for the owner. Claude's copy of the wording was not probed.
 
 ## Callback humor, the joke writer used, the OpenAI humor wording — December 4
 

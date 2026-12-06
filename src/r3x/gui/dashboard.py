@@ -32,7 +32,7 @@ GAME_OVER_SECONDS = 25.   # The final scores stay on the game page this long aft
 DEVICE_COLORS = {'disabled': '#5b6b7d', 'connected': '#45d85e', 'offline': '#ff6b5e', 'starting': '#f0c45a'}
 BADGES = {'starting': ('STARTING', '#f0c45a'), 'listening': ('LISTENING', '#45d85e'),
           'thinking': ('THINKING', '#5396ff'), 'speaking': ('SPEAKING', '#ff9b21'),
-          'quiet': ('QUIET', '#f0c45a'), 'stopping': ('SHUTTING DOWN', '#ff6b5e'), 'stopped': ('STOPPED', '#8d9aab')}
+          'quiet': ('QUIET', '#f0c45a'), 'less_talk': ('LESS TALK', '#f0c45a'), 'stopping': ('SHUTTING DOWN', '#ff6b5e'), 'stopped': ('STOPPED', '#8d9aab')}
 STATUS = {'booting': ('●  Booting…', '#f0c45a'), 'online': ('●  Connected', '#45d85e'),
           'failed': ('●  Startup failed — see the Logs tab', '#ff6b5e'),
           'stopping': ('●  Shutting down…', '#f0c45a'), 'stopped': ('●  Rex stopped', '#8d9aab')}

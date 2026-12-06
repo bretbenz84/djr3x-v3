@@ -1020,38 +1020,72 @@ class Session:
         return True
 
     def _change_initiative(self, call, snapshot, context, turn_id, cancel, went_silent):
-        """Apply stop_chiming_in/resume_chiming_in now; the snapshot that answers the rest of the turn."""
+        """Apply conversation_settings now; the snapshot that answers the rest of the turn."""
         from dataclasses import replace
         self.trace.emit("tool_proposed", turn_id=turn_id, call_id=call.call_id, name=call.name,
                         arguments=dict(call.arguments))
         with self._lock:
             cancel.check()
             result = self.state.execute(call, context["state_revision"], cancel, context=context)
-            mode = result.data.get('mode') if result.outcome == 'ok' else None
-            if mode in ('quiet', 'silent'):
+            data = result.data if result.outcome == 'ok' else None
+            talk = data and data.get('talk')
+            if talk in ('quiet', 'silent'):
                 self.proactive_hold_until = self.trace.clock() + 120
                 self.state.initiative.cancel_schedule('quiet_or_human_floor')
-                went_silent[0] = mode == 'silent'
-            elif mode == 'available':
+                went_silent[0] = talk == 'silent'
+            elif talk and data['was_talk'] in ('quiet', 'silent'):
                 self.proactive_hold_until = float('-inf')
             participation = self.state.initiative.context(self.trace.clock())
         self.trace.emit("tool_executed", turn_id=turn_id, request_id=result.request_id, outcome=result.outcome)
+        if data:
+            self.trace.emit('conversation_settings', talk=participation['talk'], idle_motion=participation['idle_motion'],
+                            every_minutes=participation['own_line_every_minutes'],
+                            talk_minutes_left=participation['talk_minutes_left'],
+                            idle_motion_minutes_left=participation['idle_motion_minutes_left'])
         rest = (' If their words also asked you to do something (move, pose, lights, look, drive), do it now with '
                 'its tool, its text saying so; otherwise answer in plain words.')
-        note = ('The chime-in change was refused (' + str(result.reason) + '). Answer them normally.' if mode is None else
-                # October 3: "Well, you have eyes, don't you?" was taken as a request for quiet and executed
-                # without a word; the owner waited 69 seconds. Quiet is always heard.
-                'You have just gone silent: you will say nothing at all, not even answers, until they release you. '
-                'Say so in one short sentence, in character, naming what will release you.' if mode == 'silent' else
-                'You have just switched yourself to quiet: you will not start conversations until they invite you '
-                'to. Tell them so in one short sentence, in character. If their words were not really a request to '
-                'stop talking, say you may have misread them and that they only need to say you can talk again.'
-                if mode == 'quiet' else
-                'You may chime in again: you just switched that back on, so do not ask permission or announce it at '
-                'length.' + rest)
+        lasts = lambda left: f' for about {left} minutes' if left else ' until someone changes it or you restart'
+        notes = []
+        if data is None:
+            notes.append('The change was refused (' + str(result.reason) + '). Answer them normally.')
+        elif talk == 'silent':
+            # October 3: "Well, you have eyes, don't you?" was taken as a request for quiet and executed
+            # without a word; the owner waited 69 seconds. Quiet is always heard.
+            notes.append('You have just gone silent: you will say nothing at all, not even answers, until they release '
+                         'you' + ('' if participation['talk_minutes_left'] is None else
+                                  ' or about ' + str(participation['talk_minutes_left']) + ' minutes pass') +
+                         '. Say so in one short sentence, in character, naming what will release you.')
+        elif talk == 'quiet':
+            notes.append('You have just switched yourself to quiet: you will not start conversations' +
+                         lasts(participation['talk_minutes_left']) + ', and you still answer when spoken to. Tell them '
+                         'so in one short sentence, in character. If their words were not really a request to stop '
+                         'talking, say you may have misread them and that they only need to say you can talk again.')
+        elif talk in ('less', 'rare'):
+            notes.append('You will now start a line of your own only about once every ' +
+                         f"{participation['own_line_every_minutes']:g}" + ' minutes' + lasts(participation['talk_minutes_left'])
+                         + '; you still answer whenever spoken to. Say so in one short sentence, in character, the '
+                         'spacing in plain words; not silence, just less.')
+        elif talk == 'normal' and data['was_talk'] in ('quiet', 'silent'):
+            notes.append('You may chime in again: you just switched that back on, so do not ask permission or announce '
+                         'it at length.')
+        elif talk == 'normal':
+            notes.append('You are back to your usual chattiness. Acknowledge it in a few words at most.')
+        if data and data.get('idle_motion'):
+            notes.append({'calm': 'Your idle fidgeting between lines is now calmer and slower',
+                          'still': 'Between lines your arms and visor now stay still and your head only follows people',
+                          'lively': 'Your idle movement between lines is now livelier',
+                          'normal': 'Your idle movement between lines is back to usual'}[data['idle_motion']] +
+                         lasts(participation['idle_motion_minutes_left']) + '; your talking motion is unchanged. '
+                         'Mention it in a few words.')
+        released = talk == 'normal' and data['was_talk'] in ('quiet', 'silent')
+        note = ' '.join(notes) + (rest if released else '')
         # Gone quiet or silent, the next words say so and no tool is offered (paid probe, October 22: given
-        # tools, three of four such turns went on to remain_silent and he was never heard).
-        return replace(snapshot, context={**snapshot.context, 'initiative_changed': mode or 'refused', 'participation': participation,
+        # tools, three of four such turns went on to remain_silent and he was never heard). The same for any
+        # other change (paid probes, December 5: offered tools, the line came through conversation_feedback,
+        # an accent, an empty joint move or hold_arms, which froze arms asked only to move less). Released
+        # from quiet or silent, the turn still does the rest ("you can talk again, and raise your visor").
+        changed = 'refused' if data is None else 'released' if released else talk if talk in ('quiet', 'silent') else 'changed'
+        return replace(snapshot, context={**snapshot.context, 'initiative_changed': changed, 'participation': participation,
                                           'state_revision': result.revision},
                        messages=(*snapshot.messages, {'role': 'developer', 'content': note}))
 

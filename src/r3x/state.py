@@ -1844,10 +1844,21 @@ class CoreState:
             elif data['action'] == 'retract':
                 conn.execute('DELETE FROM topic_boundaries WHERE id=?', (data['reference_id'],))
             return data, mutation
-        if name in {"stop_chiming_in","resume_chiming_in"}:
+        if name == "conversation_settings":
             self._source_allowed(args,name)
-            return {"mode":args["mode"] if name=="stop_chiming_in" else "available","source_turn_id":turn_id,
-                    "reason":"explicit_initiative_request"},False
+            talk, motion, every = args["talk"], args["idle_motion"], args["every_minutes"]
+            if every is not None and talk in (None, "normal"):
+                talk = "less"   # "Only every five minutes": spaced lines, at their number.
+            if every is not None and talk not in ("less", "rare"):
+                raise ValueError("EveryMinutesNeedsLessOrRare")
+            if talk is None and motion is None:
+                raise ValueError("NoConversationSettingChanged")
+            initiative = self.initiative
+            return {"talk":talk,"every_seconds":None if every is None else every*60.,"idle_motion":motion,
+                    "for_seconds":None if args["for_minutes"] is None else args["for_minutes"]*60.,
+                    # What it was before, for the turn's note (a release from quiet or silent says so).
+                    "was_talk":initiative.talk,"was_idle_motion":initiative.motion,
+                    "source_turn_id":turn_id,"reason":"explicit_initiative_request"},False
         if name == 'voice_mode':
             # A clearly heard person's question or greeting this turn; no sentry guard in a camp voice.
             self._source_allowed(args,name)
@@ -2621,10 +2632,8 @@ class CoreState:
         if name == 'callout' and data['subject_kind'] == 'person' and data['status'] != 'removed':
             self.named_people[self.store.rows('SELECT person_id FROM callouts WHERE id=?', (data['callout_id'],))[0]
                               ['person_id']] = self.trace.clock()   # Just talked about: follow-ups find it.
-        if name in {'stop_chiming_in','resume_chiming_in'}:
-            self.initiative.quiet = data['mode'] in ('quiet','silent')
-            self.initiative.silent = data['mode']=='silent'
-            self.initiative.policy_source = data['source_turn_id']
+        if name == 'conversation_settings':
+            self.initiative.settings(data, self.trace.clock())
             if self.initiative.quiet:
                 self.initiative.cancel_schedule('initiative_quiet')
                 self.conversation_intent.suspend('initiative_quiet')

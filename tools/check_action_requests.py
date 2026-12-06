@@ -45,7 +45,7 @@ from r3x.state import CoreState
 from r3x.trace import Trace
 
 NS, VOICE = 'synthetic-actions:3', (1., 0., 0.)
-SWITCHES = {'set_initiative', 'stop_chiming_in', 'resume_chiming_in'}   # Old and new names.
+SWITCHES = {'set_initiative', 'stop_chiming_in', 'resume_chiming_in', 'conversation_settings'}   # Old and new names.
 SPARKLE = {'sparkle', 'compliment'}
 
 

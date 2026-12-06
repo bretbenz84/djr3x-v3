@@ -488,15 +488,20 @@ Pending captures, recognition, recent unresolved microphone activity and speech 
 defer dispatch. The model receives its last completed reply explicitly at each lull;
 new wording or a new camera frame does not make a repeated premise novel.
 
-An explicit "stop starting conversations until I ask" can call `stop_chiming_in`
-with `mode=quiet` (or `silent`: not a word until released); since October 3 Rex then says one
-short line so a misread request is heard, not silent. It creates a session-wide quiet boundary
-that survives ordinary replies and history eviction, and pauses his current goal without erasing
-it. Direct questions still receive answers. An explicit invitation to initiate again uses
-`resume_chiming_in`, offered only while he is quiet; `stop_chiming_in` is not offered once he is
-silent. The switch is applied first and the same turn then answers the rest of what was said, with
-any other tool (October 22: "you can talk again, but raise your visor too"). Both require a trusted
-current source, never a camera event. They reset on a new run. Source-linked topic/per-person boundaries
+How much Rex talks and fidgets on his own is `conversation_settings` (December 5), a level a person
+sets rather than a switch. `talk`: normal, less (a line of his own at most every 3 minutes, or
+`every_minutes`), rare (every 10), quiet (starts nothing; still answers) or silent (not a word until
+released). `idle_motion`: lively, normal, calm or still. `for_minutes` ends a level by itself;
+otherwise it lasts until changed or the run ends. Spacing counts from his last heard line and holds
+his own beats, pet remarks and goal planning (`initiative_gate` reason `talk_spacing`); replies, a
+newcomer's greeting and an owed reply are never spaced. A spoken "be quiet" still sets quiet without
+the model. Every change is said in one short line of plain words, with no tool, so a misread request
+is heard (since October 3; December 5 probes: offered tools, the line came through unrelated ones and
+`hold_arms` froze arms asked only to fidget less). Released from quiet or silent, the same turn then
+answers the rest of what was said with its tool (October 22: "you can talk again, but raise your
+visor too"). Quiet or silent pauses his current goal without erasing it and survives ordinary
+replies and history eviction. It requires a
+trusted current source, never a camera event or a beat of his own. Source-linked topic/per-person boundaries
 and human-floor feedback retain their existing validation.
 
 New speech, queued captures/transcripts, ASR work and stale microphone frames

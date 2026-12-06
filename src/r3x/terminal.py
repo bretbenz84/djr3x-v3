@@ -6,6 +6,18 @@ def clean(value):
     return " ".join("".join(c if c.isprintable() else " " for c in str(value)).split())
 
 
+
+def settings_text(row):
+    """A person changed how much Rex talks or fidgets on his own (conversation_settings)."""
+    talk = {'normal': 'talks as usual', 'quiet': 'starts no conversations (he still answers)',
+            'silent': 'says nothing until released'}.get(row.get('talk'))
+    if talk is None:
+        talk = f"starts a line of his own about every {row.get('every_minutes')} minutes"
+    motion = row.get('idle_motion') if row.get('idle_motion') in ('lively', 'calm', 'still') else 'usual'
+    left = lambda m: f' for about {m} min' if m else ''
+    return (f"Rex now {talk}{left(row.get('talk_minutes_left'))}; idle movement {motion}"
+            f"{left(row.get('idle_motion_minutes_left'))}.")
+
 class LiveConsole:
     def __call__(self, row):
         event = row["event"]
@@ -64,6 +76,10 @@ class LiveConsole:
                        "Rex's new goal (" + clean(str(row.get('goal_kind', ''))).replace('_', ' ') + "): ") + clean(row.get('objective', ''))
         elif event == "initiative_quiet":
             message = "Rex will stay quiet until someone asks him to talk again (he still answers questions)."
+        elif event == "conversation_settings":
+            message = settings_text(row)
+        elif event == "conversation_settings_ended":
+            message = ("Rex's talking" if row.get('dial') == 'talk' else "Rex's idle movement") + " is back to normal (its time was up)."
         elif event == "reply_cancelled":
             message = "Reply withheld: " + clean(str(row.get('reason', ''))).replace('_', ' ')
         elif event == "audio_input_health":

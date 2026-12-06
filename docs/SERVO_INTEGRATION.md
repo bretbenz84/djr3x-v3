@@ -6,6 +6,17 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 5: idle pace a person can set
+
+Owner: "It would also be cool if we could have a tool call that would allow the LLM to slow down the
+amount of idle servo motion." `conversation_settings` sets `idle_motion`; the idle loop reads it from
+the state owner each phrase (`IdleMotion.pace`, `PACE_STRETCH`). **calm** stretches each arm and
+visor rhythm, the poker arm's and throttle's rests, glances away from a face and room looks by 2.5;
+**still** sends no idle arm or visor moves, no glances and no room looks, and the head only keeps
+following people; **lively** shortens those waits to 0.7. The head's following rhythm is unchanged
+at every level, and talking motion, poses and the after-drive wake are not idle pace. Synthetic
+only; how calm and still look on the robot is unseen.
+
 ## November 24: more expressive fingers and wider wrists
 
 Owner request: the fingers more expressive idle and while talking, and bigger wrist moves. Before,
