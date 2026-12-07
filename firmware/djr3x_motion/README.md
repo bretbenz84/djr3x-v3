@@ -344,6 +344,15 @@ call asks for this; Rex's own drives and the dashboard joystick still refuse wit
 `charging`. Native check: `firmware/tests/test_charger_spin.py` compiles the real
 `control.cpp` (robot build) with fake wheels.
 
+**At most 270° either way on the charger (0.2.29, owner December 6).** The net turn since the
+charger latch came on stays within `CHARGER_SPIN_MAX_DEG` (270) of the heading he was plugged in
+at; the spin slows so it stops there, and turning back is always allowed (`charger_wind.h`). The
+gyro counts the turn (the wheel encoders if it is out), only while the base is turning, so gyro
+drift at rest adds nothing. The count is zeroed on both charger edges and kept in NVS (`batt`
+namespace, key `cwind`, saved at rest after 2° of change) so a reboot on the charger still knows
+how far the cord is wound. Telemetry carries `chg_wind` (degrees, + = counter-clockwise, 0 off the
+charger) and `chg_wind_max`.
+
 **Rumble feedback** (`GAMEPAD_RUMBLE_*` in `calib.h`, master `GAMEPAD_RUMBLE_ENABLED`):
 the pad is a tactile echo of the collision avoidance — a **light buzz** entering the
 braking band (the taper just grabbed the throttle), a **strong thump** on a hard stop

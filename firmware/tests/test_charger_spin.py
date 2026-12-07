@@ -4,6 +4,9 @@ serial, and check what reaches the wheels on the charger. No hardware, serial or
 Owner, November 18: a telepresence caller may turn Rex in place while he is on the charger; a spin
 cannot pull the cord, travel can. So on the charger only the Mac's velocity drive with zero linear
 turns the wheels. Travel, finite commands and the gamepad stay locked.
+
+Owner, December 6: "turn 270 degrees max while plugged in" ... "no driving, only in-place turns".
+The net turn since plugging in stays within 270 degrees either way; turning back is always allowed.
 """
 from pathlib import Path
 import shutil
@@ -14,7 +17,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 FW = ROOT / "djr3x_motion"
 REAL = ("control.cpp", "control.h", "context.h", "protocol.h", "calib.h", "zone_envelope.h", "hal.h",
-        "drive_shaping.h", "stick_shaping.h")
+        "drive_shaping.h", "stick_shaping.h", "charger_wind.h")
 
 ARDUINO = r'''
 #pragma once
@@ -90,10 +93,20 @@ int main(int argc, char** argv) {
     run(25, [&] { ctl_drive(0.0f, 0.5f, seq++); });
     run(1, [&] { ctl_drive(0.1f, 0.5f, seq++); });
     max_lin = 0.0f;
+  } else if (!strcmp(s, "long_spin_charging") || !strcmp(s, "long_spin_unplugged")) {
+    run(1000, [&] { ctl_drive(0.0f, 0.5f, seq++); });   // 20 s: 0.5 rad/s would be 573 degrees
+  } else if (!strcmp(s, "past_limit_charging")) {
+    g_ctx.charger_wind_deg = 270.0f;
+    run(100, [&] { ctl_drive(0.0f, 0.5f, seq++); });
+  } else if (!strcmp(s, "back_from_limit_charging")) {
+    g_ctx.charger_wind_deg = 270.0f;
+    run(100, [&] { ctl_drive(0.0f, -0.5f, seq++); });
+  } else if (!strcmp(s, "long_spin_back_charging")) {
+    run(1000, [&] { ctl_drive(0.0f, -0.5f, seq++); });
   } else {
     return 2;
   }
-  printf("%.4f %.4f %.4f %d\n", max_lin, max_ang, wheel_ang, last_done);
+  printf("%.4f %.4f %.4f %d %.2f\n", max_lin, max_ang, wheel_ang, last_done, g_ctx.charger_wind_deg);
   return 0;
 }
 '''
@@ -121,7 +134,8 @@ class ChargerSpinTests(unittest.TestCase):
 
     def wheels(self, scenario):
         out = subprocess.run([str(self.binary), scenario], capture_output=True, text=True, check=True).stdout
-        max_lin, max_ang, final_ang, done = out.split()
+        max_lin, max_ang, final_ang, done, self.wound = out.split()
+        self.wound = float(self.wound)
         return float(max_lin), float(max_ang), float(final_ang), int(done)
 
     def test_a_turn_in_place_from_the_mac_turns_on_the_charger(self):
@@ -146,7 +160,24 @@ class ChargerSpinTests(unittest.TestCase):
         self.assertEqual((max_lin, max_ang), (0., 0.))
         self.assertEqual(done, 2)   # DONE_ABORTED: the cord outranks Rex's own turn.
 
+    def test_a_long_turn_on_the_charger_stops_at_270_degrees(self):
+        for scenario, sign in (("long_spin_charging", 1), ("long_spin_back_charging", -1)):
+            with self.subTest(scenario):
+                max_lin, _, final_ang, _ = self.wheels(scenario)
+                self.assertEqual((max_lin, final_ang), (0., 0.))
+                self.assertGreater(sign * self.wound, 265.)
+                self.assertLessEqual(sign * self.wound, 271.)
+
+    def test_at_the_limit_he_turns_back_but_no_further(self):
+        _, max_ang, _, _ = self.wheels("past_limit_charging")
+        self.assertEqual(max_ang, 0.)
+        _, _, final_ang, _ = self.wheels("back_from_limit_charging")
+        self.assertLess(final_ang, -.45)
+        self.assertLess(self.wound, 270.)
+
     def test_off_the_charger_driving_is_unchanged(self):
+        self.assertGreater(self.wheels("long_spin_unplugged")[2], .45)   # No turn limit unplugged.
+        self.assertEqual(self.wound, 0.)
         self.assertGreater(self.wheels("travel_unplugged")[0], .15)
         self.assertGreater(self.wheels("spin_unplugged")[2], .45)
 

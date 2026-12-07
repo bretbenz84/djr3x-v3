@@ -48,6 +48,12 @@ static volatile bool  s_set_soc_req = false;   // "batt_soc" flag (same handoff)
 static volatile float s_set_soc_pct = -1.0f;   // 0..100, valid while s_set_soc_req
 static bool s_charging = false;    // debounced on-charger state (calib.h knobs)
 static int  s_chg_ticks = 0;       // consecutive ticks toward the pending edge
+// Turn since plugged in (context.h charger_wind_deg): zeroed on both charger edges and
+// kept in NVS ("cwind") so a reboot on the charger (a USB serial open resets this board)
+// still knows how far the cord is wound. Saved only at rest and after 2° of change.
+static float s_wind_saved = 0.0f;
+static bool  s_wind_reset = false;
+static const float WIND_SAVE_DEG = 2.0f;
 static volatile bool s_chg_assert_req = false;  // "chg_assert" flag (same handoff
 static volatile bool s_chg_assert_on  = false;  // as batt_full/batt_soc)
 
@@ -107,8 +113,10 @@ void battery_init() {
   s_charging = s_prefs.getBool("chg", false);
   if (s_charging) {
     emit_log("info", "battery: charging latch restored - drive stays locked");
+    s_wind_saved = s_prefs.getFloat("cwind", 0.0f);
     LOCK_STATE();
     g_ctx.charging = true;
+    g_ctx.charger_wind_deg = s_wind_saved;
     UNLOCK_STATE();
   }
 #endif
@@ -321,6 +329,7 @@ void battery_tick() {
           s_ma_ema = current_ma;
         }
         s_chg_ticks = 0;
+        s_wind_reset = true;
         s_prefs.putBool("chg", s_charging);
         emit_event_kv("charging", "state", s_charging ? "on" : "off");
         emit_log("info", s_charging
@@ -352,6 +361,7 @@ void battery_tick() {
         s_ma_ema = current_ma;
       }
       s_chg_ticks = 0;
+      s_wind_reset = true;
       s_prefs.putBool("chg", s_charging);   // latch survives reboot (wear-safe:
                                             // writes only on plug/unplug edges)
       emit_event_kv("charging", "state", s_charging ? "on" : "off");
@@ -371,6 +381,20 @@ void battery_tick() {
   g_ctx.charging = s_charging;
   g_ctx.batt_soc = (s_soc_mah >= 0.0f)
       ? (int8_t)(100.0f * s_soc_mah / (float)BATT_CAPACITY_MAH + 0.5f) : (int8_t)-1;
+  const bool wind_reset = s_wind_reset;
+  if (wind_reset) g_ctx.charger_wind_deg = 0.0f;
+  const float wind = g_ctx.charger_wind_deg;
+  const bool wind_at_rest = fabsf(g_ctx.odom.ang) < 0.02f;
 #endif
   UNLOCK_STATE();
+#if BATT_SHUNT_MICROOHM > 0
+  if (wind_reset) {
+    s_wind_reset = false;
+    s_wind_saved = 0.0f;
+    s_prefs.putFloat("cwind", 0.0f);
+  } else if (s_charging && wind_at_rest && fabsf(wind - s_wind_saved) >= WIND_SAVE_DEG) {
+    s_wind_saved = wind;
+    s_prefs.putFloat("cwind", wind);
+  }
+#endif
 }

@@ -536,6 +536,10 @@
 // and the gamepad (stick and D-pad) stay fully locked. Cable state is inferred as
 // described below. Debounced on the 1 Hz battery tick; both edges emit a "charging" event.
 #define CHARGER_SPIN_MAX_LIN_MS  0.0001f   // a `drive` this close to zero linear is a pure spin
+// How far that spin may wind the cord (owner, 2026-12-06: "turn 270 degrees max while
+// plugged in"): the net turn since the latch came on stays within this either way of the
+// plugged-in heading; the spin slows to stop there and may always turn back (charger_wind.h).
+#define CHARGER_SPIN_MAX_DEG     270.0f
 #define BATT_CHARGE_DETECT_MA    250   // sustained charge current at/above this = on charger
 #define BATT_CHARGE_DETECT_MV  14000   // ENTER: charger holds ~14.2V (clearly above rest)
 // Owner-reported Oct 1 operating range: ~0.01 A at plugged-in taper, 1-3 A

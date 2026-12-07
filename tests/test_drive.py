@@ -44,6 +44,7 @@ class FakeBase:
         self.stuck_turns = None             # Seconds a caught spin pushes before the firmware aborts it.
         self.owner, self.state, self.charging, self.fault = 'auto', 'idle', False, None
         self.batt_mv = 12800
+        self.chg_wind = 0                   # Degrees turned since plugged in (firmware 0.2.29).
         self.tof = {'fl': 3000, 'fr': 3000, 'fl_radial': 3000, 'fr_radial': 3000, 'rl': 2000, 'rr': 2000,
                     'lf': 1500, 'lb': 1500, 'rf': 1500, 'rb': 1500}
         self.front = None                   # callable -> metres to a front obstacle, or None
@@ -254,6 +255,7 @@ class FakeBase:
                 self.emit(type='telemetry', state=self.state, owner=self.owner, fault=self.fault,
                           blocked_dir='front' if self.state == 'blocked' else 'none', odom=self.odom(),
                           tof_mm=tof, batt_mv=self.batt_mv, charging=self.charging,
+                          chg_wind=self.chg_wind if self.charging else 0, chg_wind_max=270,
                           imu={'ok': True, 'pitch': 0, 'roll': 0, 'yaw': self.theta + getattr(self, 'imu_offset', 0.)})
                 if self.matrix and grid is not None:
                     self.emit(type='tofmx', g=''.join(f'{min(max(25, v), 4095):03x}' for v in grid), rej=[4095]*8)

@@ -1988,6 +1988,36 @@ backing up held, dashboard stick still refused, travel back after unplugging); t
 (2,014, 7 skipped). Synthetic only. Full four-flag build 816,501 bytes program, 91,028 globals; the
 bare build also compiles. Build kept at `local/firmware/2026-11-18-0.2.20-charger-spin.bin`.
 
+### At most 270 degrees either way on the charger — December 6, 2026 (firmware 0.2.29)
+
+Owner: "I'd like the robot to be able to turn 270 degrees max while plugged in" ... "no driving,
+only in-place turns". Travel on the charger stays locked as on November 18; what changes is how far
+a caller's spins may wind the cord.
+
+**Firmware (`0.2.29-charger-turn-limit`, `charger_wind.h`, `control.cpp`, `battery.cpp`).** The
+control loop counts the net turn since the charger latch came on (`charger_wind_deg`, + = counter-
+clockwise) from the gyro, or the wheel encoders when the gyro is out, and only while the base is
+turning. A charger spin toward the limit is slowed to the rate that still stops by 270° at the
+turn deceleration (`accel_ang`) and is zero within 1° of it; a spin back is never limited. Both
+charger edges zero the count; it is saved in NVS at rest after 2° of change and restored with the
+charging latch, since a USB serial open resets the board. Telemetry: `chg_wind`, `chg_wind_max`.
+
+**Host.** On the charger, a caller's turn toward the limit within 2° of it is held as `cord_limit`
+(`drive.CORD_LIMIT_NEAR_DEG`) and Rex Call says "turned as far as the charging cord allows".
+
+**Checks.** `test_charger_spin.py`: a 20 s spin at 0.5 rad/s on the charger stops at 270.9° either
+way (fake wheels that follow the command instantly; the real base lags a little, so a few degrees
+more is possible); at 270° a further turn gives no motion and a turn back does; unplugged, the same
+spin keeps going. `test_gamepad_unplug.py` (real `battery.cpp`, fake NVS): the count is restored
+after a reboot on the charger, saved only at rest and after 2°, and zeroed on plug-in and unplug.
+Firmware checks 161 pass. Host: the telepresence check holds a turn at 270° as `cord_limit`, lets
+the turn back through, and drops the limit after unplugging; 2,571 changed-area checks pass
+(9 skipped). Synthetic only. Four-flag build 819,541 bytes program, 91,540 globals, kept at
+`local/firmware/2026-12-06-0.2.29-charger-turn-limit.bin`. Flashed at the owner's request: hello
+`0.2.29-charger-turn-limit`, on the charger, both 8x8 boards and all ring sensors reading,
+`chg_wind` 0 of 270; no motion commanded. Not yet run: a real call turning him to the limit, and how
+far past 270° the real base coasts.
+
 **Flashed at the owner's request.** The battery menu was stopped and the controller lock held during
 the upload. It took one attempt and all four hashes verified. Hello reported `0.2.20-charger-spin`.
 A hello-only read (no heartbeat, config or motion) showed the charging latch on at 14.38 V / +6 mA,

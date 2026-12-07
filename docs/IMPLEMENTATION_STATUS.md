@@ -1,10 +1,25 @@
 # Current implementation status
 
-Updated December 5, 2026. This is the consolidated
+Updated December 6, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## On the charger he turns at most 270° either way — December 6
+
+Owner request: on the charger a caller may still only turn him in place, and now no further than
+270° from the heading he was plugged in at, so the cord does not wind around him. Drive firmware
+0.2.29 counts the turn since plugging in (gyro, else wheels), slows the spin to stop at 270° and
+always lets him turn back; the count survives a controller reboot and resets when he is unplugged
+or plugged in again. The caller is told "turned as far as the charging cord allows".
+- **Evidence:** native firmware checks with the real control loop and battery code (161 pass), one
+  extended blocked-I/O host check (2,571 changed-area checks pass). Synthetic only.
+- **Flashed** at the owner's request: hello `0.2.29-charger-turn-limit`, on the charger, sensors up,
+  no motion commanded.
+- **Not yet on the robot:** a call turning him to the limit, and how far the real base coasts past
+  270°. Rex Call shows the raw hold name `cord_limit` until the app is rebuilt (needs Xcode).
+  ([details](DRIVE_BASE_INTEGRATION.md#at-most-270-degrees-either-way-on-the-charger--december-6-2026-firmware-0229)).
 
 ## Talking less without going quiet; calmer idle movement — December 5, run `93469838`
 

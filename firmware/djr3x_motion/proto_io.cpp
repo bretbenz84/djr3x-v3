@@ -125,14 +125,14 @@ void emit_telemetry() {
   // Snapshot under the lock, format outside it.
   MotionState st; MotionOwner ow; MotionGamepad gp; MotionFault fl;
   MotionZone z; MotionDir bd; uint32_t cs, errs; Odom od; TofMm tf; int16_t bm, bma;
-  int8_t bsoc; GamepadLive gpl; WheelDiag wd; ImuState im; EnvState ev; bool chg;
+  int8_t bsoc; GamepadLive gpl; WheelDiag wd; ImuState im; EnvState ev; bool chg; float wind;
   MagState mg;
   LOCK_STATE();
   st = g_ctx.state; ow = g_ctx.owner; gp = g_ctx.gamepad; fl = g_ctx.fault;
   z = g_ctx.zone; bd = g_ctx.blocked_dir; cs = g_ctx.cmd_seq; errs = g_ctx.errs;
   od = g_ctx.odom; tf = g_ctx.tof; bm = g_ctx.batt_mv; bma = g_ctx.batt_ma;
   bsoc = g_ctx.batt_soc; gpl = g_ctx.gp_live; wd = g_ctx.wheels; im = g_ctx.imu;
-  ev = g_ctx.env; chg = g_ctx.charging; mg = g_ctx.mag;
+  ev = g_ctx.env; chg = g_ctx.charging; mg = g_ctx.mag; wind = g_ctx.charger_wind_deg;
   UNLOCK_STATE();
 
   JsonDocument doc;
@@ -173,6 +173,8 @@ void emit_telemetry() {
   doc["batt_ma"] = bma;                  // 0 unless a motor-ranged shunt is fitted
   doc["batt_soc"] = bsoc;                // coulomb-counted %, -1 = unknown
   doc["charging"] = chg;                 // on the charger — drive locked out (calib.h)
+  doc["chg_wind"] = (int)lroundf(chg ? wind : 0.0f);   // deg turned since plugged in, + = CCW (0.2.29)
+  doc["chg_wind_max"] = (int)CHARGER_SPIN_MAX_DEG;
   doc["errs"] = errs;
   // IMU attitude (LSM6DS3). Always present (stable schema): {ok:false} when no
   // sensor answered the boot probe. Angles in degrees; yaw relative to boot heading.

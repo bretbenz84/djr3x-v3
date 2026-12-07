@@ -577,6 +577,7 @@ final class CallModel: ObservableObject {
         case "turn_path_blocked": return "no room to turn"
         case "front_clearance_unknown": return "can't see ahead"
         case "charging": return "on the charger, turning only"
+        case "cord_limit": return "turned as far as the charging cord allows"
         default: return hold
         }
     }

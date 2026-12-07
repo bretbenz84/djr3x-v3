@@ -247,6 +247,8 @@ struct MotionContext {
   EnvState    env;                     // BMP280/BME280 room climate (telemetry)
   MagState    mag;                     // QMC5883L raw axes (host-side compass)
   bool        charging = false;        // on the charger (battery.cpp) — drive locked out
+  float       charger_wind_deg = 0.0f; // net turn since plugged in, + = CCW (control.cpp counts,
+                                       // battery.cpp zeroes on plug/unplug and keeps it in NVS)
 
   uint32_t  cmd_seq   = 0;        // last applied command seq (telemetry)
   uint32_t  seq_alloc = 0;        // (unused on fw side; Mac allocates)

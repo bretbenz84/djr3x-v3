@@ -49,12 +49,14 @@ static WireMock Wire;
 ''')
             (work / "Preferences.h").write_text(r'''
 #pragma once
+#include <cstring>
+static float saved_wind = 135.0f;   // "cwind": turned 135° since plugged in, before the reboot
 struct Preferences {
   void begin(const char*, bool) {}
-  float getFloat(const char*, float d) { return d; }
+  float getFloat(const char* k, float d) { return strcmp(k, "cwind") ? d : saved_wind; }
   bool getBool(const char*, bool) { return true; }
   void putBool(const char*, bool) {}
-  void putFloat(const char*, float) {}
+  void putFloat(const char* k, float v) { if (!strcmp(k, "cwind")) saved_wind = v; }
 };
 ''')
             (work / "context.h").write_text(r'''
@@ -63,7 +65,8 @@ struct Preferences {
 #define LOCK_STATE() do {} while (0)
 #define UNLOCK_STATE() do {} while (0)
 inline float clampf(float x,float a,float b) { return x<a?a:x>b?b:x; }
-struct Context { bool charging=false; int batt_mv=-1,batt_ma=0,batt_soc=-1; };
+struct Odom { float ang=0; };
+struct Context { bool charging=false; int batt_mv=-1,batt_ma=0,batt_soc=-1; float charger_wind_deg=0; Odom odom; };
 static Context g_ctx;
 ''')
             (work / "pins.h").write_text("")
@@ -98,15 +101,26 @@ int main() {
 
   battery_init();
   assert(g_ctx.charging); // persisted charger latch survives reboot
+  assert(g_ctx.charger_wind_deg == 135.0f); // and so does how far the cord is wound
   Wire.ma=-1000; Wire.mv=14200; tick(30);
+  g_ctx.charger_wind_deg = 200.0f; g_ctx.odom.ang = 0.5f; tick();
+  assert(saved_wind == 135.0f); // not saved mid-turn
+  g_ctx.odom.ang = 0.0f; tick();
+  assert(saved_wind == 200.0f); // saved once he stops
+  g_ctx.charger_wind_deg = 201.0f; tick();
+  assert(saved_wind == 200.0f); // under 2° of change: no NVS write
+  g_ctx.charger_wind_deg = 200.0f;
   battery_request_charge_assert(false); tick();
   assert(g_ctx.charging); // still plugged in
   Wire.mv=13400; Wire.ma=150; // physically unplugged; old EMA still negative
   battery_request_charge_assert(false); tick();
   assert(!g_ctx.charging); // next tick, without EMA or 90-second wait
+  assert(g_ctx.charger_wind_deg == 0.0f && saved_wind == 0.0f); // unplugging forgets the winding
   tick(5); assert(!g_ctx.charging); // no stale-voltage re-lock
 
+  g_ctx.charger_wind_deg = 50.0f; // stale count from off the charger
   lock(); Wire.ma=-300;
+  assert(g_ctx.charger_wind_deg == 0.0f); // plugging in starts the count at zero
   battery_request_charge_assert(false); tick(); assert(g_ctx.charging);
   Wire.ma=150; Wire.mv=14200;
   battery_request_charge_assert(false); tick(); assert(g_ctx.charging);

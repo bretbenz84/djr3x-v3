@@ -249,12 +249,24 @@ class DriveControlTests(unittest.TestCase):
             self.send(-1.)
             self.tick()
         self.assertEqual((self.last_drive()['lin'], self.last_drive()['ang']), (0., 0.))   # Backing up too.
+        self.fake.chg_wind = 270   # Owner, December 6: at most 270 degrees either way while plugged in.
+        time.sleep(.05)
+        for _ in range(3):
+            self.send(0., .5)
+            self.tick()
+        self.assertEqual(self.last_drive()['ang'], 0.)
+        self.assertEqual(self.messages[-1]['held'], ['cord_limit'])
+        for _ in range(3):
+            self.send(0., -.5)
+            self.tick()
+        self.assertLess(self.last_drive()['ang'], 0.)   # Turning back unwinds the cord.
         self.fake.charging = False   # Unplugged: travel comes back without a new call.
         time.sleep(.05)
         for _ in range(3):
-            self.send(1.)
+            self.send(1., .5)
             self.tick()
         self.assertGreater(self.last_drive()['lin'], 0.)
+        self.assertGreater(self.last_drive()['ang'], 0.)   # And the turn limit goes with the cord.
 
     def test_setting_off_levels_the_head_first_and_looks_wait_while_he_rolls(self):
         robot = FakeHeadRobot()

@@ -3,6 +3,7 @@
 #include "hal.h"
 #include "drive_shaping.h"
 #include "stick_shaping.h"
+#include "charger_wind.h"
 #include <math.h>
 
 #ifndef M_PI
@@ -27,6 +28,7 @@ static inline float signf(float v) { return v >= 0.0f ? 1.0f : -1.0f; }
 // at params.accel_*; finite voice/autonomy commands used to bypass this path and hit
 // full target velocity in one control tick. Owned solely by control_tick.
 static float s_ramp_lin = 0.0f, s_ramp_ang = 0.0f;
+static ChargerWind s_wind;   // gyro anchor for counting turns on the charger (charger_wind.h)
 #endif
 
 void control_init() {
@@ -250,9 +252,16 @@ void control_tick(float dt) {
   // the cord, travel can). Everything else stays locked: any setpoint with travel in it,
   // finite commands (aborted above), the gamepad, and deliberately the R3 sensor-bypass
   // (full_override): the bypass exists to escape a false sensor block, but the cord is
-  // real. estop still outranks everything as usual.
+  // real. estop still outranks everything as usual. The spin itself stays within
+  // CHARGER_SPIN_MAX_DEG of the heading he was plugged in at (owner, 2026-12-06), slowing
+  // to stop there; turning back is always allowed (charger_wind.h).
   const bool charger_spin = c.charging && charger_allows_spin(c);
-  if (c.charging) { lin_t = 0; if (!charger_spin) ang_t = 0; }
+  if (c.charging) {
+    lin_t = 0;
+    ang_t = charger_spin
+        ? charger_wind_cap(ang_t, c.charger_wind_deg, CHARGER_SPIN_MAX_DEG, c.params.accel_ang)
+        : 0.0f;
+  }
 
   // Reflex gating: if blocked in the travel direction, zero that component — UNLESS
   // a gamepad operator is holding full-override (docs §11.4), which deliberately
@@ -325,6 +334,16 @@ void control_tick(float dt) {
   c.odom.x += c.odom.lin * cosf(c.odom.theta) * dt;
   c.odom.y += c.odom.lin * sinf(c.odom.theta) * dt;
 #endif
+
+  // Count the turn since the charger latch came on (battery.cpp zeroes it on both edges
+  // and keeps it across reboots). Only while turning, so gyro drift at rest adds nothing.
+  if (c.charging) {
+    const bool turning = fabsf(s_ramp_ang) > 1e-4f || fabsf(c.odom.ang) > CHARGER_WIND_TURNING_RADS;
+    c.charger_wind_deg = charger_wind_track(s_wind, c.charger_wind_deg, turning,
+                                            c.imu.ok, c.imu.yaw, c.odom.ang, dt);
+  } else {
+    s_wind.yaw_valid = false;
+  }
 
   // Finite-command progress.
   if (!halted && !emitDone && c.finite.kind != CMD_NONE) {

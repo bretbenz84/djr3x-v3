@@ -330,6 +330,9 @@ CONFIG = {'max_lin': OPEN_SPEED, 'max_ang': round(math.radians(60), 3), 'accel_l
 # A freshly unplugged pack can retain 13.61 V for minutes; 13.6 V reintroduced
 # the old surface-charge lockout even after firmware had released its latch.
 CHARGER_MV = 14000
+# The firmware stops a charger spin within 1° of its cord limit (charger_wind.h); within this of
+# the limit the caller is told he has turned as far as the cord allows.
+CORD_LIMIT_NEAR_DEG = 2.
 # A battery reading older than this (s) does not reach the chest's charge meter at shutdown.
 CHARGE_READING_MAX_AGE = 30.
 # Dashboard joystick (V2 Motivator console): the September planned-move speed (unchanged when
@@ -945,6 +948,13 @@ class DriveBase:
             elif lin < 0 and blocked in ('back', 'both'):
                 held.append('blocked_back')
                 lin = 0.
+            if ang and manual['turns_on_charger'] and self.on_charger(telemetry) \
+                    and math.copysign(1., ang) * (telemetry.get('chg_wind') or 0) \
+                    >= (telemetry.get('chg_wind_max') or math.inf) - CORD_LIMIT_NEAR_DEG:
+                # The base turns at most 270° either way while plugged in (owner, December 6); the
+                # firmware stops him there, and this tells the caller why. Turning back is fine.
+                held.append('cord_limit')
+                ang = 0.
             if ang:
                 arms = ARMS_TUCKED if manual['parked'] is True else ARMS
                 if not allowed_turn(math.copysign(MANUAL_TURN_CHECK_DEG, ang), telemetry, arms)[0]:
