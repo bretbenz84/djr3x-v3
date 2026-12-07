@@ -313,13 +313,33 @@ class DriveSessionTests(MemoryFixture):
         self.assertTrue(any('cancelled' in n for n in notes if 'Drive controller receipt' in n))
 
     def test_unavailable_drive_is_offered_as_a_reason_not_a_tool_failure(self):
-        self.setup_drive(drive_call(step('turn', degrees=90.)), followup='I am plugged in, so I will stay put.')
+        self.setup_drive(drive_call(step('move', meters=.5)), followup='The gamepad has the wheels.')
+        self.fake.owner = 'manual'
+        settle()
+        delivery = self.turn('Come forward a bit.')
+        self.assertEqual(self.brain.snapshots[0].context['drive']['unavailable_reason'], 'gamepad_in_control')
+        self.assertEqual(delivery.completed_text, ['The gamepad has the wheels.'])
+        self.assertFalse(any(c['cmd'] in {'turn', 'move'} for c in self.fake.commands))
+
+    def test_on_the_charger_a_requested_turn_runs_and_travel_is_refused(self):
+        # Owner, December 6 (run 3053748c): "Hey, can you turn to face me, please?" on the charger was refused.
+        self.setup_drive(drive_call(step('turn', degrees=90.)), followup='Turned.')
         self.fake.charging = True
         settle()
-        delivery = self.turn('Turn left.')
-        self.assertEqual(self.brain.snapshots[0].context['drive']['unavailable_reason'], 'charging')
-        self.assertEqual(delivery.completed_text, ['I am plugged in, so I will stay put.'])
-        self.assertFalse(any(c['cmd'] == 'turn' for c in self.fake.commands))
+        self.turn('Turn left.')
+        drive = self.brain.snapshots[0].context['drive']
+        self.assertTrue(drive['available'])
+        self.assertEqual(drive['on_charger']['allowed_steps'], ['turn', 'face'])
+        self.assertIn('270 degrees', drive['on_charger']['meaning'])
+        self.assertTrue(any(c['cmd'] == 'turn' for c in self.fake.commands))
+        self.assertFalse(any(c['cmd'] == 'move' for c in self.fake.commands))
+
+    def test_on_the_charger_a_plan_that_travels_is_rejected_before_motion(self):
+        self.setup_drive(drive_call(step('turn', degrees=90.), step('move', meters=.5)), followup='Plugged in.')
+        self.fake.charging = True
+        settle()
+        self.turn('Turn left and come here.')
+        self.assertFalse(any(c['cmd'] in {'turn', 'move'} for c in self.fake.commands))
 
     def test_a_silent_depth_matrix_is_told_and_he_still_drives(self):
         # November 14 (c85e39dc): both matrices stopped answering and the wheels were locked out all run.

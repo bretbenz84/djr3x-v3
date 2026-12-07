@@ -88,7 +88,17 @@ int main(int argc, char** argv) {
     run(50, [&] { ctl_manual_drive(0.0f, 0.5f, 0.0f); });
   } else if (!strcmp(s, "finite_turn_charging")) {
     ctl_turn(90.0f, 60.0f, seq++);
+    run(250, [] {});
+  } else if (!strcmp(s, "finite_move_charging")) {
+    ctl_move(0.5f, 0.2f, seq++);
     run(50, [] {});
+  } else if (!strcmp(s, "dpad_turn_charging")) {
+    ctl_manual_turn(90.0f, 60.0f);
+    run(50, [] {});
+  } else if (!strcmp(s, "finite_turn_to_limit_charging")) {
+    g_ctx.charger_wind_deg = 200.0f;
+    ctl_turn(180.0f, 60.0f, seq++);
+    run(500, [] {});
   } else if (!strcmp(s, "spin_then_travel_charging")) {
     run(25, [&] { ctl_drive(0.0f, 0.5f, seq++); });
     run(1, [&] { ctl_drive(0.1f, 0.5f, seq++); });
@@ -153,12 +163,28 @@ class ChargerSpinTests(unittest.TestCase):
         max_lin, _, final_ang, _ = self.wheels("spin_then_travel_charging")
         self.assertEqual((max_lin, final_ang), (0., 0.))
 
-    def test_the_gamepad_and_finite_turns_stay_locked_on_the_charger(self):
-        max_lin, max_ang, _, _ = self.wheels("gamepad_spin_charging")
-        self.assertEqual((max_lin, max_ang), (0., 0.))
+    def test_the_gamepad_and_finite_moves_stay_locked_on_the_charger(self):
+        for scenario in ("gamepad_spin_charging", "dpad_turn_charging", "finite_move_charging"):
+            with self.subTest(scenario):
+                max_lin, max_ang, _, done = self.wheels(scenario)
+                self.assertEqual((max_lin, max_ang), (0., 0.))
+                if scenario != "gamepad_spin_charging":
+                    self.assertEqual(done, 2)   # DONE_ABORTED: the cord outranks a move or a D-pad turn.
+
+    def test_rex_s_own_turn_runs_on_the_charger(self):
+        # Owner, December 6: "Hey, can you turn to face me?" on the charger was refused.
         max_lin, max_ang, _, done = self.wheels("finite_turn_charging")
-        self.assertEqual((max_lin, max_ang), (0., 0.))
-        self.assertEqual(done, 2)   # DONE_ABORTED: the cord outranks Rex's own turn.
+        self.assertEqual(max_lin, 0.)
+        self.assertGreater(max_ang, .5)
+        self.assertEqual(done, 0)   # DONE_COMPLETED
+        self.assertGreater(self.wound, 80.)
+
+    def test_rex_s_own_turn_stops_at_the_cord_limit(self):
+        max_lin, _, final_ang, done = self.wheels("finite_turn_to_limit_charging")
+        self.assertEqual((max_lin, final_ang), (0., 0.))
+        self.assertEqual(done, 1)   # DONE_BLOCKED: turned as far as the cord allows.
+        self.assertGreater(self.wound, 265.)
+        self.assertLessEqual(self.wound, 271.)
 
     def test_a_long_turn_on_the_charger_stops_at_270_degrees(self):
         for scenario, sign in (("long_spin_charging", 1), ("long_spin_back_charging", -1)):

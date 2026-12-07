@@ -425,6 +425,9 @@ class CoreState:
             raise ValueError('DriveUnavailable')
         if not drive.get('available'):
             raise ValueError('DriveUnavailable:' + str(drive.get('unavailable_reason')))
+        charger = drive.get('on_charger')
+        if charger and any(raw.get('action') not in charger['allowed_steps'] for raw in call.arguments.get('steps') or ()):
+            raise ValueError('OnChargerTurnsOnly')   # Owner, December 6: in place, nothing that travels.
         if self.store.revision != context['state_revision']:
             raise ValueError('StaleStateRevision')
         origin = drive['origin']

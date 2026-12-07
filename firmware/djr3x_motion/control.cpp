@@ -108,13 +108,14 @@ static MotionDir finite_travel_dir(const FiniteCmd& f) {
   }
 }
 
-// On the charger, the one motion allowed (calib.h "Charging lockout"): the Mac's own
-// velocity drive asking for a turn with no travel at all. The host sends exactly 0 for
-// linear when it means a spin; anything else is travel and stays locked. Caller holds
-// the state lock.
+// On the charger, the one motion allowed (calib.h "Charging lockout"): a turn in place
+// from the Mac. Its velocity drive with exactly 0 linear (a telepresence caller's stick,
+// November 18) or its finite `turn` (Rex's own turns, December 6). Anything with travel
+// stays locked, and so does the gamepad. Caller holds the state lock.
 static bool charger_allows_spin(const MotionContext& c) {
-  return c.owner == OWNER_AUTO && c.cmd_mode == CMD_DRIVE &&
-         fabsf(c.setpoint.lin) < CHARGER_SPIN_MAX_LIN_MS;
+  if (c.owner != OWNER_AUTO) return false;
+  if (c.cmd_mode == CMD_TURN) return c.finite.kind == CMD_TURN;
+  return c.cmd_mode == CMD_DRIVE && fabsf(c.setpoint.lin) < CHARGER_SPIN_MAX_LIN_MS;
 }
 
 static float wrap_deg(float d) {
@@ -182,8 +183,10 @@ void control_tick(float dt) {
   }
 
   // Charging lockout (calib.h "Charging lockout"): on the charger, an in-flight
-  // finite command terminates once with done:aborted — the cord outranks it.
-  if (!halted && !emitDone && c.charging && c.finite.kind != CMD_NONE) {
+  // finite command terminates once with done:aborted — the cord outranks it. The Mac's
+  // own turn in place is the exception (December 6); it stops at the cord limit below.
+  if (!halted && !emitDone && c.charging && c.finite.kind != CMD_NONE &&
+      !(c.owner == OWNER_AUTO && c.finite.kind == CMD_TURN)) {
     emitDone = true; dres = DONE_ABORTED; dseq = c.finite.seq; dodom = c.odom;
     c.finite = FiniteCmd();
     c.cmd_mode = CMD_NONE;
@@ -258,9 +261,17 @@ void control_tick(float dt) {
   const bool charger_spin = c.charging && charger_allows_spin(c);
   if (c.charging) {
     lin_t = 0;
+    const float asked = ang_t;
     ang_t = charger_spin
         ? charger_wind_cap(ang_t, c.charger_wind_deg, CHARGER_SPIN_MAX_DEG, c.params.accel_ang)
         : 0.0f;
+    // A finite turn that has reached the cord limit ends there with done:blocked, so the
+    // Mac hears at once that he turned as far as the cord allows.
+    if (charger_spin && c.cmd_mode == CMD_TURN && asked != 0.0f && ang_t == 0.0f && !emitDone) {
+      emitDone = true; dres = DONE_BLOCKED; dseq = c.finite.seq; dodom = c.odom;
+      c.finite = FiniteCmd();
+      c.cmd_mode = CMD_NONE;
+    }
   }
 
   // Reflex gating: if blocked in the travel direction, zero that component — UNLESS

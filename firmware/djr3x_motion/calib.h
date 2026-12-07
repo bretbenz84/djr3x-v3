@@ -532,8 +532,9 @@
 // (+ = discharging). While charging the base never travels — not autonomy, not the
 // gamepad, not the R3 sensor-bypass. The one exception (owner, 2026-11-18, for
 // telepresence callers): the Mac's `drive` with linear under CHARGER_SPIN_MAX_LIN_MS
-// still turns in place, since a spin cannot pull the cord. Finite turn/move commands
-// and the gamepad (stick and D-pad) stay fully locked. Cable state is inferred as
+// still turns in place, since a spin cannot pull the cord; since 2026-12-06 so does the
+// Mac's finite `turn` (Rex's own "turn to face me"). Finite moves and the gamepad (stick
+// and D-pad) stay fully locked. Cable state is inferred as
 // described below. Debounced on the 1 Hz battery tick; both edges emit a "charging" event.
 #define CHARGER_SPIN_MAX_LIN_MS  0.0001f   // a `drive` this close to zero linear is a pure spin
 // How far that spin may wind the cord (owner, 2026-12-06: "turn 270 degrees max while

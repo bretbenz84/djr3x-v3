@@ -2018,6 +2018,31 @@ the turn back through, and drops the limit after unplugging; 2,571 changed-area 
 `chg_wind` 0 of 270; no motion commanded. Not yet run: a real call turning him to the limit, and how
 far past 270° the real base coasts.
 
+**It did not cover asking Rex himself (run `3053748c`, firmware 0.2.30).** Owner, the same evening:
+"It didn't work. See the last log." He said "Hey, can you turn to face me, please?" on the charger; the
+Mac offered no wheels (`drive_availability` `charging`), the drive plan was rejected
+(`DriveUnavailable:charging`) and Rex said the wheels are locked while charging. Only a telepresence
+caller's stick had been let through; his own turns were refused on the Mac and aborted in the
+firmware. Now:
+- Firmware `0.2.30-charger-own-turns`: the Mac's finite `turn` runs on the charger within the same
+  270° and ends `done:blocked` at the limit; finite `move`, D-pad turns and the stick stay locked.
+- Host: for a person's request on the charger the drive is offered with `on_charger` (turn and face
+  steps only, the degrees turned so far, the limit). The state owner rejects any other step
+  (`OnChargerTurnsOnly`), and the drive owner refuses a plan with one (`charging`). Each turn on the
+  charger is a plain spin (no bank or back-up) chosen by `drive.charger_turn`: as asked, or the other
+  way round to the same heading if that keeps within 265° (5° left for the firmware's stop), or the
+  part of a full spin that fits; with nothing left that way the step is `blocked` / `cord_limit`. A
+  firmware stop at the limit is reported as `cord_limit`. His own plans (`self_initiated`) still wait
+  for unplugging.
+- Checks: firmware 163 pass (his own turn runs and completes on the charger, stops at 265-271° with
+  `done:blocked`, a finite move and a D-pad turn still abort). Host full suite 2,576 pass (9 skipped):
+  a requested turn on the charger reaches the wheels, a plan with a move is rejected before motion,
+  his own plans stay refused, a turn that would pass the limit goes the other way round. Synthetic only.
+- Flashed at the owner's request: hello `0.2.30-charger-own-turns`, on the charger, both 8x8 boards
+  ready, `chg_wind` 0; no motion commanded. Build kept at
+  `local/firmware/2026-12-06-0.2.30-charger-own-turns.bin`. Not yet run: asking him to turn on the
+  charger.
+
 **Flashed at the owner's request.** The battery menu was stopped and the controller lock held during
 the upload. It took one attempt and all four hashes verified. Hello reported `0.2.20-charger-spin`.
 A hello-only read (no heartbeat, config or motion) showed the charging latch on at 14.38 V / +6 mA,

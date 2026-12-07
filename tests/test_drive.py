@@ -9,7 +9,7 @@ import unittest
 
 from r3x.contracts import Cancellation, Capture, ToolCall, Transcript
 from r3x.drive import (DriveBase, DrivePlan, DriveStep, Flinch, Radar, LIMITS, CONFIG, PERSON_SLOW_WITHIN_M, PERSON_SPEED,
-                       SENSOR_GRACE_S, SENSOR_WAIT_S, BLIND_SPEED)
+                       SENSOR_GRACE_S, SENSOR_WAIT_S, BLIND_SPEED, charger_turn)
 from r3x.drive_space import (allowed_turn, clearance, face_range, image_bearing, matrix_sectors,
                              move_allowance, open_directions, radar_bodies, FACE_WIDTH, HALF_FOV)
 from r3x.adapters.esp32 import seam_merge
@@ -693,6 +693,41 @@ class DriveOwnerTests(unittest.TestCase):
         self.assertEqual(self.drive.availability(), (True, None))
         receipt = self.drive.execute(plan(DriveStep('move', meters=.3), clock=self.clock), Cancellation())
         self.assertEqual(receipt.status, 'completed')
+
+    def test_on_the_charger_his_own_turn_runs_in_place_within_the_cord_limit(self):
+        # Owner, December 6: "I'd like the robot to be able to turn 270 degrees max while plugged in" ...
+        # "no driving, only in-place turns".
+        self.start()
+        self.fake.charging = True
+        settle()
+        receipt = self.drive.execute(plan(DriveStep('turn', degrees=60.), clock=self.clock), Cancellation())
+        self.assertEqual(receipt.status, 'completed')
+        turns = [c for c in self.fake.commands if c['cmd'] == 'turn']
+        self.assertGreater(turns[-1]['deg'], 0.)
+        self.assertFalse(any(c['cmd'] == 'move' or c['cmd'] == 'drive' and c['lin'] for c in self.fake.commands))
+        self.fake.chg_wind = 230   # Left would wind past 270: he goes the other way round to the same heading.
+        settle()
+        receipt = self.drive.execute(plan(DriveStep('turn', degrees=60.), clock=self.clock), Cancellation())
+        self.assertLess([c for c in self.fake.commands if c['cmd'] == 'turn'][-1]['deg'], -250.)
+        self.assertIn('other way round', receipt.steps[0]['cord_limit'])
+
+    def test_on_the_charger_travel_and_his_own_plans_stay_refused(self):
+        self.start()
+        self.fake.charging = True
+        settle()
+        receipt = self.drive.execute(plan(DriveStep('turn', degrees=60.), DriveStep('move', meters=.3),
+                                          clock=self.clock), Cancellation())
+        self.assertEqual((receipt.status, receipt.reason), ('refused', 'charging'))
+        offered = self.drive.context('self_initiated')
+        self.assertEqual((offered['available'], offered['unavailable_reason']), (False, 'charging'))
+        self.assertFalse(any(c['cmd'] in {'turn', 'move'} for c in self.fake.commands))
+
+    def test_charger_turn_picks_the_way_round_that_keeps_the_cord(self):
+        self.assertEqual(charger_turn(90., 0, 270), 90.)
+        self.assertEqual(charger_turn(90., 200, 270), -270.)      # Same heading, unwinding.
+        self.assertEqual(charger_turn(-90., 268, 270), -90.)
+        self.assertEqual(charger_turn(360., 0, 270), 265.)        # A full spin is cut short.
+        self.assertIsNone(charger_turn(360., 265, 270))           # Nothing left that way.
 
     def test_charger_voltage_backstop_refuses_even_before_firmware_latches(self):
         self.start()

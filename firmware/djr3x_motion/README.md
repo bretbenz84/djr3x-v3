@@ -353,6 +353,11 @@ namespace, key `cwind`, saved at rest after 2° of change) so a reboot on the ch
 how far the cord is wound. Telemetry carries `chg_wind` (degrees, + = counter-clockwise, 0 off the
 charger) and `chg_wind_max`.
 
+**Rex's own turns on the charger (0.2.30, owner December 6).** 0.2.29 still aborted the Mac's finite
+`turn` on the charger, so "turn to face me" asked of Rex himself was refused (run `3053748c`). Now a
+finite `turn` from the Mac runs on the charger under the same 270° limit and ends `done:blocked` when
+it reaches it. Finite `move`, D-pad turns and the stick stay locked.
+
 **Rumble feedback** (`GAMEPAD_RUMBLE_*` in `calib.h`, master `GAMEPAD_RUMBLE_ENABLED`):
 the pad is a tactile echo of the collision avoidance — a **light buzz** entering the
 braking band (the taper just grabbed the throttle), a **strong thump** on a hard stop

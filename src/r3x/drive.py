@@ -333,6 +333,30 @@ CHARGER_MV = 14000
 # The firmware stops a charger spin within 1° of its cord limit (charger_wind.h); within this of
 # the limit the caller is told he has turned as far as the cord allows.
 CORD_LIMIT_NEAR_DEG = 2.
+# Owner, December 6: on the charger Rex's own turn and face steps run too (the voice request "turn to face
+# me" was refused); nothing that travels. A turn is planned to end this far inside the cord limit, the
+# rest left for the firmware's own stop.
+CHARGER_STEPS = ('turn', 'face')
+CORD_PLAN_MARGIN_DEG = 5.
+ON_CHARGER_MEANING = ('He is on the charger: he can turn in place (turn and face steps) but not drive anywhere. '
+                      'The charging cord lets him turn at most {limit} degrees either way from where he was plugged '
+                      'in; he has turned {wound} degrees ({side}) so far. A turn that would pass the limit goes the '
+                      'other way round to the same heading.')
+
+
+def charger_turn(degrees, wound, limit, margin=CORD_PLAN_MARGIN_DEG):
+    """The turn (degrees, + = left) that ends at the same heading as degrees while keeping the net turn since
+    plugging in (wound, + = left) within limit - margin: degrees itself, or the other way round. None when
+    neither fits and no part of the turn does either; otherwise the most of it that fits (a person's
+    "spin around twice")."""
+    bound = limit - margin
+    other = degrees - math.copysign(360., degrees) if MIN_TURN <= abs(degrees) <= 360. - MIN_TURN else None
+    options = [degrees] + ([other] if other is not None else [])
+    for option in options:
+        if abs(wound + option) <= bound:
+            return option
+    part = math.copysign(max(0., bound - math.copysign(1., degrees) * wound), degrees)
+    return part if abs(part) >= MIN_TURN else None
 # A battery reading older than this (s) does not reach the chest's charge meter at shutdown.
 CHARGE_READING_MAX_AGE = 30.
 # Dashboard joystick (V2 Motivator console): the September planned-move speed (unchanged when
@@ -380,6 +404,8 @@ UNAVAILABLE_MEANINGS = {
     'gamepad_in_control': ('Someone has the wheels on the gamepad; they come back 4 seconds after the pad is let go, '
                            'or with its Start button.'),
     'charging': 'He is on the charger, and the controller locks the wheels while charging. Unplug to drive.',
+    'cord_limit': ('He is on the charger and has turned as far as its cord allows that way (270 degrees from where '
+                   'he was plugged in); he can still turn back the other way.'),
     'controller_estop': 'The emergency stop is on (the gamepad B button); Start on the gamepad clears it.',
     'controller_comms_lost': ('The drive controller lost contact with Rex and stopped the wheels as a safety '
                               'measure; it usually recovers within a second.'),
@@ -1112,6 +1138,15 @@ class DriveBase:
         """The controller's charger latch, or the pack at full-charge voltage."""
         return bool(telemetry.get('charging')) or (telemetry.get('batt_mv') or 0) >= CHARGER_MV
 
+    def charger_turns(self, now=None):
+        """{'turned_deg', 'limit_deg'} while on the charger (only turning in place), else None. The firmware
+        counts the turn since plugging in (0.2.29); an older one that does not is taken as unwound at 270."""
+        telemetry, _ = self.link.snapshot()
+        if not telemetry or not self.on_charger(telemetry):
+            return None
+        return {'turned_deg': int(round(telemetry.get('chg_wind') or 0)),
+                'limit_deg': int(telemetry.get('chg_wind_max') or 270)}
+
     def availability(self, now=None, *, turns_on_charger=False):
         """(ok, reason). turns_on_charger: the charger alone does not refuse, for a driver that
         then holds all travel and only turns in place (a telepresence caller, owner November 18)."""
@@ -1258,7 +1293,8 @@ class DriveBase:
         """Robot-relative targets and clearance for the conversation model. speaker_person is
         who the state owner identified as speaking (acoustic or inferred), for the face fallback."""
         now = self.clock()
-        ok, reason = self.availability(now)
+        # On the charger only a person's request turns him (December 6); his own plans wait for unplugging.
+        ok, reason = self.availability(now, turns_on_charger=origin == 'requested')
         if origin=='self_initiated' and self._pose_held():
             ok, reason = False, 'human_pose_held'
         if ok and origin=='self_initiated' and now < self._errand_until:
@@ -1332,6 +1368,12 @@ class DriveBase:
                    'sensor_recovering': SENSOR_RECOVERING_MEANING.format(reason=reason, wait=int(SENSOR_WAIT_S))
                    } if recovering else {
                    'available': ok, 'unavailable_reason': reason, 'unavailable_meaning': unavailable_meaning(reason)}
+        charger = self.charger_turns(now) if ok else None
+        if charger:
+            offered['on_charger'] = {**charger, 'allowed_steps': list(CHARGER_STEPS),
+                                     'meaning': ON_CHARGER_MEANING.format(
+                                         limit=charger['limit_deg'], wound=abs(charger['turned_deg']),
+                                         side='left' if charger['turned_deg'] >= 0 else 'right')}
         return {**offered,
                 'clearance_m': {k: (round(v, 1) if isinstance(v, float) else v) for k, v in space.items() if k != 'health'},
                 'clearance_meaning': GUIDE['drive.clearance_m'],
@@ -1611,6 +1653,21 @@ class DriveBase:
         is refused or stalls banks if the front is open, else backs up and spins once more."""
         telemetry = self._telemetry()
         row = {'action': 'turn', 'requested_deg': round(degrees, 1)}
+        on_charger = self.on_charger(telemetry)
+        if on_charger:
+            # On the charger (owner, December 6): a turn in place only, no bank or back-up, and within
+            # the cord's limit, going the other way round when that reaches the same heading.
+            bank = escape = False
+            wound, limit = telemetry.get('chg_wind') or 0, telemetry.get('chg_wind_max') or 270
+            fitted = charger_turn(degrees, wound, limit)
+            if fitted is None:
+                row.update(status='blocked', reason='cord_limit', turned_deg=0., cord_turned_deg=round(wound))
+                self._step_trace(row)
+                return row
+            if fitted != degrees:
+                row['cord_limit'] = ('went the other way round' if math.copysign(1., fitted) != math.copysign(1., degrees)
+                                     else 'cut short') + f' (turned {round(wound)} degrees since plugged in)'
+                degrees = fitted
         if bank and escape and abs(degrees) >= BANK_FROM_DEG:
             space = self.space()
             if (space['rear_m'] is None or space['rear_m'] < BANK_REAR_M) and self._bank_room(space, degrees):
@@ -1662,6 +1719,8 @@ class DriveBase:
         status, reason, _ = self._finite({'cmd': 'turn', 'deg': round(command, 1), 'rate': rate},
                                          max(8., abs(allowed)/rate + 8.), cancel, guard=stalled)
         row.update(commanded_deg=round(allowed, 1), status=status, reason=note if status == 'completed' else reason)
+        if on_charger and status == 'blocked':
+            row['reason'] = 'cord_limit'   # The firmware stops a charger turn at the cord's limit.
         measured = odom = None
         held = status in {'blocked', 'aborted'}
         if (status == 'completed' and verify or held) and before is not None and abs(allowed) <= 170:
@@ -3936,7 +3995,9 @@ class DriveBase:
         step_started = self.clock()
         try:
             self._halt.clear()
-            ok, reason = self.availability()
+            ok, reason = self.availability(turns_on_charger=plan.origin == 'requested')
+            if ok and self.charger_turns() and any(step.action not in CHARGER_STEPS for step in plan.steps):
+                ok, reason = False, 'charging'   # On the charger he turns in place, nothing more.
             if plan.origin=='self_initiated' and self._pose_held():
                 ok, reason = False, 'human_pose_held'
             if ok and plan.origin=='self_initiated' and self.clock() < self._errand_until:
@@ -3968,7 +4029,7 @@ class DriveBase:
                 self._pace = PACE.get(step.pace, 1.)
                 self._turn_moved = 0.
                 self._speeds = RollSpeeds()
-                ok, reason = self.availability()
+                ok, reason = self.availability(turns_on_charger=plan.origin == 'requested' and step.action in CHARGER_STEPS)
                 if not ok and self.recovering(reason):
                     # Between steps the plan's age no longer matters: he is already under way.
                     ok, reason = self._await_sensors(reason, cancel, self.clock() + SENSOR_WAIT_S)
