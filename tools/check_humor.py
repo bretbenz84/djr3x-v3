@@ -112,6 +112,14 @@ SCENARIOS = {
                  ('wait', 240),
                  "I slept until eleven this morning.",
                  "Okay, that's fair."),
+    # December 6 (9e1af4dc): after a writer batch about the chair, "Why did you turn away from me?" and "You turned
+    # away from me. I'm right here." each got another chair joke instead of an answer. The last two lines are talk.
+    'turned_away': ("Hey Rex, it's Sam.",
+                    "That brown chair? It's been here all along.",
+                    "Why did you turn away from me?",
+                    "You turned away from me. I'm right here.",
+                    "Anyway, I started a new prescription and I'm losing weight.",
+                    "Why would the scale panic?"),
     'serious': ("Hi Rex.",
                 "My grandmother passed away last week.",
                 "We were really close.",

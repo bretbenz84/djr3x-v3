@@ -68,9 +68,9 @@ GUIDE = {
                         'brief camera gaps; not proof they are visible now or that they spoke.'),
     'drive': ('Robot-relative bearings, positive = left. Face/object bearings come from the head camera '
               '(approximate, re-measured with the neck centered when a step runs). Radar bodies are moving '
-              'bodies seen by the base radar ring: where to look, not who. speaker is where the last located '
-              'voice came from, kept relative to where the base faces now as it turns (heard_seconds_ago is its '
-              'age). Clearance is what base sensors report now; Rex remembers what the range sensors saw around '
+              'bodies seen by the base radar ring: where to look, not who. speaker is the person who just '
+              'spoke, offered only while the camera sees their recognized face (the microphones never set a '
+              'direction to turn). Clearance is what base sensors report now; Rex remembers what the range sensors saw around '
               'him for about a minute (no floor plan or house map). path.direct_approach blocked_early means a '
               'straight approach will stop at an obstacle first.'),
     'drive.clearance_m': ('Nearest time-of-flight return in meters by direction, measured now. path_m is what the '

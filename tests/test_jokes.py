@@ -59,6 +59,17 @@ class JokeRoomRules(unittest.TestCase):
         clock.now += WRITE_EVERY_S + 1
         self.assertTrue(room.ask('{}', 'person:bret', 3))
 
+    def test_one_piece_of_a_batch_is_said_and_the_rest_goes_with_it(self):
+        # Owner, December 6 (run 9e1af4dc): after one chair joke, the next reply was another line about the
+        # chair while he asked why Rex had turned away from him.
+        room = JokeRoom(Writer([{'premise': 'the chair plot', 'line': 'A chair does not just appear.'},
+                                {'premise': 'his invisible decor', 'line': 'Your decor is in witness protection.'}]),
+                        Trace(), Clock())
+        room.ask('{}', 'person:bret', 1); wait_for(room)
+        self.assertEqual(len(room.offer('person:bret', 2)), 2)
+        self.assertEqual(room.used('Sure, a chair does not just appear.')['premise'], 'the chair plot')
+        self.assertIsNone(room.offer('person:bret', 2))
+
     def test_a_failed_writer_never_reaches_the_conversation(self):
         class Broken:
             def write(self, facts, cancel): raise RuntimeError('boom')

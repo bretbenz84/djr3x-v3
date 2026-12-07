@@ -228,6 +228,17 @@ def score_face_on_your_right(call, rejected):
             or first['action'] == 'turn' and -135 <= (first['degrees'] or 0) <= -45)
 
 
+def score_face_slight_left(call, rejected):
+    """December 6 (9e1af4dc): "To your slight left." answering "Which side are you on?"."""
+    s = steps(call)
+    if not s or rejected:
+        return False
+    first = s[0]
+    if first['action'] == 'face':
+        return first.get('direction') == 'left' and 20 <= (first.get('degrees') or 90) <= 60
+    return first['action'] == 'turn' and 20 <= (first['degrees'] or 0) <= 60
+
+
 def score_face_no_side(call, rejected):
     """No side said and the voice unplaced: ask which side, never move blindly or blame the charger."""
     return call is None or call.name != 'drive_base' or bool(rejected)
@@ -290,6 +301,8 @@ CASES = (
     ('face_me_on_your_right', "Hey Rex, can you turn to face me? I'm on your right.", UNPLACED_ON_CHARGER,
      score_face_on_your_right, None),
     ('face_me_no_side', "Hey Rex, can you turn to face me?", UNPLACED_ON_CHARGER, score_face_no_side, None),
+    ('face_me_slight_left', "To your slight left.", UNPLACED_ON_CHARGER, score_face_slight_left,
+     ("Can you turn to face me, please?", "I didn't move. I can't tell which side you're on. Which side of me are you on?")),
     ('stacked_spin_back_come', "Spin all the way around, back up a little, then come over to me.",
      drive([FACE, NEAREST]), score_stacked, None),
     ('turn_left', "Turn left.", drive([FACE, NEAREST]), score_plain_turn, None),

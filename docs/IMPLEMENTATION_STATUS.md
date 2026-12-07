@@ -6,6 +6,20 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Turning to face: what a person says, then the camera, never the microphones — December 6, run `9e1af4dc`
+
+Owner: Rex turned away from him, answered late with jokes, and could not face him on "to your slight left";
+"the mic is unreliable, spoken directions should take precedence". The microphone's one reading (64°
+right) turned him away while the owner sat recognized in view. Now the wheels never turn by what the
+microphones hear: the speaker is their recognized face (found again when the step runs), and a side a
+person says ("on your right", "slight left") is always turned to first. The late replies were the joke
+writer's two chair lines said in the next two replies; now one line from each batch is said and the rest
+dropped (the writer keeps its first place). [Details](DRIVE_BASE_INTEGRATION.md).
+- **Paid probes** (OpenAI, synthetic; under about $1 estimated from token counts, humor runs included): "slight left" turned left 3 of 3;
+  the text-only humor probes did not reproduce the first late reply (old and new wording both answered
+  "Why did you turn away from me?"), so the reply wording was left as it was.
+- **Not yet on the robot.**
+
 ## On the charger he turns at most 270° either way — December 6
 
 Owner request: on the charger he may turn in place, never travel, and no further than 270° from the

@@ -447,8 +447,8 @@ SENSOR_RECOVERING_MEANING = (
 # voice was not placed, Rex said the wheels were locked by the charger).
 REJECTION_MEANINGS = {
     'SpeakerNotPlaced': (
-        'Rex could not tell where the person is: no face of theirs is in view and the microphones could not place '
-        'their voice. Nothing else stopped it: not the charger, not the wheels. If they said which side they are '
+        'Rex could not tell where the person is: no face of theirs is in view, and he does not turn by what his '
+        'microphones hear. Nothing else stopped it: not the charger, not the wheels. If they said which side they are '
         'on, send face speaker again with direction set to that side (left, right, or backward for behind); '
         'otherwise ask them which side they are on.'),
     'OnChargerTurnsOnly': (
@@ -458,8 +458,8 @@ REJECTION_MEANINGS = {
         'That target is not among drive.targets right now. Nothing else stopped it: not the charger, not the wheels.'),
 }
 SPEAKER_UNPLACED_MEANING = (
-    'Whoever just spoke cannot be placed now (no face of theirs in view, and the microphones could not tell the '
-    'direction), so speaker is not a target. Only when someone asks you to face or turn to them: use face target '
+    'Whoever just spoke is not in view as a face you recognize (Rex never turns by what his microphones hear), so '
+    'speaker is not a target. Only when someone asks you to face or turn to them: use face target '
     'speaker with direction set to the side they said they are on ("I\'m on your right": right; behind you: '
     'backward), and Rex turns that way and faces whoever is there; if they have not said where they are, ask which '
     'side. Otherwise this changes nothing.')
@@ -1356,10 +1356,10 @@ class DriveBase:
         # turn (September 27: with no face visible the model silently dropped "come to me").
         targets.append({'target_id': 'nearest_person', 'kind': 'nearest_person', 'visible_now': bool(faces),
                         'where': 'largest visible face, resolved when the step runs' if faces else
-                                 'nobody in view now; on your own you look only toward a voice from the last few seconds '
-                                 'or a radar body, never around the room, and with neither it does not move' if origin == 'self_initiated' else
+                                 'nobody in view now; on your own you look only toward a radar body, never around the '
+                                 'room, and without one it does not move' if origin == 'self_initiated' else
                                  'nobody in view now; facing or approaching it looks for the person first '
-                                 '(toward the last voice, radar bodies, then around); right after a turn they asked '
+                                 '(radar bodies, then around); right after a turn they asked '
                                  'for ("turn left and come to me") it rolls straight ahead looking for them instead'})
         for row in (self.objects() if self.objects else ())[:8]:
             bearing = self._seen_bearing(row)
@@ -1472,35 +1472,25 @@ class DriveBase:
         return wrap(self._voice['heading'] - facing)
 
     def _speaker_target(self, now, heard, faces, bodies, person):
-        """Where whoever just spoke is, from the camera, the microphone and the radar together.
+        """Where whoever just spoke is: their own recognized face in view, or nothing.
 
-        Owner, October 20: remembering the last voice's direction for two minutes is the wrong method; it
-        sent him toward Jeremy, who had spoken from behind 70 s earlier, when the array could not place
-        Bret. November 16 (dc1543d7): "What are you doing, Rex?" from the next room, unplaced, spun him 169
-        degrees toward where the owner had spoken 100 s before. The speaker's own recognized face comes
-        first; then this utterance's bearing, or the last few seconds' from the same person, each refined
-        to a face or a radar body that agrees with it (_note_voice). Otherwise nothing: an unplaced voice
-        gives no direction to turn."""
+        Owner, December 6 (run 9e1af4dc): "the mic is unreliable, spoken directions should take precedence".
+        He sat recognized in the middle of the view while the head moved; the face could not be placed that
+        instant, the microphone's 64 degrees right won, and Rex turned away from him. The wheels no longer
+        turn by what the microphones hear (the bearing is still recorded): the speaker is their face,
+        re-measured by identity when the step runs if it cannot be placed now, or a side they say (a face
+        step's direction). Earlier: October 20, a two-minute-old voice direction sent him toward Jeremy;
+        November 16 (dc1543d7), an unplaced voice spun him 169 degrees."""
         own = [f for f in faces if person and f.get('identity') == person]
-        bearing = self._seen_bearing(own[0]) if len(own) == 1 else None
-        if bearing is not None:
-            # October 17: the microphone gave no bearing on most turns, so "turn to face me" was refused
-            # twice while the owner, identified by voice, sat recognized in view. It is re-found by
-            # identity as he turns.
-            return {'target_id': 'speaker', 'kind': 'face', 'person_id': person, 'bearing_deg': round(bearing),
-                    'where': describe_bearing(bearing), 'basis': 'speaker_recognized_face'}
-        voice = self._voice_bearing(now, person)
-        if voice is None and heard is None:
+        if len(own) != 1:
             return None
-        bearing = voice if voice is not None else float(heard['bearing_deg'])
-        if voice is None:
-            body = min((b['bearing_deg'] for b in bodies), key=lambda b: abs(wrap(bearing - b)), default=None)
-            if body is not None and abs(wrap(bearing - body)) <= VOICE_RADAR_AGREE_DEG:
-                bearing = body
-        return {'target_id': 'speaker', 'kind': 'voice_direction', 'bearing_deg': round(bearing),
-                'where': describe_bearing(bearing),
-                'heard_seconds_ago': round(now - self._voice['at']) if voice is not None else 0,
-                'basis': self._voice.get('basis', 'voice') if voice is not None else 'voice'}
+        bearing = self._seen_bearing(own[0])
+        # October 17: the microphone gave no bearing on most turns, so "turn to face me" was refused twice
+        # while the owner, identified by voice, sat recognized in view. It is re-found by identity as he turns.
+        return {'target_id': 'speaker', 'kind': 'face', 'person_id': person,
+                'bearing_deg': round(bearing) if bearing is not None else None,
+                'where': describe_bearing(bearing) if bearing is not None else 'in view; placed when the step runs',
+                'basis': 'speaker_recognized_face'}
 
     def _assist(self, on):
         """Firmware wall-steering on or off (its own slow and stop zones are untouched).
@@ -3978,10 +3968,9 @@ class DriveBase:
         if self._fresh_faces(self.clock()):
             return {**row, 'status': 'completed', 'reason': 'person_already_visible', 'turned_deg': 0.}
         candidates = [b['bearing_deg'] for b in ((self.radar.bodies() if self.radar else None) or [])]
-        # Whoever just spoke is the likeliest person to find: look there before radar bodies.
-        voice = self._voice_bearing()
-        if voice is None and plan.targets.get('speaker'):
-            voice = self._predicted(plan.targets['speaker'])   # Offered at plan time; he may have turned since.
+        # Owner, December 6: the microphones do not choose where the wheels look; a recognized speaker's face
+        # offered at plan time does.
+        voice = self._predicted(plan.targets['speaker']) if plan.targets.get('speaker') else None
         if voice is not None:
             candidates.insert(0, voice)
         prior = self._resolve(step.target, plan, self.clock()) if step.target else None

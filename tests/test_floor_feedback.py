@@ -609,6 +609,11 @@ class TurnAroundAndComeTests(unittest.TestCase):
                 behind = state.propose_drive(drive_call({**step('face', target='speaker'), 'direction': 'backward'}),
                                              offered, Cancellation())
                 self.assertEqual(behind.steps[0].degrees, 180.)
+                # Run 9e1af4dc: "To your slight left." in answer to "Which side are you on?".
+                slight = state.propose_drive(drive_call({**step('face', target='speaker'), 'direction': 'left',
+                                                         'degrees': 45}), offered, Cancellation())
+                self.assertEqual([(s.action, s.degrees, s.target) for s in slight.steps],
+                                 [('turn', 45., None), ('face', None, 'nearest_person')])
                 # December 1 (522663b2): "turn around and face me again" with his voice unplaced; the half
                 # turn was refused along with it. After a move a person asked for, he faces who he finds.
                 turned = state.propose_drive(drive_call(step('turn', degrees=180),
@@ -664,22 +669,6 @@ class TurnAroundAndComeTests(unittest.TestCase):
                                           'come here', {}, clock()+60), Cancellation())
         self.assertEqual(receipt.status, 'completed', receipt)
         self.assertGreater(receipt.turned_deg, 90.)
-
-    def test_a_voice_heard_before_he_drove_away_no_longer_says_where_they_are(self):
-        # October 19 (b4ce6464): "face me" turned 166 degrees on a voice heard 90 s and 2.6 m
-        # of driving earlier.
-        clock, fake, drive, world = self.start()
-        heard = {'status': 'observed', 'bearing_deg': 90., 'ended_at': 1.}
-        speaker = lambda context: next((t for t in context['targets'] if t['target_id'] == 'speaker'), None)
-        self.assertEqual(speaker(drive.context('requested', speaker_direction=heard))['bearing_deg'], 90)
-        receipt = drive.execute(DrivePlan('p', (DriveStep('turn', degrees=30.),), 'requested', 't', {}, clock()+60),
-                                Cancellation())
-        self.assertEqual(receipt.status, 'completed', receipt)
-        self.assertEqual(speaker(drive.context('requested'))['bearing_deg'], 60)   # Turning keeps it.
-        receipt = drive.execute(DrivePlan('p', (DriveStep('move', meters=.8),), 'requested', 't', {}, clock()+60),
-                                Cancellation())
-        self.assertEqual(receipt.status, 'completed', receipt)
-        self.assertIsNone(speaker(drive.context('requested')))
 
     def test_furniture_short_of_the_person_keeps_the_normal_margin(self):
         clock, fake, drive, world = self.start()
@@ -1510,31 +1499,17 @@ class ComeHereTests(unittest.TestCase):
     def distance(self, fake, person):
         return math.hypot(person[0] - fake.x, person[1] - fake.y)
 
-    def test_come_here_with_nobody_in_view_turns_to_the_voice_and_arrives(self):
+    def test_come_here_with_nobody_in_view_looks_for_them_and_arrives(self):
+        # Owner, December 6: the microphones do not choose where the wheels turn. With nobody in view he
+        # looks to each side for the person, as before for an unplaced voice, and still arrives.
         person = (2.5*math.cos(math.radians(88)), 2.5*math.sin(math.radians(88)))   # Beside him, out of view.
         clock, fake, drive, world, context = self.start(person, 88.)
         nearest = next(t for t in context['targets'] if t['target_id'] == 'nearest_person')
         self.assertFalse(nearest['visible_now'])
         receipt = self.run_plan(clock, drive, context, DriveStep('approach', target='nearest_person'))
         self.assertEqual(receipt.status, 'completed', receipt)
-        first = next(c for c in fake.commands if c['cmd'] == 'turn')
-        self.assertAlmostEqual(first['deg'], 83., delta=1.)       # Toward the voice first (88, less the coast), not a sweep.
+        self.assertGreater(next(c for c in fake.commands if c['cmd'] == 'turn')['deg'], 0.)   # Left first.
         self.assertLess(self.distance(fake, person), 1.35)
-
-    def test_the_voice_stays_where_it_was_heard_after_he_turns_to_face_it(self):
-        person = (2.5*math.cos(math.radians(88)), 2.5*math.sin(math.radians(88)))
-        clock, fake, drive, world, context = self.start(person, 88.)
-        self.run_plan(clock, drive, context, DriveStep('face', target='speaker'))
-        self.assertAlmostEqual(fake.theta, 88., delta=3.)
-        # The next request was spoken during the turn: no new bearing, the remembered one is offered.
-        later = drive.context('requested', {'status': 'unavailable', 'bearing_deg': None, 'ended_at': 2.})
-        speaker = next(t for t in later['targets'] if t['target_id'] == 'speaker')
-        self.assertLess(abs(speaker['bearing_deg']), 5)           # Straight ahead now, not "88 degrees left".
-        self.assertEqual(speaker['where'], 'straight ahead')
-        # The same utterance's bearing is never applied twice against a new heading.
-        again = drive.context('requested', {'status': 'observed', 'bearing_deg': 88., 'ended_at': 1.})
-        self.assertLess(abs(next(t for t in again['targets'] if t['target_id'] == 'speaker')['bearing_deg']), 5)
-        self.assertNotIn('speaker', [t['target_id'] for t in drive.context('self_initiated')['targets']])
 
     def test_with_no_voice_bearing_face_me_turns_to_the_speakers_recognized_face(self):
         # October 17: the microphone gave no bearing and "turn to face me" was refused twice
@@ -1554,6 +1529,25 @@ class ComeHereTests(unittest.TestCase):
         receipt = self.run_plan(clock, drive, context, DriveStep('face', target='speaker'))
         self.assertEqual(receipt.status, 'completed', receipt)
         self.assertAlmostEqual(fake.theta, 30., delta=6.)
+
+    def test_a_recognized_speaker_seen_mid_head_move_is_faced_not_the_voice(self):
+        # Run 9e1af4dc (December 6): the owner sat recognized in the middle of the view while the head moved, so
+        # his face could not be placed that instant; a 64 degree right voice bearing won and Rex turned away.
+        clock, fake, drive, world = base_setup(self)
+        drive.start(); self.addCleanup(drive.close)
+        person = (2.5*math.cos(math.radians(30)), 2.5*math.sin(math.radians(30)))
+        world.people.append(('face-1', 'person-1', *person))
+        settle()
+        placed = drive._seen_bearing
+        drive._seen_bearing = lambda row: None   # Every face frame taken while the head moved.
+        context = drive.context('requested', {'status': 'observed', 'bearing_deg': -64., 'ended_at': 1.},
+                                speaker_person='person-1')
+        drive._seen_bearing = placed
+        speaker = next(t for t in context['targets'] if t['target_id'] == 'speaker')
+        self.assertEqual((speaker['kind'], speaker['bearing_deg']), ('face', None))
+        receipt = self.run_plan(clock, drive, context, DriveStep('face', target='speaker'))
+        self.assertEqual(receipt.status, 'completed', receipt)
+        self.assertAlmostEqual(fake.theta, 30., delta=8.)        # Toward him, never 64 degrees right.
 
     def test_the_logged_extra_turn_no_longer_strands_him_facing_away(self):
         person = (2.6, 0.)                                         # Already facing the person.
@@ -1588,26 +1582,33 @@ class ComeHereTests(unittest.TestCase):
         self.assertGreater(rolled, .8)                             # Switched off about 1.2 m from the stop.
         self.assertTrue(drive._assist_on)
 
-    def test_a_faint_bearing_pointing_away_from_the_person_in_view_does_not_move_the_target(self):
-        # Run 30cbd025: "You tell me." gave three samples at 115 degrees left while the owner
-        # sat straight ahead; he turned 115 degrees away and lost him.
-        person = (2.5*math.cos(math.radians(73)), 2.5*math.sin(math.radians(73)))
-        clock, fake, drive, world, context = self.start(person, 73.)
-        self.run_plan(clock, drive, context, DriveStep('face', target='speaker'))
-        clock.wait(1.5)   # The next words come after the wheels have stopped and the view has settled.
+    def test_a_heard_voice_never_sets_a_direction_to_turn(self):
+        # Run 30cbd025: "You tell me." gave three samples at 115 degrees left while the owner sat straight
+        # ahead. Run 9e1af4dc (December 6): a 64 degree right bearing turned him away from the owner, who was
+        # recognized in the middle of the view. Owner: "the mic is unreliable, spoken directions should take
+        # precedence". Faint, strong, beside a radar body or matching a face: no speaker direction from it.
+        from tests.test_drive import FakeRadar
+        radar = FakeRadar()
+        clock, fake, drive, world = base_setup(self, radar=radar)
+        drive.start(); self.addCleanup(drive.close)
+        world.people.append(('face-1', None, 1.2, 0.))   # Someone straight ahead, not recognized.
+        radar.bodies_list = [{'target_id': 'radar:+110', 'bearing_deg': 110., 'range_m': 2., 'confidence': .7,
+                              'moving': True, 'frames': 5}]
         settle()
-        phantom = {'status': 'observed', 'bearing_deg': 115., 'ended_at': 2., 'samples': 6,
-                   'clusters': [{'bearing_deg': 115., 'samples': 3, 'weight_share': .72}]}
-        speaker = next(t for t in drive.context('requested', phantom)['targets'] if t['target_id'] == 'speaker')
-        self.assertLess(abs(speaker['bearing_deg']), 10)           # Still where he is looking.
+        for heard in ({'status': 'observed', 'bearing_deg': 115., 'ended_at': 1., 'samples': 3,
+                       'clusters': [{'bearing_deg': 115., 'samples': 3, 'weight_share': .72}]},
+                      {'status': 'observed', 'bearing_deg': -100., 'ended_at': 2., 'samples': 14,
+                       'clusters': [{'bearing_deg': -100., 'samples': 14, 'weight_share': 1.}]},
+                      {'status': 'observed', 'bearing_deg': 105., 'ended_at': 3.},
+                      {'status': 'observed', 'bearing_deg': -30., 'ended_at': 4.}):
+            with self.subTest(bearing=heard['bearing_deg']):
+                context = drive.context('requested', heard, speaker_person='person-1')
+                self.assertNotIn('speaker', [t['target_id'] for t in context['targets']])
+                self.assertIn('speaker_unplaced', context)
         before = fake.theta
-        self.run_plan(clock, drive, drive.context('requested', phantom), DriveStep('face', target='speaker'))
-        self.assertAlmostEqual(fake.theta, before, delta=10.)      # He does not turn away.
-        # A strong, single-direction voice from elsewhere is believed: somebody else may be there.
-        strong = {'status': 'observed', 'bearing_deg': -100., 'ended_at': 3., 'samples': 14,
-                  'clusters': [{'bearing_deg': -100., 'samples': 14, 'weight_share': 1.}]}
-        speaker = next(t for t in drive.context('requested', strong)['targets'] if t['target_id'] == 'speaker')
-        self.assertAlmostEqual(speaker['bearing_deg'], -100, delta=3)
+        context = drive.context('requested', {'status': 'observed', 'bearing_deg': -64., 'ended_at': 5.})
+        self.run_plan(clock, drive, context, DriveStep('face', target='nearest_person'))
+        self.assertAlmostEqual(fake.theta, before, delta=8.)      # He faces the person in view, not the voice.
 
     def test_a_face_seen_before_the_head_turned_is_placed_with_the_old_head_angle(self):
         # November 16 (dc1543d7): a frame taken before the voice reflex turned the head 24 degrees
@@ -1636,35 +1637,6 @@ class ComeHereTests(unittest.TestCase):
         drive.faces = world.faces                      # Settled: the new frames carry the new angle.
         face = next(t for t in drive.context('requested')['targets'] if t['target_id'] == 'face-1')
         self.assertAlmostEqual(face['bearing_deg'], 24, delta=2)
-
-    def test_an_unplaced_voice_does_not_point_at_where_someone_spoke_long_ago(self):
-        # Owner, October 20: two minutes of remembered direction is the wrong method. November 16:
-        # "What are you doing, Rex?" from the next room spun him 169 degrees toward a voice 100 s old.
-        clock, fake, drive, world = base_setup(self)
-        drive.start(); self.addCleanup(drive.close)
-        settle()
-        context = drive.context('requested', {'status': 'observed', 'bearing_deg': 88., 'ended_at': 1.},
-                                speaker_person='person-1')
-        self.assertIn('speaker', [t['target_id'] for t in context['targets']])
-        unheard = {'status': 'unavailable', 'bearing_deg': None, 'ended_at': 2.}
-        clock.wait(5.)
-        self.assertIn('speaker', [t['target_id'] for t in drive.context('requested', unheard)['targets']])
-        self.assertNotIn('speaker', [t['target_id'] for t in
-                                     drive.context('requested', unheard, speaker_person='someone-else')['targets']])
-        clock.wait(30.)
-        self.assertNotIn('speaker', [t['target_id'] for t in drive.context('requested', unheard)['targets']])
-
-    def test_a_heard_voice_near_a_radar_body_is_aimed_at_the_body(self):
-        from tests.test_drive import FakeRadar
-        radar = FakeRadar()
-        clock, fake, drive, world = base_setup(self, radar=radar)
-        drive.start(); self.addCleanup(drive.close)
-        radar.bodies_list = [{'target_id': 'radar:+110', 'bearing_deg': 110., 'range_m': 2., 'confidence': .7,
-                              'moving': True, 'frames': 5}]
-        settle()
-        context = drive.context('requested', {'status': 'observed', 'bearing_deg': 90., 'ended_at': 1.})
-        speaker = next(t for t in context['targets'] if t['target_id'] == 'speaker')
-        self.assertEqual((speaker['bearing_deg'], speaker['basis']), (110, 'voice_and_radar'))
 
     def test_speech_is_marked_as_heard_over_the_wheels_only_while_they_turned(self):
         clock, fake, drive, world = base_setup(self)
@@ -1697,17 +1669,6 @@ class ComeHereTests(unittest.TestCase):
         receipt = self.run_plan(clock, drive, drive.context('requested'), DriveStep('approach', target='nearest_person'))
         self.assertEqual(receipt.steps[0]['reason'], 'no_person_found_after_looking_around', receipt)
         self.assertGreater(receipt.turned_deg, 90.)
-
-    def test_a_voice_that_agrees_with_a_visible_face_is_aimed_at_the_face(self):
-        # At close range the array heard a centred face 25 to 38 degrees to the right, and
-        # "face speaker" turned him off the person he was looking at.
-        clock, fake, drive, world, context = self.start((1.2, 0.), -35.)
-        speaker = next(t for t in context['targets'] if t['target_id'] == 'speaker')
-        self.assertLess(abs(speaker['bearing_deg']), 5)
-        self.assertEqual(speaker['basis'], 'voice_and_face')
-        self.run_plan(clock, drive, context, DriveStep('face', target='speaker'))
-        self.assertLess(abs(fake.theta), 8.)                        # No swing away from them.
-
 
 class Router:
     """Stands in for the hosted look at the floor: scripted choices, recorded facts."""

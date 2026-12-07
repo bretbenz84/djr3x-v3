@@ -455,7 +455,9 @@ class JokeRoom:
             named = (premise or '').strip().casefold()
             for item in list(material['items']):
                 if (named and item['premise'].strip().casefold() == named) or overlaps(heard, item['line']):
-                    material['items'].remove(item)
+                    # One piece per batch (owner, December 6, run 9e1af4dc): the next two replies were more lines
+                    # about "It's been here all along" while he asked why Rex had turned away from him.
+                    material['items'].clear()
                     return item
         return None
 

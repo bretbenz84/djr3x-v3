@@ -2069,6 +2069,34 @@ previous run). Off the charger the same request would have failed the same way. 
   alone); changed-area run 1,991 with one spoken-notice timing check failing under load (passes 3 of 3
   alone). No firmware change. Not yet run on the robot.
 
+**The microphones no longer turn the wheels; a spoken side comes first (run `9e1af4dc`).** Owner: "Why is
+he choosing to turn away from me? ... He also could not turn to face me when I said 'to your slight
+left'" and "the mic is unreliable, spoken directions should take precedence". In that run "I'm on your
+right. Can you turn to face me?" worked (90° right, then 14° onto his face, "There you are"). Later, on
+"It's been here all along." the model added a face to `speaker` on its own. The owner sat recognized in
+the middle of the view, but the head was moving, so his face could not be placed that instant, and the
+microphone's single reading of 64° right became the target: Rex turned 58° away from him. Then "Can you
+turn to face me, please?" was refused (`SpeakerNotPlaced`, "Which side are you on?"), and the answer
+"To your slight left." became a face to `speaker` with no direction, refused again; only "Turn slightly
+left." turned him. The array placed 2 of that run's 34 utterances.
+- `speaker` is offered only for the speaker's own recognized face. When it cannot be placed at that
+  moment (a frame taken while the head moved) it is still offered with no bearing and re-found by
+  identity when the step runs. A heard bearing, however strong, beside a radar body or matching a face,
+  never becomes a direction to turn, and `find_person` / `nearest_person` searches no longer look toward
+  the last voice first (radar bodies, then each side and behind). The bearing is still recorded.
+- A face step with a direction (left, right, backward) is always a turn they dictated, whatever else is
+  offered: that way by the step's degrees (the tool text asks for about 45 for "slight") or a quarter
+  turn (a half turn for behind), then a face to whoever is there. The drive tool text now asks for the
+  side whenever a person says where they are, even answering Rex's question.
+- Paid probe (OpenAI `gpt-6-luna`, synthetic contexts): "To your slight left." after "Which side of me are
+  you on?" turned left in 3 of 3 (45° in 2, a quarter turn in 1); "I'm on your right" 3 of 3; no side
+  named asked which side 3 of 3. Whole drive set once: 20 of 24, the misses the ones that also miss before
+  the change; `come_here_toby` missed once there and passed 4 of 4 on a rerun.
+- Checks: four checks of the retired voice steering were removed and three rewritten (a heard voice of
+  any strength gives no speaker target; "come here" with nobody in view looks for them and arrives), and
+  two added: a recognized speaker seen mid head move is faced, not the voice (fails on the old code), and
+  "slight left" becomes a 45° turn then a face.
+
 **Flashed at the owner's request.** The battery menu was stopped and the controller lock held during
 the upload. It took one attempt and all four hashes verified. Hello reported `0.2.20-charger-spin`.
 A hello-only read (no heartbeat, config or motion) showed the charging latch on at 14.38 V / +6 mA,

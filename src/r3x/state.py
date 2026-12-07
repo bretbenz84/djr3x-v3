@@ -539,19 +539,22 @@ class CoreState:
                 # "face the speaker" with no direction is still refused (November 16: an unplaced
                 # voice gives no direction to turn).
                 raw = {**raw, 'target': 'nearest_person'}
-            if (action == 'face' and raw.get('target') == 'speaker' and 'speaker' not in offered
-                    and origin != 'self_initiated' and 'nearest_person' in offered):
-                if raw.get('direction') not in {'left', 'right', 'backward'}:
-                    # Nothing says where they are: Rex asks which side rather than guess or search.
-                    raise ValueError('SpeakerNotPlaced')
-                # December 6 (0a95be99): "Can you turn to face me?" then "I'm on your right." with no face
-                # in view and the microphones split between two directions; the plan was refused and Rex
-                # blamed the charger. The side the person said is a turn they dictated: turn that way,
-                # then face whoever is there (straight ahead if nobody is in view).
-                turn = 180. if raw['direction'] == 'backward' else 90.
+            if (action == 'face' and raw.get('target') in {'speaker', 'nearest_person'} and origin != 'self_initiated'
+                    and 'nearest_person' in offered and raw.get('direction') in {'left', 'right', 'backward'}):
+                # Owner, December 6: "spoken directions should take precedence". The side a person says they
+                # are on ("I'm on your right", "to your slight left", run 9e1af4dc) is a turn they dictated:
+                # that way, by the degrees given ("slight": the model's 45) or a quarter turn (a half turn
+                # for behind), then face whoever is there, or stay pointed that way with nobody in view.
+                turn = (float(raw['degrees']) if raw.get('degrees') and 1 <= raw['degrees'] <= limits['turn_deg']
+                        else 180. if raw['direction'] == 'backward' else 90.)
                 steps.append(DriveStep('turn', -turn if raw['direction'] == 'right' else turn, pace=raw.get('pace')))
                 degrees += turn
-                raw = {**raw, 'target': 'nearest_person', 'direction': None}
+                raw = {**raw, 'target': 'nearest_person', 'direction': None, 'degrees': None}
+            elif (action == 'face' and raw.get('target') == 'speaker' and 'speaker' not in offered
+                    and origin != 'self_initiated' and 'nearest_person' in offered):
+                # December 6 (0a95be99): no face of theirs in view and nothing said about where they are.
+                # Rex asks which side rather than guess or turn by the microphones.
+                raise ValueError('SpeakerNotPlaced')
             if action == 'seek' and raw.get('target') is not None:
                 # September 27: the model put "white door on the left" in target. A seek names
                 # things only in words; keep them as the description rather than refuse.
