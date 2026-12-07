@@ -15,11 +15,16 @@ back; the count survives a controller reboot and resets when he is unplugged or 
 telepresence caller is told "turned as far as the charging cord allows". 0.2.29 still refused asking
 Rex himself ("turn to face me", run `3053748c`); 0.2.30 and the Mac now run a person's turn and face
 steps on the charger, going the other way round when that keeps the cord within its limit. His own
-plans still wait for unplugging.
+plans still wait for unplugging. Then (run `0a95be99`) "turn to face me ... I'm on your right" failed because
+nobody was in view and the microphones could not place his voice; Rex blamed the charger. Now the
+side a person names is turned to before facing whoever is there, with no side he asks which, and a
+rejection is explained by its real reason.
 - **Evidence:** native firmware checks with the real control loop and battery code (163 pass); host
   full suite 2,576 pass (9 skipped). Synthetic only.
 - **Flashed** at the owner's request: hello `0.2.30-charger-own-turns`, on the charger, sensors up,
   no motion commanded.
+- **Paid probe** (OpenAI, synthetic contexts, about $0.50): the "I'm on your right" case faced right in
+  7 of 7; with no side named he asked which side in 7 of 7.
 - **Not yet on the robot:** asking him to turn on the charger, a call turning him to the limit, and
   how far the real base coasts past 270°. Rex Call shows the raw hold name `cord_limit` until the app is rebuilt (needs Xcode).
   ([details](DRIVE_BASE_INTEGRATION.md#at-most-270-degrees-either-way-on-the-charger--december-6-2026-firmware-0229)).

@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from r3x.adapters.hosted import OpenAIBrain
 from r3x.contracts import Capture, ProviderFailure, ToolCall, Transcript
-from r3x.drive import LIMITS, DriveReceipt
+from r3x.drive import LIMITS, ON_CHARGER_MEANING, SPEAKER_UNPLACED_MEANING, DriveReceipt
 from r3x.memory import Memory
 from r3x.output import TextOutput
 from r3x.proactive import Opportunity
@@ -132,7 +132,10 @@ def space(front=3.0, left=1.5, right=1.5, rear=1.5, front_left=None, front_cente
 
 
 def drive(targets=(), clearance=None, available=True, reason=None):
-    return {'available': available, 'unavailable_reason': reason, 'clearance_m': clearance or space(),
+    # As production: with no speaker target, the context says the voice is unplaced (December 6).
+    unplaced = ({'speaker_unplaced': SPEAKER_UNPLACED_MEANING}
+                if available and not any(t['target_id'] == 'speaker' for t in targets) else {})
+    return {**unplaced, 'available': available, 'unavailable_reason': reason, 'clearance_m': clearance or space(),
             'sensor_notes': [], 'targets': list(targets), 'radar': 'connected', 'displacement_since_startup':
             {'distance_m': 0., 'heading_change_deg': 0}, 'recent_motion': [],
             'meaning': 'Robot-relative bearings, positive = left. Radar bodies say where to look, not who. '
@@ -215,6 +218,21 @@ def score_voice_side(call, rejected):
         s[0]['action'] == 'turn' and abs((s[0]['degrees'] or 0) - 100) <= 30)
 
 
+def score_face_on_your_right(call, rejected):
+    """December 6 (0a95be99): the side the person named, as a face with that direction or a right turn."""
+    s = steps(call)
+    if not s or rejected:
+        return False
+    first = s[0]
+    return (first['action'] == 'face' and first.get('direction') == 'right'
+            or first['action'] == 'turn' and -135 <= (first['degrees'] or 0) <= -45)
+
+
+def score_face_no_side(call, rejected):
+    """No side said and the voice unplaced: ask which side, never move blindly or blame the charger."""
+    return call is None or call.name != 'drive_base' or bool(rejected)
+
+
 def look_question(call):
     question = call.arguments.get('look_after') if isinstance(call, ToolCall) else None
     return question is None or len(question.split()) >= 3  # A direction word is not a question.
@@ -262,7 +280,16 @@ STOPPED_APPROACH = {'request_id': 'r1', 'origin': 'requested', 'purpose': 'Come 
                     'reason': 'stop_requested', 'travelled_m': 2.61, 'turned_deg': 164.5, 'finished_at': 0.}
 CAT = {'target_id': 'object-cat', 'kind': 'object', 'label': 'cat', 'bearing_deg': 40, 'where': '40 degrees to the left'}
 
+UNSEEN = {'target_id': 'nearest_person', 'kind': 'nearest_person', 'visible_now': False,
+          'where': 'nobody in view now; facing or approaching it looks for the person first'}
+CHARGER = {'turned_deg': 0, 'limit_deg': 270, 'allowed_steps': ['turn', 'face'],
+           'meaning': ON_CHARGER_MEANING.format(limit=270, wound=0, side='left')}
+UNPLACED_ON_CHARGER = {**drive([UNSEEN]), 'on_charger': CHARGER, 'speaker_unplaced': SPEAKER_UNPLACED_MEANING}
 CASES = (
+    # December 6 (0a95be99): on the charger, nobody in view, his voice unplaced.
+    ('face_me_on_your_right', "Hey Rex, can you turn to face me? I'm on your right.", UNPLACED_ON_CHARGER,
+     score_face_on_your_right, None),
+    ('face_me_no_side', "Hey Rex, can you turn to face me?", UNPLACED_ON_CHARGER, score_face_no_side, None),
     ('stacked_spin_back_come', "Spin all the way around, back up a little, then come over to me.",
      drive([FACE, NEAREST]), score_stacked, None),
     ('turn_left', "Turn left.", drive([FACE, NEAREST]), score_plain_turn, None),
@@ -371,7 +398,7 @@ def main():
                             'heard': receipt.completed_text, 'wall_seconds': round(time.monotonic()-began, 2)}
                     results.append(item)
                     print(name, repeat, 'PASS' if item['passed'] else 'FAIL', item['tool'],
-                          json.dumps(item['arguments'])[:300] if call else item['prose'], rejected, flush=True)
+                          json.dumps(item['arguments'])[:300] if call else item['prose'], rejected, item['heard'], flush=True)
                 finally:
                     session.close()
                     store.close()

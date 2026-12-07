@@ -3122,8 +3122,10 @@ class Session:
                             # Refused, rejected or incomplete: the model explains from the receipt, or
                             # once tries another way that still does what was asked.
                             setback[0] = True
+                            from .drive import rejection_meaning
                             output = {'drive':receipt} if receipt else {**asdict(result),'nothing_moved':True,
-                                  'meaning':'The plan was rejected before any motion. Rex did not move.'}
+                                  'meaning':' '.join(filter(None, ('The plan was rejected before any motion. Rex did not move.',
+                                                                   rejection_meaning(result.reason))))}
                             if receipt and str(receipt.get('reason') or '').startswith('ArmParkFailed'):
                                 # November 19 (run a5963bfa): "...RouteOutsideClearance" was read as the room's
                                 # clearance; Rex said he was boxed in by something 40 cm away and asked to be cleared.

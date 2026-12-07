@@ -2043,6 +2043,32 @@ firmware. Now:
   `local/firmware/2026-12-06-0.2.30-charger-own-turns.bin`. Not yet run: asking him to turn on the
   charger.
 
+**Then the voice could not be placed (run `0a95be99`).** Owner: "still did not work, do better" and "I
+told him 'Im on your right'". On the charger the wheels were offered this time (`drive_availability`
+available). "Hey Rex, can you turn to face me?" and "I'm on your right." became one face step to
+`speaker`, but no face was in view and the microphone array split between two directions (10° left
+and 56° right, then 91° left and 57° right), so `speaker` was not a target: `DriveTargetNotOffered`.
+Rex then said the wheels were locked by the charger, which was false (that line came from the
+previous run). Off the charger the same request would have failed the same way. Now:
+- The drive context says when the speaker cannot be placed (`speaker_unplaced`): only for a request
+  to face or turn to them, give the side they said in the face step's direction.
+- The state owner turns a face to an unplaced speaker with direction right, left or backward into a
+  turn of 90° (180° for backward) that way, then a face to `nearest_person`, which after a turn a person
+  dictated faces whoever is there or straight ahead. With no side named it is rejected as
+  `SpeakerNotPlaced`.
+- A rejected plan's explanation now carries what the reason means (`drive.REJECTION_MEANINGS`):
+  `SpeakerNotPlaced` says to ask which side and that nothing else stopped it, not the charger.
+- Paid probe (`tools/check_drive_planning.py`, OpenAI `gpt-6-luna`, synthetic contexts, about $0.50
+  for every run that day): "can you turn to face me? I'm on your right." on the charger with nobody in
+  view became a face to the right in 7 of 7 (turn right, then face); "can you turn to face me?" alone
+  asked which side in 7 of 7 without blaming the charger. The whole set once: 18 of 23. Of the five
+  misses, `come_here_from_behind` and `voice_from_the_side` also miss before the change (0 of 2 each),
+  `closer_look_*` are rejected by the synthetic context, and `why_did_you_do_that` rolls toward the
+  person (0 of 3 after narrowing the note, 1 of 2 before; the same miss as before the change).
+- Blocked-I/O: full suite 2,578 with one hallway timing check failing under load (passes 3 of 3
+  alone); changed-area run 1,991 with one spoken-notice timing check failing under load (passes 3 of 3
+  alone). No firmware change. Not yet run on the robot.
+
 **Flashed at the owner's request.** The battery menu was stopped and the controller lock held during
 the upload. It took one attempt and all four hashes verified. Hello reported `0.2.20-charger-spin`.
 A hello-only read (no heartbeat, config or motion) showed the charging latch on at 14.38 V / +6 mA,

@@ -597,8 +597,18 @@ class TurnAroundAndComeTests(unittest.TestCase):
                 # October 19: "come a little closer" written as an approach to an unheard speaker.
                 asked = state.propose_drive(drive_call(step('approach', target='speaker')), offered, Cancellation())
                 self.assertEqual(asked.steps[0].target, 'nearest_person')
-                with self.assertRaisesRegex(ValueError, 'DriveTargetNotOffered'):   # Facing them needs a direction.
+                with self.assertRaisesRegex(ValueError, 'SpeakerNotPlaced'):   # Facing them needs a direction.
                     state.propose_drive(drive_call(step('face', target='speaker')), offered, Cancellation())
+                self.assertIn('speaker_unplaced', context)
+                # December 6 (0a95be99): "Can you turn to face me?" then "I'm on your right." The side they
+                # said is the turn: right, then face whoever is there.
+                right = state.propose_drive(drive_call({**step('face', target='speaker'), 'direction': 'right'}),
+                                            offered, Cancellation())
+                self.assertEqual([(s.action, s.degrees, s.target) for s in right.steps],
+                                 [('turn', -90., None), ('face', None, 'nearest_person')])
+                behind = state.propose_drive(drive_call({**step('face', target='speaker'), 'direction': 'backward'}),
+                                             offered, Cancellation())
+                self.assertEqual(behind.steps[0].degrees, 180.)
                 # December 1 (522663b2): "turn around and face me again" with his voice unplaced; the half
                 # turn was refused along with it. After a move a person asked for, he faces who he finds.
                 turned = state.propose_drive(drive_call(step('turn', degrees=180),

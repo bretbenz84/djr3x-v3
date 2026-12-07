@@ -334,6 +334,31 @@ class DriveSessionTests(MemoryFixture):
         self.assertTrue(any(c['cmd'] == 'turn' for c in self.fake.commands))
         self.assertFalse(any(c['cmd'] == 'move' for c in self.fake.commands))
 
+    def test_face_me_on_your_right_turns_right_on_the_charger(self):
+        # Owner, December 6 (run 0a95be99): "Hey Rex, can you turn to face me?" then "I'm on your right." with
+        # nobody in view and his voice unplaced; the plan was rejected and Rex blamed the charger.
+        self.setup_drive(drive_call({**step('face', target='speaker'), 'direction': 'right'}), followup='There you are.')
+        self.fake.charging = True
+        settle()
+        self.turn("Hey Rex, can you turn to face me? I'm on your right.")
+        drive = self.brain.snapshots[0].context['drive']
+        self.assertNotIn('speaker', [t['target_id'] for t in drive['targets']])
+        self.assertIn('speaker_unplaced', drive)
+        turns = [c for c in self.fake.commands if c['cmd'] == 'turn']
+        self.assertTrue(turns)
+        self.assertLess(turns[0]['deg'], -45.)   # Right, the side he was told.
+        self.assertFalse(any(c['cmd'] == 'move' for c in self.fake.commands))
+
+    def test_face_me_with_no_side_named_says_why_honestly(self):
+        self.setup_drive(drive_call(step('face', target='speaker')), followup='Which side are you on?')
+        self.fake.charging = True
+        settle()
+        self.turn('Turn to face me.')
+        output = json.loads(self.brain.snapshots[-1].continuation[-1]['output'])
+        self.assertEqual(output['reason'], 'SpeakerNotPlaced')
+        self.assertIn('not the charger', output['meaning'])
+        self.assertFalse(any(c['cmd'] in {'turn', 'move'} for c in self.fake.commands))
+
     def test_on_the_charger_a_plan_that_travels_is_rejected_before_motion(self):
         self.setup_drive(drive_call(step('turn', degrees=90.), step('move', meters=.5)), followup='Plugged in.')
         self.fake.charging = True

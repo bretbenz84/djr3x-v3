@@ -539,6 +539,19 @@ class CoreState:
                 # "face the speaker" with no direction is still refused (November 16: an unplaced
                 # voice gives no direction to turn).
                 raw = {**raw, 'target': 'nearest_person'}
+            if (action == 'face' and raw.get('target') == 'speaker' and 'speaker' not in offered
+                    and origin != 'self_initiated' and 'nearest_person' in offered):
+                if raw.get('direction') not in {'left', 'right', 'backward'}:
+                    # Nothing says where they are: Rex asks which side rather than guess or search.
+                    raise ValueError('SpeakerNotPlaced')
+                # December 6 (0a95be99): "Can you turn to face me?" then "I'm on your right." with no face
+                # in view and the microphones split between two directions; the plan was refused and Rex
+                # blamed the charger. The side the person said is a turn they dictated: turn that way,
+                # then face whoever is there (straight ahead if nobody is in view).
+                turn = 180. if raw['direction'] == 'backward' else 90.
+                steps.append(DriveStep('turn', -turn if raw['direction'] == 'right' else turn, pace=raw.get('pace')))
+                degrees += turn
+                raw = {**raw, 'target': 'nearest_person', 'direction': None}
             if action == 'seek' and raw.get('target') is not None:
                 # September 27: the model put "white door on the left" in target. A seek names
                 # things only in words; keep them as the description rather than refuse.

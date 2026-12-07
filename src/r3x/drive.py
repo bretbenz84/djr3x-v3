@@ -443,6 +443,33 @@ SENSOR_RECOVERING_MEANING = (
     'and then you say what is wrong.')
 
 
+# What a rejected drive plan means, for the model's explanation (December 6, 0a95be99: rejected because his
+# voice was not placed, Rex said the wheels were locked by the charger).
+REJECTION_MEANINGS = {
+    'SpeakerNotPlaced': (
+        'Rex could not tell where the person is: no face of theirs is in view and the microphones could not place '
+        'their voice. Nothing else stopped it: not the charger, not the wheels. If they said which side they are '
+        'on, send face speaker again with direction set to that side (left, right, or backward for behind); '
+        'otherwise ask them which side they are on.'),
+    'OnChargerTurnsOnly': (
+        'He is on the charger: he can turn in place (turn and face steps) but not drive anywhere, so a plan with any '
+        'other step is refused. Turning and facing someone still work.'),
+    'DriveTargetNotOffered': (
+        'That target is not among drive.targets right now. Nothing else stopped it: not the charger, not the wheels.'),
+}
+SPEAKER_UNPLACED_MEANING = (
+    'Whoever just spoke cannot be placed now (no face of theirs in view, and the microphones could not tell the '
+    'direction), so speaker is not a target. Only when someone asks you to face or turn to them: use face target '
+    'speaker with direction set to the side they said they are on ("I\'m on your right": right; behind you: '
+    'backward), and Rex turns that way and faces whoever is there; if they have not said where they are, ask which '
+    'side. Otherwise this changes nothing.')
+
+
+def rejection_meaning(reason):
+    """What a drive plan's rejection means in words, or None."""
+    return REJECTION_MEANINGS.get(str(reason or '').split(':')[0])
+
+
 def unavailable_meaning(reason):
     """What a wheel lockout means in words, for the model to tell people; None when wheels are free."""
     if not reason:
@@ -1368,6 +1395,8 @@ class DriveBase:
                    'sensor_recovering': SENSOR_RECOVERING_MEANING.format(reason=reason, wait=int(SENSOR_WAIT_S))
                    } if recovering else {
                    'available': ok, 'unavailable_reason': reason, 'unavailable_meaning': unavailable_meaning(reason)}
+        if ok and origin == 'requested' and not any(t['target_id'] == 'speaker' for t in targets):
+            offered['speaker_unplaced'] = SPEAKER_UNPLACED_MEANING
         charger = self.charger_turns(now) if ok else None
         if charger:
             offered['on_charger'] = {**charger, 'allowed_steps': list(CHARGER_STEPS),
