@@ -438,8 +438,8 @@ class ServoOwner:
                 # Owner, November 24: beside an obstacle the poker elbow and forearm come out a
                 # little (POKER_NEAR_OBSTACLE); the swing stays put and the arm stays kept.
                 asked = [dict(beat.targets) for lane in lanes for beat in lane]
-                limited = any(6 in t or (12 in t and (t[12] < POKER_NEAR_OBSTACLE[12][0]
-                              or not POKER_NEAR_OBSTACLE[13][0] <= t[13] <= POKER_NEAR_OBSTACLE[13][1])) for t in asked)
+                limited = any(6 in t or (12 in t and not all(POKER_NEAR_OBSTACLE[ch][0] <= t[ch] <= POKER_NEAR_OBSTACLE[ch][1]
+                                                               for ch in (12, 13))) for t in asked)
                 lanes = poker_near_obstacle(lanes, current)
                 kept = kept - set(POKER)
             if kept and request.kind not in {'base_park', 'park', 'shutdown'} and any(

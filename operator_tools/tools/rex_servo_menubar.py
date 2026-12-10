@@ -39,8 +39,9 @@ headtilt) and headright (ch 11). Moving them against each other pitches the head
 (headleft up = higher pulse, headright up = lower pulse); moving them the same way
 cocks it to a side. The sliders are independent, so keep pairs near the measured
 poses (level 1458/1620 µs, up 2032/1312, down 1013/1904). The poker arm gained an
-elbow (ch 12) and wrist (ch 13): the elbow can rise fully only with the wrist at or
-below 1564 µs; curled further in, the elbow's ceiling drops (2496 µs → 1597 µs).
+elbow (ch 12) and wrist (ch 13). December 9, a new print: the elbow is inverted (1533 µs
+down, 548 µs up); it rises fully only with the forearm at or below 1648 µs, and curled
+further in its ceiling drops (forearm 2480 µs → elbow 998 µs; the old line, scaled).
 The visor servo is inverted: low pulses raise it, high pulses lower it (open 1433 µs,
 surprise 1136 µs, closed 1744 µs).
 
@@ -126,9 +127,10 @@ _SERVO_DEFAULTS: dict[str, dict[str, int]] = {
     "hero_elbow":    {"ch": 4, "min": 6300, "max": 7424, "neutral": 6720},  # 7424 = the Maestro's own stored channel limit (1856 us)
     "hero_wrist": {"ch": 5, "min": 3072, "max": 8400, "neutral": 5744},  # 768–2100 µs, mid 1436 (Nov 22)
     "poker_swing": {"ch": 6, "min": 3968, "max": 8000, "neutral": 6000},
-    "poker_elbow": {"ch": 12, "min": 3456, "max": 7680, "neutral": 3456},  # 864 (down) – 1920 (up) µs
-    "poker_forearm": {"ch": 13, "min": 1984, "max": 9944, "neutral": 5760},  # 496 (down) – 2486 (up inward) µs; straight 1440
-    "poker_wrist": {"ch": 16, "min": 1984, "max": 9984, "neutral": 5984,  # 496–2496 µs (Nov 22); neutral the middle
+    # New poker arm (Dec 9): the elbow is inverted, 1533 (down) – 548 (up) µs, 45° at 1139.
+    "poker_elbow": {"ch": 12, "min": 2192, "max": 6132, "neutral": 4556},
+    "poker_forearm": {"ch": 13, "min": 2352, "max": 9920, "neutral": 6144},  # 588 (down) – 2480 (up inward) µs; straight 1536, level 1168
+    "poker_wrist": {"ch": 16, "min": 2000, "max": 10000, "neutral": 6000,  # hand twist 500–2500 µs, neutral 1500 (Dec 9)
                       "speed": 20, "acceleration": 4},
     "hero_swing":  {"ch": 7, "min": 3968, "max": 8000, "neutral": 6000},
     "hero_fingers": {"ch": 17, "min": 4968, "max": 6992, "neutral": 6000,  # 1242–1748 µs, mid 1500 (Nov 22)
@@ -149,7 +151,7 @@ _SERVO_DEFAULTS: dict[str, dict[str, int]] = {
 # Owner, November 24: servos whose pulse falls as they rise have flipped sliders, so every up/down
 # slider runs down on the left to up on the right. Only the slider is flipped; pulses, limits and
 # labels (µs) are the board's.
-_FLIPPED = frozenset({"visor", "head_right", "throttle_shoulder", "throttle_forearm"})
+_FLIPPED = frozenset({"visor", "head_right", "throttle_shoulder", "throttle_forearm", "poker_elbow"})
 _THROTTLE_DIRECTIONS = {
     "throttle_shoulder": "← down / up →",
     "throttle_elbow": "← down / up →",

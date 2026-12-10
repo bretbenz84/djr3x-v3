@@ -190,14 +190,14 @@ class OtherHandsTests(unittest.TestCase):
         self.assertIn(('hero_wrist', {5}), HELD_PARTS)
 
     def test_range_rest_and_joint_tool(self):
-        self.assertEqual({ch: LIMITS[ch] for ch in (16, 17)}, {16: (1984, 9984), 17: (4968, 6992)})   # 17: 1242-1748 us.
-        self.assertEqual(dict(TIPS_PARK), {16: 5984, 17: 6000})   # 1496 us (the middle) and the fingers' mid, 1500 us.
+        self.assertEqual({ch: LIMITS[ch] for ch in (16, 17)}, {16: (2000, 10000), 17: (4968, 6992)})   # 16: 500-2500 us (December 9); 17: 1242-1748 us.
+        self.assertEqual(dict(TIPS_PARK), {16: 6000, 17: 6000})   # The twist's neutral 1500 us (December 9) and the fingers' mid, 1500 us.
         self.assertEqual({ch: dict(UNPOWERED_REST)[ch] for ch in (16, 17)}, dict(TIPS_PARK))
         self.assertIn(('poker_wrist', {16}), HELD_PARTS)
         self.assertIn(('hero_fingers', {17}), HELD_PARTS)
         self.assertTrue({16, 17} <= set(ARM_HOLD))
         positions = {name: None for name in JOINTS}
-        self.assertEqual(joint_targets({**positions, 'poker_wrist': 0, 'hero_fingers': 100}), {16: 1984, 17: 6992})
+        self.assertEqual(joint_targets({**positions, 'poker_wrist': 0, 'hero_fingers': 100}), {16: 2000, 17: 6992})
         self.assertEqual(joint_percents(dict(TIPS_PARK)), {'poker_wrist': 50, 'hero_fingers': 51})
 
     def test_wake_and_shutdown_bring_them_to_rest(self):

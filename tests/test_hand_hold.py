@@ -14,7 +14,7 @@ from r3x.hand_hold import held, set_held, CLOSE_AFTER_S, FACE_NEAR_PX, LET_GO_S,
 from r3x.output import OutputOwner
 from r3x.robot_servos import RobotServos
 from r3x.scenario import SyntheticSink, SyntheticTTS
-from r3x.servo_poses import (FULL_DOWN, FINGERS_CLOSED, FINGERS_OPEN, HAND_PARK, HAND_STEPS, LIMITS, NAMED_POSES, NECK_CENTER,
+from r3x.servo_poses import (POKER_NEAR_OBSTACLE, FULL_DOWN, FINGERS_CLOSED, FINGERS_OPEN, HAND_PARK, HAND_STEPS, LIMITS, NAMED_POSES, NECK_CENTER,
                              PARK, POSE_COMMANDS, REST, THROTTLE, THROTTLE_GRAB, THROTTLE_HAND, head_pose)
 from r3x.servos import ServoRequest
 from r3x.session import Session
@@ -685,7 +685,7 @@ class HandConversationTests(MemoryFixture):
                                       Transcript('Can you put down your poker arm?', -.01, True), session.revision)
         # Owner, November 24: it comes out a little instead of not at all, and he says it stopped short.
         self.assertEqual(result.completed_text, ["Something's close on my left, so that's as far as that arm goes."])
-        self.assertEqual((port.pose[12], port.pose[13]), (7112, 6032))
+        self.assertEqual((port.pose[12], port.pose[13]), (POKER_NEAR_OBSTACLE[12][1], POKER_NEAR_OBSTACLE[13][0]))   # Least far out.
         receipt = [m for m in session.history if 'Robot pose controller receipt' in str(m.get('content'))][-1]
         self.assertIn('PokerArmLimitedByObstacle', receipt['content'])
         self.assertIn('0.7 m', receipt['content'])

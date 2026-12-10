@@ -274,7 +274,7 @@ class IdleTests(unittest.TestCase):
         # about a third of the idle size, at the idle pace, with pauses between half sways.
         from r3x.servo_poses import POKER,POKER_TAIL,THROTTLE,head_pulses,talking_lanes
         anchor={0:NECK_CENTER,1:HEAD_LIFT_NORMAL,**head_pulses(0.,0.)}
-        current={**self.port.pose,**anchor,3:5900,4:6900,5:6000,6:6000,12:6000,13:3768}
+        current={**self.port.pose,**anchor,3:5900,4:6900,5:6000,6:6000,**{ch:POKER_TAIL[ch][0] for ch in POKER}}
         for seed in range(10):
             lanes=talking_lanes(current,anchor,held=frozenset(THROTTLE),rng=random.Random(seed))
             poker=next(l for l in lanes if set(dict(l[0].targets))=={6,*POKER})
@@ -432,9 +432,10 @@ class IdleTests(unittest.TestCase):
             after={ch:self.port.pose[ch] for ch in (6,12,13)}
             elbow,wrist,swing=(after[ch]-before[ch] for ch in (12,13,6))
             self.assertGreater(abs(elbow),300);self.assertGreater(abs(wrist),400)
-            self.assertLess(elbow*wrist,0)                 # The wrist bends against the elbow...
-            self.assertGreater(elbow*swing,0)              # ...while the swing goes with it.
-            sides.append(after[12]>POKER_TAIL[12][0])
+            # December 9: the new elbow rises as its pulse falls, so in pulses it now runs against the swing.
+            self.assertGreater(elbow*wrist,0)              # The wrist bends against the elbow...
+            self.assertLess(elbow*swing,0)                 # ...while the swing goes with it.
+            sides.append(after[12]<POKER_TAIL[12][0])      # Above its centre.
             self.assertTrue(poker_clear(after))
             self.assertTrue(all(POKER_IDLE[ch][0]<=after[ch]<=POKER_IDLE[ch][1] for ch in (12,13)))
             speed={p[1]:p[2]+128*p[3] for p in self.port.packets if p[0]==0x87}
@@ -444,11 +445,11 @@ class IdleTests(unittest.TestCase):
             self.assertGreater(took[13],took[12])          # ...and arrives after the elbow.
             self.assertTrue(1.4<=took[12]<=2.4 and max(speed[ch] for ch in (6,12,13))<=8,(took,speed))   # Not fast (the hand's twist has its own pace).
         self.assertEqual(sides,[i%2==1 for i in range(10)])   # Side to side, every time.
-        # Started with the wrist curled in and the elbow low, rising straight into the sway
-        # could meet the arm: it takes the staged route back to the awake pose first.
-        lanes=idle_lanes({**self.port.pose,12:5500,13:9944},random.Random(3),phrase=IdlePhrase((('poker',0.),)))
-        self.assertGreater(len(lanes[0]),1)
-        self.assertTrue(all(poker_clear(dict(beat.targets)) for beat in lanes[0][1:]))
+        # Started with the wrist curled in, the sway stays clear of the arm. December 9: on the new arm the
+        # scaled sway never reaches the fold line, so it no longer needs the staged route from there.
+        for seed in range(10):
+            lanes=idle_lanes({**self.port.pose,12:4866,13:9920},random.Random(seed),phrase=IdlePhrase((('poker',0.),)))
+            self.assertTrue(all(poker_clear(dict(beat.targets)) for beat in lanes[0] if 12 in dict(beat.targets)))
 
     def test_the_tail_sways_for_a_while_settles_and_rests_then_sways_again(self):
         # Owner, October 13 (later): constant swaying was too much. Bouts of steady back and
@@ -478,7 +479,7 @@ class IdleTests(unittest.TestCase):
             self.assertTrue(all(a!=b for a,b in zip(poses,poses[1:])))                  # Moving throughout the bout.
 
     def test_the_tail_keeps_swaying_while_slower_parts_finish(self):
-        from r3x.servo_poses import idle_lanes
+        from r3x.servo_poses import POKER_TAIL, idle_lanes
         self.execute('startup');self.clock.wait(.6)
         # The hero arm's reach outlasts half a sway: the tail goes on swaying instead of waiting.
         for seed in range(6):
@@ -486,7 +487,8 @@ class IdleTests(unittest.TestCase):
                              phrase=IdlePhrase((('hero',0.),('poker',.3)),swing=True))
             elbow=[dict(beat.targets)[12] for beat in lanes[1]]
             self.assertGreaterEqual(len(elbow),2,seed)
-            self.assertTrue(all((a-6000)*(b-6000)<0 for a,b in zip(elbow,elbow[1:])),elbow)
+            centre=POKER_TAIL[12][0]
+            self.assertTrue(all((a-centre)*(b-centre)<0 for a,b in zip(elbow,elbow[1:])),elbow)
         # A held poker arm (a person's pose, or tucked beside an obstacle) does not sway.
         self.owner.held_channels.update({6,12,13})
         self.assertEqual(idle_lanes(dict(self.port.pose),random.Random(1),self.owner.held_channels,

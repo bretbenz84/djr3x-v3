@@ -952,7 +952,7 @@ class ArmClearanceTests(unittest.TestCase):
         self.robot._arm_return.join(5)
 
     def test_a_wall_on_the_left_keeps_the_poker_arm_raised_until_it_is_clear(self):
-        from r3x.servo_poses import AWAKE_ARMS, DRIVE_ARMS, POKER, POKER_DRIVE, POKER_UP, REST, THROTTLE
+        from r3x.servo_poses import AWAKE_ARMS, DRIVE_ARMS, POKER, POKER_DRIVE, POKER_NEAR_OBSTACLE, POKER_UP, REST, THROTTLE
         self.fake.tof.update(lf=600, lb=1300)   # 2 ft from the left side: inside the 0.7 m keep-clear.
         settle()
         self.drive_and_return()
@@ -965,7 +965,7 @@ class ArmClearanceTests(unittest.TestCase):
         # forearm stays within 1508-1668 us; the swing stays put and the arm stays kept.
         out = self.robot.owner.execute(ServoRequestFor(self.robot, 'poker_out'), Cancellation())
         self.assertEqual(out.status, 'pulses_reached')
-        self.assertEqual(self.pose((6, *POKER)), {6: dict(DRIVE_ARMS)[6], 12: 7112, 13: 6032})
+        self.assertEqual(self.pose((6, *POKER)), {6: dict(DRIVE_ARMS)[6], 12: POKER_NEAR_OBSTACLE[12][1], 13: POKER_NEAR_OBSTACLE[13][0]})
         self.assertEqual(self.robot.kept_arms, {'poker'})
         self.assertTrue({6, *POKER} <= self.robot.owner.held_channels)   # Idle and talking leave it.
         self.drive_and_return()   # A drive still parks it all the way, and it stays there after.

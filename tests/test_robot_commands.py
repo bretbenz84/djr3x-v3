@@ -178,32 +178,33 @@ class PoseTests(unittest.TestCase):
         self.assertEqual(self.port.pose[2], HEAD_FULL_UP[0])
 
     def test_poker_arm_routes_through_clearance_and_refuses_a_collision(self):
-        # October 10: the elbow can rise fully only with the wrist at or below 1564 us.
-        from r3x.servo_poses import POKER, POKER_DRIVE, poker_elbow_max
+        # October 10: the elbow can rise fully only with the wrist at or below straight. December 9, the new
+        # arm: fully up is its LOWEST pulse (548 us) and the scaled ceiling holds below 1648 us.
+        from r3x.servo_poses import POKER, POKER_DRIVE, POKER_ELBOW_UP, POKER_WRIST_IN, poker_elbow_top
         self.assertEqual(self.run_pose(dict(POKER_DRIVE)).status, 'pulses_reached')
         before = len(self.port.targets)
-        self.assertEqual(self.run_pose({12: 7680, 13: 9944}).reason, 'PokerElbowWristCollision')
-        self.assertEqual(self.run_pose({12: 7680}).status, 'pulses_reached')   # Elbow alone keeps the wrist.
+        self.assertEqual(self.run_pose({12: POKER_ELBOW_UP, 13: POKER_WRIST_IN}).reason, 'PokerElbowWristCollision')
+        self.assertEqual(self.run_pose({12: POKER_ELBOW_UP}).status, 'pulses_reached')   # Elbow alone keeps the wrist.
         self.assertEqual(len(self.port.targets), before + 2)   # One target per channel, nothing for the refusal.
         self.port.packets.clear()
-        curled = {12: poker_elbow_max(9944), 13: 9944}
+        curled = {12: poker_elbow_top(POKER_WRIST_IN), 13: POKER_WRIST_IN}
         self.assertEqual(self.run_pose(curled).status, 'pulses_reached')
         sent = [(p[1], p[2]+128*p[3]) for p in self.port.targets]
         # The elbow drops before the wrist is ever asked to curl in (one joint per stage).
         self.assertEqual(sent[0], (12, curled[12]))
-        self.assertTrue(all(value == curled[12] for ch, value in sent[:sent.index((13, 9944))] if ch == 12))
+        self.assertTrue(all(value == curled[12] for ch, value in sent[:sent.index((13, POKER_WRIST_IN))] if ch == 12))
         self.port.packets.clear()
         self.assertEqual(self.run_pose(dict(POKER_DRIVE)).status, 'pulses_reached')
         sent = [(p[1], p[2]+128*p[3]) for p in self.port.targets]
         # The wrist uncurls before the elbow rises.
-        self.assertLess(sent.index((13, POKER_DRIVE[1][1])), sent.index((12, 7680)))
+        self.assertLess(sent.index((13, POKER_DRIVE[1][1])), sent.index((12, POKER_ELBOW_UP)))
         self.assertTrue(all(value == curled[12] for ch, value in sent[:sent.index((13, POKER_DRIVE[1][1]))] if ch == 12))
         self.assertEqual({ch: self.port.pose[ch] for ch in POKER}, dict(POKER_DRIVE))
 
     def test_startup_raises_the_poker_arm_to_45_degrees_and_idle_wanders_around_it(self):
         # Owner, October 10 evening: the arm stayed at its park after the wake and looked wrong.
         import random
-        from r3x.servo_poses import POKER, POKER_PARK, POKER_UP, IdlePhrase, idle_lanes
+        from r3x.servo_poses import POKER, POKER_IDLE, POKER_PARK, POKER_UP, IdlePhrase, idle_lanes
         port, clock = PulsePort(), Clock()
         owner = ServoOwner(lambda: port, medium='simulation', clock=clock, wait=clock.wait)
         self.addCleanup(owner.close)
@@ -217,7 +218,7 @@ class PoseTests(unittest.TestCase):
         for seed in range(12):   # Idle drifts around the 45-degree pose, never back down to the park or the floor.
             lanes = idle_lanes(dict(port.pose), random.Random(seed), phrase=IdlePhrase((('poker', 0.),)))
             final = {ch: value for lane in lanes for beat in lane for ch, value in beat.targets if ch in POKER}
-            self.assertTrue(5200 <= final[12] <= 6800 and 2900 <= final[13] <= 4700, final)
+            self.assertTrue(all(POKER_IDLE[ch][0] <= final[ch] <= POKER_IDLE[ch][1] for ch in POKER), final)
             self.assertLessEqual(abs(final[12] - POKER_UP[0][1]) + abs(final[13] - POKER_UP[1][1]), 1800)
 
     def test_shutdown_returns_the_poker_arm_to_its_park(self):

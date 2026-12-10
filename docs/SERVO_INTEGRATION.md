@@ -6,6 +6,28 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 9: a newly printed poker arm
+
+Owner: a new poker arm needs new positions, measured with a servo tool (µs). Elbow (id 12): 1533
+down, 1139 at 45 degrees, 548 fully up. **It is now inverted**: it rises as its pulse falls (the old
+arm ran 864 down to 1920 up). Forearm bend (id 13, "Wrist" in the readings): 588 down, 1168 hand
+level, 1536 straight (neutral), 2480 curled up and inward. Hand twist (id 16): 500–2500, neutral 1500.
+
+`LIMITS` 12 (2192, 6132), 13 (2352, 9920), 16 (2000, 10000). The awake pose `POKER_UP` is the
+owner's 45-degree and hand-level readings (1139 / 1168 µs); `poker_down` is down and straight; the
+twist rests at 1500 µs. Every other poker position was the old arm's and, by the owner's choice, sits
+at the same place along the travel between the readings (piecewise linear): park and drive stance
+548 / 1528 µs, `poker_out` 1414 / 1498, the wake stretch, the idle and talking sway's range, the
+near-obstacle limit (elbow up to 748 µs from fully up, forearm 1597–1742), the dance and the sentry
+stance. The sway's sizes came out at the old sizes on average, so they stayed. The fold limit
+(the elbow cannot rise fully with the forearm curled in) is kept, scaled: the elbow reaches fully up
+with the forearm at or below 1648 µs, and with it curled to 2480 µs no higher than 998 µs. The code
+now treats the elbow's highest point as its lowest pulse (`poker_elbow_top`, `poker_lower`,
+`POKER_ELBOW_RISE`). The servo menu has the new ranges, and its elbow slider is flipped (down on
+the left). Synthetic checks only. **Still open:** the owner will assemble the arm and measure the
+combined limits, which replace the scaled fold line; the scaled poses are unseen on the robot; the
+Maestro's stored ranges for these channels must allow the new limits.
+
 ## December 5: idle pace a person can set
 
 Owner: "It would also be cool if we could have a tool call that would allow the LLM to slow down the

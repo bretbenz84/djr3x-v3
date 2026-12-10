@@ -25,20 +25,22 @@ from types import MappingProxyType
 # Owner, November 22: two more hand servos, the poker hand's twist (16, the Maestro's "pokerhandtwst")
 # and the hero hand's fingers (17, "herofingers"), each 496-2496 us; later that day the fingers 1242-1748 us.
 # Hero hand wrist (5): owner, November 22, 768-2100 us (was 496-2496), its mid 1436 us.
+# Owner, December 9: a newly printed poker arm. Elbow (12) 548 us up to 1533 us down (it now rises
+# as its pulse falls), forearm bend (13) 588-2480 us, hand twist (16) 500-2500 us.
 LIMITS = MappingProxyType({
     0: (1984, 8960), 1: (3328, 9984), 2: (4032, 8128), 3: (4544, 6976),
     4: (6300, 7424), 5: (3072, 8400), 6: (3968, 8000), 7: (3968, 8000),
     8: (4280, 7840), 9: (2048, 9984), 10: (2048, 9984),
-    11: (5248, 7616), 12: (3456, 7680), 13: (1984, 9944),
+    11: (5248, 7616), 12: (2192, 6132), 13: (2352, 9920),
     14: (2240, 7424), 15: (6000, 7900),   # Fingers 1500-1975 us (owner, November 21 night; was 1530).
-    16: (1984, 9984), 17: (4968, 6992),
+    16: (2000, 10000), 17: (4968, 6992),
 })
 THROTTLE = (8, 9, 10)
 # The throttle hand's wrist twist and pincher. Each moves on its own: the throttle clearance rule
 # (shoulder, elbow, wrist bend) does not cover them, and no collision with the hand is measured yet.
 THROTTLE_HAND = (14, 15)
 # The poker hand's twist and the hero hand's fingers (November 22). Neither is in a clearance rule, and
-# which end turns or closes which way is not yet measured.
+# which end turns or closes which way is not yet measured (the poker twist's neutral is 1500 us, December 9).
 POKER_TWIST, HERO_FINGERS = 16, 17
 # The hero hand's wrist (channel 5) rests at its mid, 1436 us (owner, November 22).
 HERO_WRIST_MID = 5744
@@ -124,15 +126,22 @@ def head_targets(spec: dict, current) -> dict[int, int]:
     return targets
 
 
-# Poker elbow (12) and wrist (13), console readings October 10. The elbow rises fully only
-# while the wrist is at or below 1564 us; curled further inward the wrist meets the arm and
-# the elbow's ceiling falls (measured pairs, linear between them).
-POKER_ELBOW_DOWN, POKER_ELBOW_UP = 3456, 7680
-POKER_WRIST_DOWN, POKER_WRIST_STRAIGHT, POKER_WRIST_IN = 1984, 5760, 9944
-POKER_ELBOW_CEILING = ((6256, 7680), (7576, 7228), (8544, 6836), (9984, 6388))
+# Poker elbow (12) and wrist (13). Owner, December 9: a newly printed arm, measured with a servo
+# tool. The elbow is now inverted: 1533 us down, 1139 us at 45 degrees, 548 us fully up (the old arm
+# rose as its pulse rose, 864-1920 us). The wrist (the forearm bend, the board's "poker forearm") runs
+# 588 us down, 1168 us where the hand is level at 45 degrees, 1536 us straight (neutral), 2480 us
+# curled up and inward. Every other poker position was the old arm's and is scaled to the same place
+# along the travel between those readings (owner's choice).
+# The old arm's elbow rose fully only while the wrist was at or below straight; curled further inward
+# the wrist met the arm and the elbow's ceiling fell. Owner, December 9: keep that line, scaled, until
+# the assembled arm's combined limits are measured. (wrist, highest elbow) pairs, linear between.
+POKER_ELBOW_DOWN, POKER_ELBOW_45, POKER_ELBOW_UP = 6132, 4556, 2192
+POKER_WRIST_DOWN, POKER_WRIST_LEVEL, POKER_WRIST_STRAIGHT, POKER_WRIST_IN = 2352, 4672, 6144, 9920
+POKER_ELBOW_CEILING = ((6592, 2192), (7783, 2828), (8657, 3380), (9920, 3993))
 
 
-def poker_elbow_max(wrist: int) -> int:
+def poker_elbow_top(wrist: int) -> int:
+    """The elbow's highest allowed position for this wrist: the LOWEST pulse (it rises as it falls)."""
     if wrist <= POKER_ELBOW_CEILING[0][0]:
         return POKER_ELBOW_UP
     for (w0, e0), (w1, e1) in zip(POKER_ELBOW_CEILING, POKER_ELBOW_CEILING[1:]):
@@ -141,15 +150,25 @@ def poker_elbow_max(wrist: int) -> int:
     return POKER_ELBOW_CEILING[-1][1]
 
 
+def poker_higher(a: int, b: int) -> int:
+    """The higher of two elbow pulses, physically (the lower pulse)."""
+    return min(a, b)
+
+
+def poker_lower(a: int, b: int) -> int:
+    """The lower of two elbow pulses, physically (the higher pulse)."""
+    return max(a, b)
+
+
 def poker_clear(pose) -> bool:
-    return pose[12] <= poker_elbow_max(pose[13]) + 2
+    return pose[12] >= poker_elbow_top(pose[13]) - 2
 
 
 def poker_route(start, target) -> list[dict[int, int]]:
     """Stages between two clear poker poses that stay clear throughout: the elbow drops to
     the lower of the two first, then the wrist moves, then the elbow rises. Each stage moves
     one joint, so the ceiling (which only falls as the wrist curls in) is never crossed."""
-    low = min(start[12], target[12])
+    low = poker_lower(start[12], target[12])
     route, previous = [], {ch: start[ch] for ch in POKER}
     for stage in ({12: low, 13: start[13]}, {12: low, 13: target[13]}, {ch: target[ch] for ch in POKER}):
         if stage != previous:
@@ -252,9 +271,9 @@ FULL_DOWN = ((8, SHOULDER_DOWN), (9, 5589), (10, 9511))
 # (owner, November 21: its mid point; not the middle of its range, 1208 us); the fingers at 1706 us,
 # the owner's mid (November 21; their range is 1500-1975 us since that night). Idle and talking motion centre on these.
 HAND_PARK = ((14, 5804), (15, 6824))
-# The poker hand's twist rests at the middle of its range (1496 us; owner, November 22, until its
-# directions and rest point are measured); the hero fingers at their mid, 1500 us (owner, later that day).
-TIPS_PARK = ((POKER_TWIST, sum(LIMITS[POKER_TWIST]) // 2), (HERO_FINGERS, 6000))
+# The poker hand's twist rests at its neutral, 1500 us (owner, December 9, the new arm; was the middle of
+# its old range, 1496 us); the hero fingers at their mid, 1500 us (owner, November 22).
+TIPS_PARK = ((POKER_TWIST, 6000), (HERO_FINGERS, 6000))
 # Neck pulse where the head physically faces straight along the base. The owner
 # saw 5472 (the electrical midpoint and V2 "neutral") sit visibly right while
 # driving on September 27; set this from the servo console reading.
@@ -278,12 +297,14 @@ DRIVE_ARMS = ((4, 7424), (6, 8000))
 # is where the arm stands when the robot is switched on, the stance while the base drives,
 # and where shutdown returns it (first live start: the arm began there, dropped at once to
 # the assumed elbow-down rest, and shutdown left it down). Owner, November 24: the forearm parks
-# at 1429 us (was 1564), still low enough for the elbow to rise fully.
-POKER_PARK = ((12, POKER_ELBOW_UP), (13, 5716))
+# at 1429 us (was 1564), still low enough for the elbow to rise fully. December 9, the new arm: elbow
+# fully up (548 us), forearm 1528 us (scaled), just under straight.
+POKER_PARK = ((12, POKER_ELBOW_UP), (13, 6111))
 POKER_DRIVE = POKER_PARK
 # Owner, October 10 evening: awake, the arm sits 45 degrees up with the hand level (1500 /
-# 942 us). Startup takes it there from its park and idle life wanders around it.
-POKER_UP = ((12, 6000), (13, 3768))
+# 942 us). Startup takes it there from its park and idle life wanders around it. December 9, the new
+# arm's readings: elbow 45 degrees 1139 us, hand level 1168 us.
+POKER_UP = ((12, POKER_ELBOW_45), (13, POKER_WRIST_LEVEL))
 # Where the arms the drive stance moved go back to once the wheels stop (owner, October 10:
 # after a drive the poker arm stayed raised and parked instead of returning to its mid
 # points): the hero elbow at its awake neutral (startup), the poker arm at mid swing, and
@@ -383,8 +404,9 @@ class Beat:
 # keeps it parked outright. Its elbow may come out of the straight-up park only as far as 1778 us
 # and its forearm (13) moves between 1508 and 1668 us; the swing (6) stays where it is, and the
 # hand's twist (16) moves as always. Once the left side reads clear the arm comes out as usual.
-# Driving still parks it fully first (base_lanes 'base_park').
-POKER_NEAR_OBSTACLE = MappingProxyType({12: (7112, LIMITS[12][1]), 13: (6032, 6672)})
+# Driving still parks it fully first (base_lanes 'base_park'). December 9, scaled to the new arm: the
+# elbow from fully up (548 us) down to 748 us, the forearm 1597-1742 us. Each is (lowest, highest) pulse.
+POKER_NEAR_OBSTACLE = MappingProxyType({12: (LIMITS[12][0], 2991), 13: (6389, 6967)})
 
 
 def poker_near_obstacle(lanes, current) -> tuple[tuple[Beat, ...], ...]:
@@ -625,10 +647,10 @@ WAKE_THROTTLE = (   # (shoulder, elbow, wrist bend); the shoulder lifts as its p
     (11.2, 1.4, tuple(value for _, value in REST)),       # Out to its awake rest with the last rise.
 )
 WAKE_POKER = (      # (elbow, wrist), from straight up at its park: down a little and back, further, back, and to the awake 45 degrees.
-    (5.9, .9, (7100, 5900)),
-    (6.9, .7, (7450, 6100)),
-    (7.9, 1.2, (6500, 4800)),
-    (9.5, .9, (6950, 5300)),
+    (5.9, .9, (3008, 6270)),                    # Scaled to the new arm, December 9 (its elbow falls as it rises).
+    (6.9, .7, (2516, 6451)),
+    (7.9, 1.2, (3852, 5435)),
+    (9.5, .9, (3219, 5804)),
     (11.3, 1.2, tuple(value for _, value in POKER_UP)),
 )
 
@@ -936,10 +958,12 @@ IDLE_CHANNELS = {'head': HEAD, 'visor': (3,), 'hero': (4, 5, 7), 'poker': (6, *P
                  'throttle': (*THROTTLE, *THROTTLE_HAND)}
 THROTTLE_IDLE = (((8,5060),(9,7480),(10,4760)), ((8,4776),(9,8080),(10,5600)),
                  ((8,4880),(9,7840),(10,4920)), ((8,5100),(9,7640),(10,5360)), REST)
-POKER_IDLE = {12: (5200, 6800), 13: (2900, 4700)}   # Around the awake 45-degree pose; under the ceiling.
+POKER_IDLE = {12: (3430, 5052), 13: (3543, 5361)}   # Around the awake 45-degree pose; under the ceiling (scaled December 9).
 # The poker arm's idle sway, like a cat's tail (owner, October 13): (centre, least, most
-# swing either side). The centres are the awake pose (swing 6000, poker_up 6000/3768).
-POKER_TAIL = {6: (6000, 300, 600), 12: (6000, 350, 550), 13: (3768, 500, 800)}
+# swing either side). The centres are the awake pose (swing 6000, poker_up). December 9: on the new arm
+# the elbow and wrist swings, scaled, average out at the same sizes, so those stayed.
+POKER_TAIL = {6: (6000, 300, 600), 12: (POKER_ELBOW_45, 350, 550), 13: (POKER_WRIST_LEVEL, 500, 800)}
+POKER_ELBOW_RISE = -1              # December 9: the new elbow rises as its pulse falls.
 POKER_TAIL_SECONDS = (1.7, 2.3)    # The swing and elbow's half sway.
 POKER_TAIL_TRAIL = (.5, .8)        # The wrist arrives this much later.
 
@@ -1220,11 +1244,12 @@ def poker_tail(rng, start, settle=False, pace=1., reach=1.):
     settle: the bout of swaying is over; ease back to the awake pose itself, still trailing.
     None when the arm starts outside the sway (after a drive or a pose), which needs a route.
     pace scales its timing (idle just after speech a little quicker); reach its size (talking)."""
-    side = -1 if start[12] >= POKER_TAIL[12][0] else 1
+    side = -1 if (start[12] - POKER_TAIL[12][0]) * POKER_ELBOW_RISE >= 0 else 1   # Elbow above its centre: down.
     ranges = {6: (4500, 7500), **POKER_IDLE}
-    aim = {ch: centre + (0 if settle else (-side if ch == 13 else side) * round(rng.randint(least, most) * reach))
+    sign = {6: 1, 12: POKER_ELBOW_RISE, 13: -1}   # The swing and elbow rise together, the wrist bends the other way.
+    aim = {ch: centre + (0 if settle else sign[ch] * side * round(rng.randint(least, most) * reach))
            for ch, (centre, least, most) in POKER_TAIL.items()}
-    if max(start[12], aim[12]) > poker_elbow_max(max(start[13], aim[13])):
+    if poker_higher(start[12], aim[12]) < poker_elbow_top(max(start[13], aim[13])):
         return None
     seconds = rng.uniform(*POKER_TAIL_SECONDS) * pace
     timing = {6: (seconds, 3), 12: (seconds, 3), 13: (seconds + rng.uniform(*POKER_TAIL_TRAIL) * pace, 1)}
@@ -1518,8 +1543,8 @@ NAMED_POSES = {
     'throttle_high_five': ((8,RAISED),(9,9361),(10,6302)),
     'throttle_down': FULL_DOWN, 'throttle_rest': REST,
     # Poker arm, owner's console readings October 10.
-    'poker_out': ((12,4228),(13,5556)),      # Straight out: elbow 1057 us, wrist 1389 us.
-    'poker_up': POKER_UP,                    # 45 degrees up with the hand level: 1500 / 942 us.
+    'poker_out': ((12,5654),(13,5993)),      # Straight out: elbow 1414 us, wrist 1498 us (old 1057 / 1389, scaled December 9).
+    'poker_up': POKER_UP,                    # 45 degrees up with the hand level: 1139 / 1168 us (December 9).
     'poker_down': ((12,POKER_ELBOW_DOWN),(13,POKER_WRIST_STRAIGHT)),   # Elbow down, wrist straight.
 }
 # One-shot gestures run and return to where they started; nothing is held afterwards. The
@@ -1657,7 +1682,7 @@ def wave_lanes(current):
 DANCE_BEATS = 4
 DANCE_SWING_SECONDS = .5
 DANCE_THROTTLE = (NAMED_POSES['throttle_high_five'], THROTTLE_IDLE[1])
-DANCE_POKER = ({6: 6600, 12: 6800, 13: 3000}, {6: 5400, 12: 5600, 13: 4500})   # The hand flicks against the elbow.
+DANCE_POKER = ({6: 6600, 12: 3430, 13: 3673}, {6: 5400, 12: 4804, 13: 5213})   # Scaled to the new arm, December 9.   # The hand flicks against the elbow.
 DANCE_POKER_SECONDS = .7
 
 

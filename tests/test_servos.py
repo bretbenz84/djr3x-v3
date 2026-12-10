@@ -7,7 +7,7 @@ import unittest
 from r3x.adapters.maestro import Maestro
 from r3x.contracts import Cancellation, Playback, ProviderFailure
 from r3x.output import Delivery, OutputOwner
-from r3x.servo_poses import NECK_CENTER, RAISED, AWAKE_ARMS, HEAD_LIFT_NORMAL, HEAD_PARK, NECK_PER_DEG, PARK, POKER, POKER_DRIVE, POKER_UP, REST, FULL_DOWN, THROTTLE, TUCK, UNPOWERED_REST
+from r3x.servo_poses import NECK_CENTER, RAISED, AWAKE_ARMS, HEAD_LIFT_NORMAL, HEAD_PARK, NECK_PER_DEG, PARK, POKER, POKER_DRIVE, POKER_ELBOW_CEILING, POKER_UP, REST, FULL_DOWN, THROTTLE, TUCK, UNPOWERED_REST
 from r3x.servos import ARM_RETURN
 from r3x.servos import ServoOwner, ServoRequest, TalkingMotion
 
@@ -191,7 +191,7 @@ class ServoTests(unittest.TestCase):
                     if clear:
                         self.assertTrue(clear(at, target))             # Clear whatever order the joints arrive in.
                     else:
-                        self.assertTrue(poker_clear(target) and max(at[13], target[13]) <= 6256)
+                        self.assertTrue(poker_clear(target) and max(at[13], target[13]) <= POKER_ELBOW_CEILING[0][0])
                     profiles = motion_profiles(beat, at)
                     free = max(free, beat.at) + max(board_seconds(abs(target[ch] - at[ch]), *profiles[ch])
                                                     for ch in target if abs(target[ch] - at[ch]) > 2)
