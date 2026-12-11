@@ -6,6 +6,12 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 11: the poker elbow parks at 629.5 µs
+
+Owner request: the poker elbow's park is 629.5 µs (2518), was fully up at 548 µs. The park is also
+the drive stance, the pose the arm is in when switched on, and where shutdown returns it; the forearm
+stays at 1528 µs. Synthetic checks only.
+
 ## December 9: a newly printed poker arm
 
 Owner: a new poker arm needs new positions, measured with a servo tool (µs). Elbow (id 12): 1533

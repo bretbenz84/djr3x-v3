@@ -197,7 +197,7 @@ class PoseTests(unittest.TestCase):
         self.assertEqual(self.run_pose(dict(POKER_DRIVE)).status, 'pulses_reached')
         sent = [(p[1], p[2]+128*p[3]) for p in self.port.targets]
         # The wrist uncurls before the elbow rises.
-        self.assertLess(sent.index((13, POKER_DRIVE[1][1])), sent.index((12, POKER_ELBOW_UP)))
+        self.assertLess(sent.index((13, POKER_DRIVE[1][1])), sent.index((12, POKER_DRIVE[0][1])))
         self.assertTrue(all(value == curled[12] for ch, value in sent[:sent.index((13, POKER_DRIVE[1][1]))] if ch == 12))
         self.assertEqual({ch: self.port.pose[ch] for ch in POKER}, dict(POKER_DRIVE))
 

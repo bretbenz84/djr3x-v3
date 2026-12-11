@@ -298,8 +298,9 @@ DRIVE_ARMS = ((4, 7424), (6, 8000))
 # and where shutdown returns it (first live start: the arm began there, dropped at once to
 # the assumed elbow-down rest, and shutdown left it down). Owner, November 24: the forearm parks
 # at 1429 us (was 1564), still low enough for the elbow to rise fully. December 9, the new arm: elbow
-# fully up (548 us), forearm 1528 us (scaled), just under straight.
-POKER_PARK = ((12, POKER_ELBOW_UP), (13, 6111))
+# fully up (548 us), forearm 1528 us (scaled), just under straight. Owner, December 11: the elbow parks
+# at 629.5 us, a little short of fully up.
+POKER_PARK = ((12, 2518), (13, 6111))
 POKER_DRIVE = POKER_PARK
 # Owner, October 10 evening: awake, the arm sits 45 degrees up with the hand level (1500 /
 # 942 us). Startup takes it there from its park and idle life wanders around it. December 9, the new
