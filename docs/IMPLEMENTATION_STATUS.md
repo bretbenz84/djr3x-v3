@@ -6,6 +6,16 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Camera and microphone agreement — December 12
+
+The [voice reflex and speaking gaze](EMBODIMENT_PLAN.md#camera-and-microphone-agreement--december-12)
+now use the microphone to choose among visible faces. Replaying the logged
+camera box and bearing through the selector chose the face 8.3° right of
+the camera center despite an array reading 85.2° left of forward. This
+checks selection only. The final 253 focused blocked-I/O checks passed.
+A simulated wake stretch failed once on an earlier run and passed on both
+reruns. Live group behavior and mechanical aiming remain unverified.
+
 ## Couch test follow-up — December 12
 
 The owner reported that Rex kept looking down after they stood up. The

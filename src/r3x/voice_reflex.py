@@ -9,9 +9,8 @@ A look a person asked for is the exception: while the servo owner holds it (Octo
 the reflex leaves the head where they asked it to look.
 
 The array rides on the hero arm. In session 5e97b13a it read Bret 6 degrees right while
-the camera saw his face 32-38 degrees left (the run before agreed within ~10). When a
-visible face lies near the voice's bearing, the head aims at that face instead: the
-camera is the precise sensor. This only aims the head; it attributes no speaker.
+the camera saw his face 32-38 degrees left (the run before agreed within ~10). With faces in view, the
+array can help select a face but cannot send the head away from the group. This only aims the head; it attributes no speaker.
 
 The listening cue (the head cock once a transcript is back) is idle movement's head since
 November 24 (IdleMotion.listen), so the arms keep moving while he thinks.
@@ -22,10 +21,10 @@ import threading
 from .contracts import Cancellation, ProviderFailure
 from .drive_space import image_bearing, neck_pulse
 from .servos import ServoRequest
+from .gaze import voice_face_index
 
 FORWARD_DEG = 90.     # Front half only; a voice behind is left to the model and base.
 MIN_TURN_PULSES = 400  # About 5 degrees: already facing the voice closely enough.
-FACE_MATCH_DEG = 60.  # A visible face this close to the voice bearing is where to look.
 
 
 def voice_neck(bearing: float) -> int:
@@ -57,21 +56,25 @@ class VoiceReflex:
                 # he had been asked to search. A look a person asked for holds until he has
                 # answered from it (owner ruling: about 20 s after the answer).
                 return 'holding_requested_look'
-            self.on_voice()
             if self._thread is not None and self._thread.is_alive():
                 return 'already_turning'
             aim = bearing
             boxes = ()
             if self.faces:
                 try:
-                    boxes = tuple(self.faces() or ())
+                    view = self.faces()
+                    if view is None:
+                        return 'waiting_for_fresh_view'
+                    boxes = tuple(view)
                 except Exception:
-                    boxes = ()
+                    return 'camera_unavailable'
             if boxes:
                 neck_deg = self.owner.neck_degrees()
-                seen = min((image_bearing(box, neck_deg) for box in boxes), key=lambda b: abs(b-bearing))
-                if abs(seen-bearing) <= FACE_MATCH_DEG:
-                    aim = seen
+                index = voice_face_index(boxes, neck_deg, bearing)
+                if index is None:
+                    return 'uncertain_face_target'
+                aim = image_bearing(boxes[index], neck_deg)
+            self.on_voice()
             target = voice_neck(aim)
             current = self.owner.commanded.get(0)
             if current is not None and abs(current - target) < MIN_TURN_PULSES:
@@ -86,7 +89,7 @@ class VoiceReflex:
                 result = self.owner.execute(request, token)
                 if self.trace:
                     self.trace.emit('voice_reflex', bearing_deg=round(bearing, 1), aim_deg=round(aim, 1),
-                                    aimed_at='face' if aim != bearing else 'voice', neck=target, **asdict(result))
+                                    aimed_at='face' if boxes else 'voice', neck=target, **asdict(result))
             self._thread = threading.Thread(target=run, name='r3x-voice-reflex', daemon=True)
             self._thread.start()
             return 'started'

@@ -322,12 +322,59 @@ class VoiceReflexTests(unittest.TestCase):
         self.robot.reflex.faces = lambda: [box]
         self.assertEqual(self.robot.reflex.face(-6.), 'started'); self.settle()
         self.assertEqual(self.port.pose[0], self.voice_neck(image_bearing(box, 0.)))
-        far = [.9, .4, .06, .1]    # A face far from a voice outside the frame is not it.
+        far = [.9, .4, .06, .1]    # Even a much wider disagreement cannot send the head off screen.
         self.robot.reflex.faces = lambda: [far]
         neck = self.robot.owner.neck_degrees()
         self.assertEqual(self.robot.reflex.face(-89.), 'started'); self.settle()
-        self.assertEqual(self.port.pose[0], self.voice_neck(-89.))
-        self.assertNotEqual(self.voice_neck(-89.), self.voice_neck(image_bearing(far, neck)))
+        self.assertEqual(self.port.pose[0], self.voice_neck(image_bearing(far, neck)))
+        self.assertNotEqual(self.port.pose[0], self.voice_neck(-89.))
+
+    def test_reflection_cannot_pull_the_head_away_during_listening_or_reply(self):
+        from r3x.gaze import reply_target
+        from r3x.drive_space import image_bearing
+        # December 12: one face 59% across the image, the array 85 degrees left.
+        face = {'box': [.54, .4, .1, .2]}
+        neck = self.robot.owner.neck_degrees()
+        self.robot.reflex.faces = lambda: [face['box']]
+        self.assertEqual(self.robot.reflex.face(85.2), 'started')
+        self.settle()
+        expected = self.voice_neck(image_bearing(face['box'], neck))
+        self.assertEqual(self.port.pose[0], expected)
+        direction = {'status':'observed', 'bearing_deg':85.2}
+        self.assertEqual(reply_target([face], neck, None, direction), (expected, face))
+
+    def test_delayed_and_pre_turn_views_do_not_authorize_an_audio_turn(self):
+        from r3x.gaze import aiming_faces
+        row = {'at':10., 'box':[.54, .4, .1, .2]}
+        self.assertEqual(aiming_faces([row], 11.3, 9.), [row])
+        for now, moved in ((11.7, 9.), (10.7, 10.2)):
+            self.robot.reflex.faces = lambda: aiming_faces([row], now, moved)
+            self.assertEqual(self.robot.reflex.face(85.), 'waiting_for_fresh_view')
+        self.assertFalse(self.moves)
+        self.robot.reflex.faces = lambda: aiming_faces([], 12., 10.)
+        self.assertEqual(self.robot.reflex.face(25.), 'started')
+        self.settle()
+        self.assertEqual(self.port.pose[0], self.voice_neck(25.))
+
+    def test_group_requires_a_clear_match_and_known_speaker_wins_at_reply(self):
+        from r3x.gaze import reply_target
+        left = {'box':[.25, .4, .1, .2], 'identity':'left'}
+        right = {'box':[.75, .4, .1, .2], 'identity':'right'}
+        faces = [left, right]
+        self.robot.reflex.faces = lambda: [f['box'] for f in faces]
+        neck = self.robot.owner.neck_degrees()
+        before = self.port.pose[0]
+        self.assertEqual(reply_target(faces, neck, None, {'status':'ambiguous'}), (before, None))
+        for beam in (85., -4.5):
+            self.assertEqual(self.robot.reflex.face(beam), 'uncertain_face_target')
+            direction = {'status':'observed', 'bearing_deg':beam}
+            self.assertEqual(reply_target(faces, neck, None, direction), (before, None))
+        self.assertFalse(self.moves)
+        self.assertEqual(self.robot.reflex.face(-20.), 'started')
+        self.settle()
+        direction = {'status':'observed', 'bearing_deg':-20.}
+        self.assertEqual(reply_target(faces, neck, None, direction), (self.port.pose[0], right))
+        self.assertEqual(reply_target(faces, neck, 'left', direction), (self.voice_neck(18.), left))
 
     def test_model_move_replaces_an_unfinished_reflex_instead_of_failing_busy(self):
         from r3x.contracts import Cancellation

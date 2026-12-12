@@ -1552,8 +1552,9 @@ The reflex fired once and moved about 6 degrees. The array put Bret 6-9 degrees 
 every clear utterance while the camera saw his face 32-38 degrees left, at the frame edge;
 the previous session's array and camera agreed within about 10 degrees. The cause (array
 or arm mounting, or beam selection) is not established from the logs. When a fresh face
-is within 60 degrees of the voice bearing, the reflex now aims at the face; otherwise at
-the voice. "I'm over here" after a held look left was skipped as `neck_held`; a new voice
+was within 60 degrees of the voice bearing, the original reflex aimed at the face and
+otherwise at the voice. The [December 12 visual selection rule](EMBODIMENT_PLAN.md#camera-and-microphone-agreement--december-12)
+supersedes that fallback. "I'm over here" after a held look left was skipped as `neck_held`; a new voice
 now takes the neck back from an earlier held look. Synthetic checks only.
 
 ### October 23 (run 1e626e07): looks a person asks for, and the neck's real angle

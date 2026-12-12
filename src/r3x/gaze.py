@@ -1,12 +1,13 @@
 """Where the head points while Rex replies: the addressee, not a separate authority.
 
-Speaker attribution is not changed here; this only aims the talking-motion anchor.
-Priority: the attributed speaker's visible face, then the microphone-array bearing
-of the last utterance, then the largest visible face. Nothing to look at: None.
+Both the early voice turn and talking motion use visual targets for aim only.
+A microphone bearing can select a visible face. Only an empty view lets it
+aim the head directly.
 """
 from dataclasses import dataclass
 
 from .drive_space import image_bearing, neck_pulse
+from .faces import VISIBLE_FACE_MAX_AGE
 
 MAX_GAZE_DEG = 40.
 FACE_Y = .40
@@ -30,19 +31,51 @@ class SpeakerAim:
     pitch: float
 
 
+def aiming_faces(rows, now, moved_at):
+    """Empty view permits audio. A delayed or pre-turn face frame calls for a pause."""
+    boxes = [f for f in rows if f.get('box')]
+    ready = [f for f in boxes if moved_at + .1 < f['at'] <= now and now - f['at'] <= VISIBLE_FACE_MAX_AGE]
+    return None if boxes and not ready else ready
 
-def addressee_neck(faces, neck_deg, speaker_id=None, speaker_direction=None):
+
+def voice_face_index(boxes, neck_deg, bearing):
+    """Choose a visual target for a voice. Never infer a speaker's identity."""
+    if len(boxes) == 1:
+        return 0
+    errors = sorted((abs(image_bearing(box, neck_deg) - bearing), i)
+                    for i, box in enumerate(boxes))
+    # In a group, a distant or nearly tied beam cannot justify switching people.
+    if len(errors) >= 2 and errors[0][0] <= 25. and errors[1][0] - errors[0][0] >= 10.:
+        return errors[0][1]
+    return None
+
+
+def reply_target(faces, neck_deg, speaker_id=None, speaker_direction=None):
+    """Return the neck pulse and the same face for pitch, or hold the current bearing."""
     face = next((f for f in faces if speaker_id and f.get('identity') == speaker_id), None)
+    bearing = (speaker_direction.get('bearing_deg') if speaker_direction
+               and speaker_direction.get('status') == 'observed' else None)
+    if bearing is not None:
+        bearing = float(bearing)
+    if face is None and faces:
+        if len(faces) > 1 and speaker_direction and speaker_direction.get('status') == 'ambiguous':
+            return neck_pulse(neck_deg), None
+        if bearing is None:
+            face = max(faces, key=lambda f: f['box'][2]*f['box'][3])
+        else:
+            index = voice_face_index([f['box'] for f in faces], neck_deg, bearing)
+            if index is None:
+                return neck_pulse(neck_deg), None
+            face = faces[index]
     if face is not None:
         bearing = image_bearing(face['box'], neck_deg)
-    elif speaker_direction and speaker_direction.get('status') == 'observed' and speaker_direction.get('bearing_deg') is not None:
-        bearing = float(speaker_direction['bearing_deg'])
-    elif faces:
-        bearing = image_bearing(max(faces, key=lambda f: f['box'][2]*f['box'][3])['box'], neck_deg)
-    else:
-        return None
-    bearing = max(-MAX_GAZE_DEG, min(MAX_GAZE_DEG, bearing))
-    return neck_pulse(bearing)
+    if bearing is None:
+        return None, None
+    return neck_pulse(max(-MAX_GAZE_DEG, min(MAX_GAZE_DEG, bearing))), face
+
+
+def addressee_neck(faces, neck_deg, speaker_id=None, speaker_direction=None):
+    return reply_target(faces, neck_deg, speaker_id, speaker_direction)[0]
 
 
 def face_aim(faces, neck_deg):

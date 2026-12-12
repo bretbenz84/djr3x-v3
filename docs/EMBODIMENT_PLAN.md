@@ -100,6 +100,22 @@ then restrained talking motion. [Synthetic tests](../tests/test_vocal_motion.py)
 exercise the production speech and servo paths. The perceived alignment with
 ElevenLabs and mechanical travel remain unmeasured.
 
+## Camera and microphone agreement — December 12
+
+The early voice reflex and the reply use the [same visual selection rule](../src/r3x/gaze.py).
+A single fresh face guides the head even if sound appears to come from
+the opposite direction. In a group an observed bearing must be within
+25° of the nearest face and at least 10° closer to it than to the next.
+A distant or tied bearing leaves the neck where it is. An attributed
+speaker or game player visible at reply time takes precedence.
+
+A face frame older than 1.5 seconds or captured before the head settled
+can block an audio turn while the camera still reports it. It cannot
+supply an aim. When the camera reports no faces, the original microphone
+fallback applies. This may delay a turn toward someone speaking off camera
+while a bystander is visible. Test that tradeoff in a group. No bearing
+or face selection here changes identity, learning or wheel motion.
+
 ## Following movement after the couch test — December 12
 
 A self-chosen tilt now carries the lean for three seconds while idle gaze
@@ -110,8 +126,7 @@ a scheduled social glance. For a face displaced vertically by at least
 
 Talking motion checks for a fresh face at the start of each motion cycle.
 A matching face can update pitch and neck together. With no identified
-target, a single face can supply both when there is no observed voice
-direction. A later cycle without usable evidence retains its previous aim.
+target, a single fresh face can supply both even when the mic disagrees. A later cycle without usable evidence retains its previous aim.
 This does not interrupt a cycle in progress.
 
 Gestures can wait up to 250 ms for a short servo transaction. The executor
