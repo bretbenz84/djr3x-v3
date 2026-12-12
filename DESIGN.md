@@ -453,8 +453,13 @@ or face can override them. Exact gates and saved-audio evidence are documented i
 December 12: the [embodiment plan](docs/EMBODIMENT_PLAN.md) records speaker gaze, quiet
 delivery and the first three expressions that persist across phrases and fade
 into idle. Fresh peripheral detections can now prompt a head-only glance and
-a conditional return through idle motion. Sustained investigation and deliberate
-base orientation in response to these cues remain proposals.
+a conditional return through idle motion. A second pass the same day adds four more
+lasting feelings, two rate-limited signature moves, a double take, a two-minute note
+of what caught his eye for the reply model and goal planner, a saved-session replay
+and a simulated preview. A turn in place toward a conversation goes through the drive
+owner's own checks as a self-initiated turn and is off unless the owner enables it.
+None of this attributes a speaker, learns anything or adds a model call. All of it
+awaits live evaluation.
 
 October 2: [goal-based initiative](docs/AGENCY_IMPLEMENTATION_PLAN.md) replaces the
 October 1 step scripts. Terra plans a goal with six beat kinds (contribute, inspect, look,

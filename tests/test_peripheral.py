@@ -111,7 +111,7 @@ class GlanceTests(unittest.TestCase):
         self.runtime = SimpleNamespace(camera=SimpleNamespace(latest=lambda now: self.rows),
             arrivals=SimpleNamespace(observe=lambda faces, now: None), robot=self.robot, drive=None,
             session=SimpleNamespace(state=SimpleNamespace(objects=None), check_opportunity=lambda: None),
-            peripheral=self.idle.peripheral)
+            peripheral=self.idle.peripheral, social_turn=None)
         self.clock.wait(1.)
         self.feed()
         self.clock.wait(2.)

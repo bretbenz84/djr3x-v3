@@ -226,6 +226,116 @@ The thresholds need room testing. Detector boxes can miss small movements,
 confuse similar targets or pick up faces on a screen. Rex cannot detect
 activity beyond the camera frame this way.
 
+## Replay of saved sessions — December 12
+
+[`tools/replay_body_language.py`](../tools/replay_body_language.py) re-makes each
+body-language decision from what the camera and microphones logged, using the
+production rules in [gaze](../src/r3x/gaze.py), [peripheral](../src/r3x/peripheral.py)
+and [embodiment](../src/r3x/embodiment.py). No robot, model or network. It is open
+loop: the head is not re-simulated, so a decision's effect on later frames is not
+modelled. Sessions before December 12 did not log the neck angle; it is taken as 0,
+which matters only where a voice direction is compared with a face.
+
+Over 278 sessions (26.5 hours, 2,840 replies played):
+
+| Question | Result |
+| --- | --- |
+| Where a reply looks as it starts | The only face in view 33%. The speaker's recognized face 16%. Head stays put because the camera had not settled 20%. Nobody in view 18%. One of several faces 9%. Stays put because the voice was unclear 3%. |
+| The speaker is known but not in view, and he looks at another face | 169 replies (6%). Expected with one camera; watch for it in a group. |
+| Back to the listener after a line | Found in view 63% of the time, median 0.4 s after the line. |
+| Glances at the edge of his view | 72 in 4 quiet hours (18 an hour): 55 arriving faces, 11 dogs, 4 at a couch whose box shifted. On the second check the target was still there 31 times. |
+| Lasting postures, first three | Skeptical 104, delighted 63, deflated 4. |
+| Voice tags that cue movement | 46 in 6,173 phrases. |
+| Two or more recognized people in view | 0.7 minutes in all. Group gaze cannot be judged from these logs. |
+
+What changed because of it:
+
+- **A face keeps its name through a recognition flicker.** For aiming only,
+  [TrackNames](../src/r3x/gaze.py) carries the name last matched on the same camera
+  track for ten seconds, unless another face has that name now. It recovered the
+  speaker's face at 40 reply starts. It is never written anywhere and is no evidence
+  of who spoke.
+- **Furniture is never a reason to look.** Couches, chairs, tables and appliances
+  join screens as ignored labels.
+- **New trace rows.** `gaze_choice` says where a reply looks and why, once per
+  change. `head_settled` logs the neck angle so later sessions replay with real
+  bearings.
+
+## Seven lasting postures and two signature moves — December 12
+
+Laugh, proud, sympathetic and angry now leave a feeling behind like the first three.
+The model's gesture selects it. No prompt or tool wording changed.
+
+| Model expression | Lasting feeling | Posture, first values |
+| --- | --- | --- |
+| `laugh` | amused | Riding a little high, chin up, a slight lean the other way from skeptical. Poker sway continues. |
+| `proud` | proud | Tall, chin up. Poker sway continues. |
+| `sympathetic` | warm | A soft lean toward the person, a little lower. Arms rest. |
+| `angry` | offended | Chin up, eye narrowed. Arms rest. |
+
+With the same replay the mix becomes skeptical 104, delighted 63, amused 39, warm 15,
+proud 9, deflated 4.
+
+Two signature moves ride on a full-size gesture, never a subtle one:
+
+- **Offended look-away.** After the glare the head turns 16° aside, toward the side
+  with more travel, holds 1.2 seconds and checks back. At most once in three minutes.
+- **Proud flourish.** One sweep of the hero elbow and wrist to the far end of the
+  talking reach and back. Never the microphone shoulder. At most once in four minutes.
+
+A held joint drops the extra move and keeps the expression. The trace writes a
+`mannerism` row: `sent_with_gesture`, or `too_soon` when the gap withheld it.
+[`tests/test_embodiment.py`](../tests/test_embodiment.py) covers the postures, the
+gap, the subtle size and a held arm.
+
+## Double take and what caught his eye — December 12
+
+When a face or pet that just arrived at the edge of his view is still there on the
+second check, Rex starts back, looks once more, then returns. At most once in 90
+seconds, stretched by the idle pace. The `peripheral_glance` row shows the phases
+`notice`, `look_back`, `second_look` and `return`.
+
+A glance his head actually made stays in his sense of the moment for two minutes as
+`right_now.rex.looking.caught_his_eye`: a label, a side, how it showed up and whether
+it was still there. It names nobody. The reply model and the goal planner both read
+it, so the planner's existing investigate goal can pick it up. It starts no model
+call. A paid probe (OpenAI, fictional scene, six cases, about 690,000 input tokens
+with half cached): asked what he was just looking at he named the dog to his left;
+asked how many days are in a week he answered and left the dog out. Whether the
+planner chooses to investigate a glimpse has not been probed.
+
+## Turning his body toward the conversation — December 12, off by default
+
+`social_turn_enabled` (default false). [SocialTurn](../src/r3x/social_turn.py) decides;
+[the runtime](../src/r3x/runtime.py) hands a self-initiated turn in place to the drive
+owner, whose own checks apply (obstacles, a held pose, an errand, the charger).
+
+It turns only when all of these hold:
+
+- A recognized face is in view and every face in view is more than 24° to one side
+  of his body.
+- That has lasted 20 seconds and two turns by an identified speaker were heard meanwhile.
+- Someone identified spoke within 25 seconds, and nobody has spoken or been answered
+  for 2.5 seconds.
+- No music, game, sentry mode, held look, calm or still idle setting, or drive under way.
+- None in the last three minutes, or ten after a stop or a refusal.
+
+He turns toward the middle of the faces in view, at the easy pace, and never
+approaches. A microphone bearing is never used. A spoken stop halts it like any drive.
+The turn is recorded among his recent acts with its reason. The trace writes
+`social_turn` rows. Older sessions have no neck angle, so the replay cannot yet say
+how often this would fire.
+
+## Expression Studio (simulation) — December 12
+
+[`tools/expression_studio.py`](../tools/expression_studio.py) writes
+`local/studio/index.html`. Each of the seven expressions, at both sizes, runs through
+the production servo owner, talking motion and idle motion against a simulated board,
+beside the same steps with no feeling. Small charts show neck, head height, chin, lean,
+eye and hero arm, with a table view and what idle moved as the feeling held and faded.
+The simulated board reaches each target at once, so travel time is not shown. It saves
+nothing back into the code and has no hardware preview.
+
 ## Who decides what
 
 - The conversation model chooses meaning, addressee, deliberate gestures,
@@ -245,70 +355,26 @@ activity beyond the camera frame this way.
 
 ## Remaining work
 
-### 1. Finish conversational focus
+Everything above from December 12 is unverified on the robot except the first
+negotiator run. Follow the [live test plan](EMBODIMENT_LIVE_TESTS.md) one feature at
+a time before adding more.
 
-Evaluate continuity across listening, thinking, speaking and the new
-post-playback focus. Explore timing the return during the last spoken
-phrase if the look after playback comes too late. Check groups where a
-single anonymous face changes between observations.
-
-Replay two seated people trading turns, a renumbered track, an absent face, a
-requested table inspection and an interruption. Record the intended target,
-source, age, chosen bearing, competing hold and result. Count wrong targets,
-unnecessary switches and missed opportunities separately.
-
-### 2. Evaluate performance with the voice
-
-Compare tagged lines against untagged versions and explicit gestures. Listen
-for a laugh landing late or a glance cut short. Check whether quiet hands
-make a sarcastic reply clearer and whether excitement needs less lift. Add
-word timing only if measured synchronization warrants it.
-
-### 3. Evaluate glances and plan sustained investigation (4C)
-
-Test the brief glance against a dog entering, television footage, track
-churn, head motion and an empty room. Check whether the return finds the
-listener and how often ordinary idle scans still look unexplained.
-Calibrate image-to-head aiming before claiming object-directed gaze.
-A sustained investigation would belong to the agency planner. Following
-a moving target, narrating a discovery and turning the base are outside
-the brief glance.
-
-Radar can later suggest unseen activity. It never identifies anyone. Keep room
-sounds logging-only until false alarms are measured and reactions separately
-authorized. A sound class alone supplies no direction.
-
-### 4. Social orientation and signature mannerisms
-
-Consider a deliberate turn in place only after sustained engagement outside
-comfortable neck travel. Preserve the [drive rules](DRIVE_BASE_INTEGRATION.md)
-including the December 6 ruling against steering by microphone bearing.
-Use an existing validated drive action, reacquire the face after settling and
-do not infer permission to approach. A group can share a body heading while
-the head addresses individuals. Evaluate this separately from head-only work.
-
-Try a double take, a proud DJ flourish, a glance at his own repaired hand and
-an offended look away followed by a check back. Give each a specific reason
-and suppress repetition.
-
-## Tuning and scope
-
-Build a small **Expression Studio** alongside the existing operator controls
-once three postures are available. Preview the same line with neutral and
-expressive movement. Show the source cue, target, reason, timing, suppressed
-channels and actual outcome. Let the operator compare intensity and recovery
-before saving validated values. Start with simulation. Any hardware preview
-must go through the existing operator handoff, cancellation and stop controls.
-
-The original rough estimate for the whole effort was 15–29 focused engineering
-days including supervised tuning, plus 2–4 for a first editor. Treat this as a
-planning range. Re-estimate after the first live gaze and posture comparisons.
-Peripheral aiming and mechanical readability are the largest unknowns.
-Each increment should leave the usual conversation path usable on its own.
+1. **Tune from live runs.** Posture values, the hold and fade, the look-away angle,
+   the double-take gap and every turn-in-place threshold are first guesses.
+2. **Group gaze.** The logs hold under a minute with two recognized people. Seat two
+   or three people and count wrong targets, needless switches and missed turns.
+3. **Timing against the voice.** Check whether a tagged laugh lands late and whether
+   the return to the listener should begin during the last phrase.
+4. **Investigation.** Probe whether the goal planner picks up a glimpse, and whether
+   it should. Following a moving target and narrating a discovery are not built.
+5. **Not built.** A glance at his own hand has no trigger yet: it needs the owner's
+   choice of which hand and when. Radar and room sounds still drive no movement.
+   The Studio has no hardware preview and saves no values.
 
 ## Acceptance and evidence
 
-Run `.venv/bin/python tools/run_checks.py` from V3. The blocked-I/O tests cover
+Run `.venv/bin/python tools/run_checks.py` from V3, and
+`.venv/bin/python tools/replay_body_language.py` for the saved-session replay. The blocked-I/O tests cover
 [face selection](../tests/test_face_turns.py), [glances](../tests/test_idle_motion.py),
 [opening aim and holds](../tests/test_floor_feedback.py) and
 [synthetic audio through the pulse transport](../tests/test_servos.py).

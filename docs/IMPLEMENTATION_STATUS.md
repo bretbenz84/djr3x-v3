@@ -6,6 +6,35 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Body language: replay and the remaining pieces — December 12
+
+Built after the owner asked for the rest of the [embodiment plan](EMBODIMENT_PLAN.md)
+to be built and tested against saved sessions before live tests. Nothing here has
+run on the robot. The [live test plan](EMBODIMENT_LIVE_TESTS.md) lists what to
+watch, feature by feature.
+
+- **Replay tool.** 278 saved sessions, 2,840 replies, through the production gaze,
+  glance and posture rules. Open loop, neck angle unknown in those logs. Figures are
+  in the [plan](EMBODIMENT_PLAN.md#replay-of-saved-sessions--december-12).
+- **From the replay.** A face keeps its name through a recognition flicker for
+  aiming (40 reply starts recovered). Furniture no longer draws a glance.
+- **Seven lasting postures.** Laugh, proud, sympathetic and angry join the first
+  three. An offended look-away and a proud hand flourish, each rate-limited.
+- **Double take** at a new arrival that is still there, and a two-minute note of
+  what caught his eye for the reply model and goal planner.
+- **Turn in place toward a conversation**, behind `social_turn_enabled`, default off.
+- **Expression Studio**, simulation only.
+- **New trace rows:** `posture`, `mannerism`, `gaze_choice`, `head_settled`,
+  `social_turn`, and two more `peripheral_glance` phases.
+
+Evidence: full blocked-I/O run passed (2,656 tests, 9 skipped). Synthetic faces, clocks and pulses.
+One paid probe on OpenAI with a fictional scene (six cases, about 690,000 input
+tokens, half cached) for the caught-his-eye note. Saved-session replay uses real
+logs and no models. Posture values, timings and every turn threshold are first
+guesses. Group gaze is unmeasured: the logs hold under a minute with two recognized
+people. The goal planner's use of a glimpse has not been probed. No wheels or
+servos moved.
+
 ## Posture log and the first negotiator run — December 12
 
 Live run `d799df03` (owner, four minutes, after the negotiator landed): all 8

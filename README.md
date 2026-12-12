@@ -19,8 +19,9 @@ running.
 
 ### Talk with people
 - Just talk to him. He waits until you've finished your sentence, answers in his own voice, and
-  his mouth lights and head move as he speaks. When he shows skepticism, delight or
-  disappointment, his posture can carry through the reply and relax afterward.
+  his mouth lights and head move as he speaks. When he shows a feeling (skeptical, delighted,
+  amused, proud, warm, offended or deflated), his posture carries through the reply and relaxes
+  afterward. Insult him and he may look away, then check back.
   Laughter, mischief, sarcasm and excitement in his voice can also cue movement
   as a phrase starts playing.
 - He keeps talking until he's finished his line. To cut him off, say "stop", "shut up", "be quiet"
@@ -105,7 +106,10 @@ running.
 ### See and move
 - He sees through his camera: ask "what do you see?" or "look left and see if the cup is there".
 - His head turns toward whoever he's talking to and follows faces. When he's not talking his body
-  keeps moving slowly so he feels alive. He can also pose, gesture and dance with his arms.
+  keeps moving slowly so he feels alive. Someone arriving at the edge of his view gets a glance, and
+  a second look if they stay. He can also pose, gesture and dance with his arms.
+- With `social_turn_enabled` on, he turns his body to face people he has been talking with far off
+  to one side. It is off unless you switch it on.
 - The lights in his head and chest show when he's talking and how he's feeling.
 - He drives on request ("come here", "turn around", "find the door and go to it") and sometimes on
   his own. He steers around obstacles and stops right away when told to. **He can't see stairs or
@@ -249,6 +253,11 @@ The sounds and famous-voice clips that ship with the project contain nothing per
 .venv/bin/python tools/run_checks.py              # the full automated test suite (about 2 minutes)
 .venv/bin/python tools/run_checks.py --changed    # only the tests affected by your changes
 .venv/bin/python tools/run_firmware_checks.py     # tests for the drive and LED board firmware
+```
+
+```sh
+.venv/bin/python tools/replay_body_language.py    # replays saved sessions through the gaze and posture rules
+.venv/bin/python tools/expression_studio.py       # simulated preview of each expression (local/studio/index.html)
 ```
 
 These tests use fake hardware and fake AI services. They never move the robot, use the microphone,
@@ -432,6 +441,7 @@ spell, pays full price to fill the cache.
 | [Drive base](docs/DRIVE_BASE_INTEGRATION.md) | Wheels, radar and driving safety. |
 | [Servos](docs/SERVO_INTEGRATION.md) | Head and arm movement. |
 | [Embodiment plan](docs/EMBODIMENT_PLAN.md) | Conversational gaze, body language and brief glances toward peripheral activity. |
+| [Body language live tests](docs/EMBODIMENT_LIVE_TESTS.md) | What to watch on Rex, one feature at a time. |
 | [Lights](docs/LED_INTEGRATION.md) | Head and chest lights. |
 | [Dashboard](docs/GUI.md) | The `--gui` window. |
 | [Conversation memory](docs/CONVERSATION_MEMORY.md) | What Rex remembers and how. |
