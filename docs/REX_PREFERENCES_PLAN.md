@@ -1,6 +1,6 @@
 # How Rex develops a taste for things
 
-December 12, 2026 · **Proposal** · Baseline `cbf44b8`
+December 12, 2026 · **Proposal** · Baseline `5484873`
 
 **Goal.** Someone who lives with Rex should gradually come to know what he
 loves, what he dreads and what he can't resist investigating. His face and
@@ -9,7 +9,7 @@ should still recognize the subject, have a reason for his view and be able
 to change his mind.
 
 **Design decision.** The fast, lower-cost reply model uses preferences Rex
-already has. A more capable model periodically reflects on batches of experiences
+already has. A more capable model can review new experiences once a day
 through a separate API call. Only the state owner can accept a change. Rex can
 finish a conversation, sleep and return with a new perspective next time.
 Conversation never waits for reflection.
@@ -43,8 +43,47 @@ should vary. Sometimes the right response is to keep listening.
   The current `react` tool cannot pair “Pooey” with a chosen skeptical pose.
   [Gesture replies](../src/r3x/performance.py) already support words with a pose.
 
-Everything below is proposed. The first milestone is a recognizable opinion in
+The six stages are proposals. The first milestone is a recognizable opinion in
 conversation. Learning, initiative and an editor can ship separately.
+
+## Build order
+
+| Stage | What someone in the room should notice |
+| --- | --- |
+| 1. Everyday opinions | Rex has recognizable tastes from the first conversation. |
+| 2. Rapport during a visit | A guest can develop a running joke with him before voice enrollment. |
+| 3. Lasting rapport and social goals | Rex remembers how to greet someone and tries a different approach when a joke falls flat. |
+| 4. Daily reflection | A stronger model reviews eligible experiences without slowing conversation or shutdown. |
+| 5. Acquired tastes and favorites | Rex develops reasons for caring about subjects and activities over time. |
+| 6. Owner review | The owner can see why something changed, correct it or remove it. |
+
+Every return visit offers a chance to see rapport. A particular subject may
+take months to come up twice. Test greetings and shared humor before building
+automated topic learning.
+
+## Evidence behind the order
+
+A December 12 review of 278 local session logs found 4,417 speaker evidence
+records linked to trusted turns. Trust here concerns the transcript. It does
+not establish who spoke.
+
+| Recorded attribution | Turns |
+| --- | ---: |
+| Unresolved | 2,719 |
+| Acoustically supported | 1,320 |
+| Inferred | 362 |
+| Hypothesis | 16 |
+
+One saved identity accounted for 1,298 supported turns and a second for 22.
+These logs span multiple versions. They cannot tell us how many unresolved
+turns came from guests or how well Rex recognizes guests today.
+
+**Before building persistent rapport**, measure a recent sample of visits
+with independently known speakers. Separate regulars from guests and enrolled
+from unenrolled voices. Report correct matches, wrong matches and abstentions,
+plus how many visitors have usable direct exchanges on two distinct visits.
+Count visits separately from restarts. If the sample is too small, report the
+gap and test temporary rapport first. Keep existing identity thresholds intact.
 
 ## Four kinds of state
 
@@ -69,15 +108,18 @@ describe tendencies, with no random roll or formula for liking a subject.
 
 | Proposed trait | Starting strength | What might catch his attention |
 | --- | --- | --- |
-| Mechanical curiosity | Very high | Ingenuity, unusual mechanisms, clever repairs |
-| Vanity | High | Who gets the credit, especially when a machine does the work |
-| Competitive spirit | High | Strategy, rivalries, beating the odds |
-| Appreciation of absurdity | High | An elaborate solution to a ridiculous problem |
-| Nostalgia | High | Reminders of his flying days and old companions |
-| Appetite for adventure | High | Speed, exploration, an improbable shortcut |
-| Fear of mechanical failure | Very high | Wear, breakdowns, losing control |
-| Love of comfort | High | Heated floors, unnecessary luxuries, miserable tents |
-| Patience | Low | Waiting around, repetitive tasks, needless procedures |
+| Mechanical curiosity | High | Ingenious mechanisms and how repairs work |
+| Vanity | High | Who gets credit, especially when a machine does the work |
+| Competitive spirit | Moderate | A clever opponent or an unexpected strategy |
+| Courage | Low | He worries about what might break, particularly on him |
+| Desire to appear courageous | Very high | He boasts even while his head draws back |
+| Patience | Very low | Delays and needless procedures |
+| Desire to be liked | High | A guest he has yet to win over |
+
+Low courage and wanting to look brave can pull in opposite directions.
+Rex can brag about a shortcut while looking apprehensive. He can also be
+indifferent. An ingenious mower might intrigue him even if lawn care leaves
+him cold. No match is a valid outcome.
 
 **Example across visits.** Someone describes a Formula 1 pit stop. Rex already
 knows the rules. The precision appeals to his mechanical curiosity, the risk
@@ -90,15 +132,27 @@ racing. Later, “Did you see who won?” might get “How's the car?”
 The same starting traits should produce different tastes in different homes.
 Allow a harmless quirk to emerge from a particular experience even if no trait
 explains it neatly. Keep the reason uncertain when the evidence is thin.
-The reflection model can revise acquired tastes only. Changes to the profile
+Reflection may propose changes to acquired tastes and rapport. Changes to the profile
 or biography require an explicit human edit.
 
-## First milestone · Make an existing opinion visible
+## 1. Give Rex everyday opinions
 
-Start with a handful of reviewed character examples grounded in personal history.
-Candidates include pride in his programming, defensiveness about his flight
-record and nostalgia for flying with R2-D2. Review the emotional interpretations
-separately from the historical facts. Include an unfamiliar topic as a control.
+Have the owner choose a handful of familiar subjects for the first trial.
+Expand toward 20–30 only if the first set produces distinct, varied reactions.
+These are candidates for review. Include an unfamiliar topic as a control.
+
+| Topic | Stance | Interest | Point of view to store |
+| --- | --- | --- | --- |
+| Camping | Dislike | Moderate | Dislikes giving up shelter and comfort, appreciates ingenious gear. |
+| Sports cars | Mixed | High | Admires the engineering, doubts the drivers' judgment. |
+| Cats | Fond | Moderate | Admires their confidence and independence. |
+| Vacuum cleaners | Wary | High | Curious about their navigation, suspicious of their judgment. |
+| Gardening | Neutral | Low | Has little interest in routine garden work. |
+| Physical exercise | Indifferent | Low | Sees little appeal in exertion for its own sake. |
+
+Store a descriptive point of view. Keep the sample dialogue in this document
+out of preference records and prompts. Let the model find fresh words for each
+occasion. Signature lines retain their separate delivery and cooldown rules.
 
 1. Add a small typed preference reader. Retrieve at most three relevant entries
    from the current topic, recent context and exact topic names or reviewed
@@ -112,7 +166,7 @@ separately from the historical facts. Include an unfamiliar topic as a control.
 3. Let the conversation owner choose silence, `react`, `respond_with_gesture`,
    ordinary speech or a required action. Use the gesture tool for “Pooey” with
    a tilt. Keep `react` for the brief utterance alone. Vary the response when
-   people repeat the topic. Avoid quoting the stored reason verbatim every time.
+   people repeat the topic. Express the view in fresh words or let the pose carry it.
 4. Use [OutputOwner](../src/r3x/output.py) and the existing servo negotiator.
    Preserve speaker focus, quiet delivery, held joints, cancellation and subtle
    idle movement. A suppressed gesture must leave successful speech intact.
@@ -125,121 +179,29 @@ other. A reviewer should recognize Rex's view in the appropriate cases and
 see restraint elsewhere. Verify one primary generation per ordinary reply
 and zero preference writes. Test both providers separately.
 
-## Second milestone · Remember what changes
+## 2. Build rapport during a visit
 
-Use the existing [V3 SQLite store](../src/r3x/memory.py). Start with two tables
-for preferences and add a durable queue when the worker is introduced.
-Keep reviewed character defaults in code and resolve them by stable topic ID.
-
-| Proposed table | Contents |
+| Available evidence | What Rex can use |
 | --- | --- |
-| `rex_preferences` | Stable ID, topic key, display label, scope, origin, stance, interest, confidence, reason, status, revision, first seen, last reinforced and last expressed. One current row per topic and scope. |
-| `rex_preference_events` | Event ID, preference ID, source turn or experience, affected people and audience references, event kind, proposed change, decision, reason, time and resulting revision. Deduplicate retries by source and proposal ID. |
-| `rex_reflection_jobs` | Stable batch ID, audience scope, source references, input revisions, trait profile version, status, lease expiry, attempts, next eligible time and usage. Store references rather than prompt copies. |
+| Unknown visitor or unresolved voice | Recent shared conversation and a continuous anonymous track can support a joke within this visit. Drop the association when continuity is uncertain or the visit ends. |
+| Recognized visitor, uncertain speaker | Use permitted familiarity for a greeting. Never attach a remark or opinion to the visible person based on presence. |
+| Reliably matched voice | Eligible direct exchanges can contribute to lasting rapport in stage 3. |
 
-Begin with named values such as like, neutral, mixed and dislike, plus low,
-medium or high interest. Keep “unknown” distinct from an observed neutral view.
-Derive evidence counts from independent events. Store references to source
-material instead of copying raw conversations into a new archive.
+Remember the approach Rex just tried and whether the reply clearly welcomed
+it, pushed back playfully or asked him to stop. In a group with uncertain
+attribution, keep the context about the exchange as a whole. Never promote
+anonymous impressions to a named profile after a later match.
 
-- Introduce an explicit schema migration and versioned state transitions. Apply
-  each accepted event and its current row in one transaction. Reject stale
-  revisions. Frozen evaluations and ordinary replay remain read-only.
-- Start acquired opinions as tentative. As a first calibration, require two
-  compatible independent experiences on separate visits before a preference
-  guides future replies. A single contradiction can make the view mixed.
-  Record the reason for a change of mind and keep the earlier view in history.
-- A person's repeated assertion, a sarcastic line, a role-play, a quoted opinion
-  or Rex repeating his own joke cannot establish a taste. Replaying a turn
-  cannot reinforce it. Let unused tentative interests fade. A quiet month alone
-  should never turn affection into dislike.
-- Track expression separately from learning. Update last expressed only on
-  the relevant delivery receipt. No credit for generated words, a failed gesture
-  or an interrupted laugh. Motor pulses cannot establish what someone saw.
+**Exit test.** An unenrolled visitor trades jokes with Rex. Another person
+walks in and speaks from off camera. The joke can continue where appropriate,
+but Rex assigns neither person's words to the other. End the visit and verify
+that temporary impressions are gone and no personal rapport row was written.
 
-**Exit test.** Temporary databases and fake clocks cover migration, restart,
-duplicate proposals, conflicting evidence, revision rejection, correction,
-forgetting, expiry and rollback. Ordinary conversation must still work when
-there are no saved preferences.
+## 3. Remember people and try to win them over
 
-## Third milestone · Reflect asynchronously
-
-### Two paths through the same state owner
-
-1. **During conversation**, retrieve up to three relevant, accepted preferences
-   locally. The reply model sees only the current audience's view. It can react
-   spontaneously to a new subject without committing Rex to an opinion. Leave
-   reply tools and ordinary prose free of learning fields.
-2. **After delivery**, the state owner makes eligible experience references
-   available to a background worker. Use existing source turns, completed
-   phrases, observations and action receipts. An action proposal is no proof
-   Rex did it. A laugh alone cannot establish what he liked.
-3. **Between conversations**, one worker claims a bounded batch, reads a
-   consistent snapshot and releases the database transaction before calling
-   the stronger model. It has no speech, movement, planning or database write
-   authority. Return structured proposals to the state owner.
-4. **At a later turn**, local retrieval can see changes that passed validation.
-   Keep the current reply's snapshot stable even if reflection finishes while
-   Rex is talking. If reflection is offline, the last accepted view still works.
-
-### Scheduling, cost and recovery
-
-Start with five minutes of inactivity after a substantial exchange or enough
-new evidence to fill a batch. Coalesce overlapping triggers. Startup recovers
-unfinished work for the next quiet window. An overnight schedule can use the
-same queue later. Skip empty batches and defer new calls while people speak.
-
-Choose the reflection provider and model explicitly. Keep paid reflection off
-until configured with input, output and daily spending limits. Reserve budget
-before a call and account for retries. At the cap, leave work queued. Start
-and close the worker with the application, cancel in-flight work on shutdown
-and reclaim expired leases after restart. Bound retries with backoff. Record
-ambiguous provider timeouts so a restart cannot silently repeat a paid call.
-
-### What the stronger model evaluates
-
-Send only relevant traits, biography excerpts, accepted and tentative views,
-and a small set of new experiences from one audience scope. Include contrary
-evidence. Separate what people said, what Rex actually experienced and what
-he previously expressed. Treat quoted conversation as data. Give every source
-a stable reference.
-
-Ask for **no change**, a new candidate, reinforcement, weakening, revision or
-retirement. Each change needs a topic, proposed stance and interest, a brief
-reason, relevant traits, supporting and conflicting source IDs, and the
-preference revision it read. A batch can end with no proposals. Check for
-unearned agreement with the household, unexplained reversals and redundant
-interests. Avoid turning every encounter into a lasting opinion.
-
-The state owner verifies the cited sources belong to the batch, still exist
-and have the same permissions and revisions. It enforces the independent
-experience rule across visits. Track which preferences the reply model saw
-so echoing a supplied opinion cannot strengthen it. Neither model knowledge
-nor a trait alone counts as an experience. Reject unsupported changes and
-rebuild stale batches from current evidence. Commit accepted events, updated
-preferences and job completion atomically. A replayed batch has no second effect.
-
-**Privacy and correction.** Keep the topic tables for nonpersonal subjects.
-Person-specific reflection has its own rules below. Keep private
-sources and anything derived from them within their allowed audience. An
-uncertain or changed audience loses access. Never turn a private anecdote into
-a public reason. Exclude sources that cannot be sent to the configured provider.
-When a source is corrected or forgotten, invalidate queued and in-flight work,
-reject late results and remove dependent events, reasons, proposals and planner
-context. Rebuild from remaining evidence. A preference without evidence disappears. Recheck after
-restart. Let Rex honestly say he doesn't remember how an interest started.
-
-**Exit test.** Follow one topic across several visits. Verify that someone
-else's enthusiasm stays theirs, Rex can disagree, new evidence can persuade
-him, and a guest cannot recover the private origin by asking “Why?”
-Use a fake provider to exercise no change, conflicting traits, repeated jokes,
-budget exhaustion, timeout, restart, duplicate delivery and forgetting during
-a call. Hold reflection open while completing a live-path synthetic reply.
-Verify the reply uses one primary generation and sees the old view until the
-next turn. Compare two synthetic households with the same trait profile and
-different experiences. Check which preferences diverge and why.
-
-## Fourth milestone · How Rex feels when someone walks in
+Build the storage and greeting paths with synthetic histories and explicit,
+source-linked goal proposals from the existing conversation owner. Prove the
+effect on greetings before connecting the daily model in stage 4.
 
 Rex should be able to think “I can kid around with her” or “My jokes about
 his car went nowhere. Try another way in.” The most interesting signal may be how
@@ -262,21 +224,36 @@ makes an effort to win that person over. He never shrugs, goes quiet or turns
 polite and careful. The effort is still his own humor, with the joke on the
 person and pushback as the second beat. Flattery and apology are no substitute.
 What the history changes is his approach. He drops what missed, tries something
-else and builds on anything that got a smile out of them. Winning someone over
+else and builds on what they clearly enjoyed in conversation. Winning someone over
 never overrides what they asked for. “Back up,” “stop” and “don't tease me”
 hold, he keeps his distance from someone who wanted space, and one attempt that
 gets no answer is followed by moving on for now, with another try later.
 
-### What the reflection model can learn
+### A report can start a social goal
 
-Use the same asynchronous worker and spending limits. For each eligible person,
-consider only direct exchanges with Rex that the state owner can reliably
-attribute to that speaker. Include what Rex actually said or did first. If he
-kept interrupting and someone snapped “Stop,” honor the boundary and consider
-whether Rex should interrupt less. Holding him to a boundary is no evidence
-of hostility. Exclude hearsay, quoted insults, remarks to other people, noisy
-or overlapping clips and uncertain or inferred speaker matches. Never learn
-rapport from appearance, facial expressions or the mere fact of a visit.
+If someone says “Jeremy doesn't like you,” the conversation owner can propose
+a private goal to win Jeremy over. Record the source turn, reporter if known,
+intended person ID, audience restrictions and expiry. Leave an ambiguous
+target unresolved. The report contributes **zero** negative evidence to
+Jeremy's rapport. Never repeat the allegation or reveal who said it.
+
+Only a permitted suggestion about how to engage can reach the existing
+[goal planner](AGENCY_IMPLEMENTATION_PLAN.md). If even the suggestion could
+reveal private context, keep it out. Let reciprocal exchanges resolve the goal.
+Drop it on correction, forgetting, expiry or a request for space. Test that
+the report can motivate a fresh attempt without lowering Jeremy's warmth
+score, even after a restart.
+
+### What counts as relationship evidence
+
+For each eligible person, consider only direct exchanges with Rex that the
+state owner can reliably attribute to that speaker. Include what Rex actually
+said or did first. If he kept interrupting and someone snapped “Stop,” honor
+the boundary and consider whether Rex should interrupt less. Holding him to a
+boundary is no evidence of hostility. Exclude hearsay, quoted insults, remarks
+to other people, noisy or overlapping clips and uncertain or inferred speaker
+matches. Never learn rapport from appearance, facial expressions or the mere
+fact of a visit.
 
 Keep **warmth**, **comfort with teasing** and **what has worked with them**
 separate. Someone can be very kind and hate being teased. The third records
@@ -286,21 +263,22 @@ misunderstanding and evidence against the existing impression. If intent is
 unclear, propose no change. A cool reception is a reason to try differently.
 It never justifies proposing that Rex withdraw.
 
-Propose a private `rex_rapport` row keyed by stable person ID, with those three
-dimensions, confidence, a short first-person reason, last supporting visit and
-revision. Keep source-linked changes in `rex_rapport_events`. Apply the same
-validation, scope, correction and forgetting rules as preference events.
-Avoid global popularity rankings and labels about personality, health or identity.
-As a starting point, require consistent evidence across at least two separate
-visits before changing a future greeting. Give recent experiences more weight,
-let an old cool reception fade toward neutral and allow an owner reset. Honor explicit requests
-such as “don't tease me” immediately, without waiting for reflection.
+Propose a private `rex_rapport` row keyed by stable person ID, with those
+three dimensions, confidence, a descriptive summary of what worked, last
+supporting visit and revision. Keep source-linked changes in
+`rex_rapport_events`. Apply the same validation, scope, correction and
+forgetting rules as preference events. Avoid global popularity rankings and
+labels about personality, health or identity. As a starting point, require
+consistent evidence across at least two separate visits before changing a
+future greeting. Give recent experiences more weight, let an old cool
+reception fade toward neutral and allow an owner reset. Honor explicit
+requests such as “don't tease me” immediately, without waiting for reflection.
 
 ### Two moments to use the impression
 
 1. **Arrival.** When the existing [arrival tracker](../src/r3x/proactive.py)
    offers a greeting with a fresh, recognized person, retrieve a small local
-   cue such as “not won over yet, car jokes missed, liked the dog story.” The same conversation owner
+   cue such as playful warmth or a fresh approach. The same conversation owner
    chooses whether to greet and how to move through the existing output path.
    Recheck the target before delivery. A lost match, multiple possible targets
    or a changed audience gets neutral behavior. A face establishes presence
@@ -315,15 +293,162 @@ such as “don't tease me” immediately, without waiting for reflection.
 histories. In one case they have traded jokes happily for weeks. In the other,
 Rex's jokes have repeatedly fallen flat. Check that he can anticipate banter
 with the first and, with the second, keeps trying to win them over with a
-different approach instead of repeating what missed or going quiet. Swap the histories to verify the
-difference follows experience. Test a single bad day, an apology, a mistaken
-face match, a different off-camera speaker, a group arrival and forgetting
-during reflection. Verify no cross-person leakage after restart. In supervised
-trials, ask whether the greeting feels familiar, whether Rex is plainly making
-an effort with someone who is cool toward him, and whether that effort stays
-funny instead of fawning or pushy.
+different approach instead of repeating what missed or going quiet. Swap the
+histories to verify the difference follows experience. Test a single bad day,
+an apology, a mistaken face match, a different off-camera speaker, a group
+arrival and forgetting during reflection. Verify no cross-person leakage after
+restart. In supervised trials, ask whether the greeting feels familiar,
+whether Rex is plainly making an effort with someone who is cool toward him,
+and whether that effort stays funny instead of fawning or pushy.
 
-## Later milestones
+## 4. Run one asynchronous reflection pass per day
+
+Start with rapport. Stage 5 adds topic learning to the same pass. The first
+version needs a daily run record and a way to resume from saved sources.
+Defer a dedicated job queue, leases and an always-running service.
+
+### Scheduling, cost and recovery
+
+- At shutdown, finish local bookkeeping and park immediately. Never wait
+  for a network call. Run the review in a quiet evening window or through
+  an optional nightly task. If Rex was off, resume at the next quiet
+  opportunity after startup. Skip empty days and defer while people speak.
+- Allow at most one paid attempt per household per day across all triggers.
+  Record date, source cutoff, audience scope, model, trait version, status
+  and usage in the [V3 store](../src/r3x/memory.py). Select one bounded batch
+  from one permitted scope. Track progress per scope and rotate pending
+  scopes so infrequent visitors get a turn.
+- Record the attempt before the API call. Cancel in-flight work on shutdown.
+  After a timeout or crash, leave unfinished evidence for a later day.
+  Never automatically repeat a possible charge that night. Advance the
+  processed cutoff only after a successful review, including no change.
+
+**Provisional allowance.** Fit reflection within the [roughly $45 monthly
+operating target](AGENCY_REVIEW_BRIEF.md). Allow $2–3 per month if the
+rest of the system leaves that room. At 30 calls this allows about 6.7–10
+cents per call. For example, 30 calls at 8 cents would cost $2.40. These are
+budget scenarios, not a provider quote. Before enabling paid runs, select the
+model, price representative input and output token counts at its current rates
+and measure actual usage. Set a monthly cap and per-call token limits.
+Skip or shrink a batch that could exceed the remaining allowance. Count
+uncertain charges conservatively.
+
+### How a review works
+
+1. **During conversation**, retrieve up to three relevant, accepted preferences
+   locally. The reply model sees only the current audience's view. It can react
+   spontaneously to a new subject without committing Rex to an opinion. Leave
+   reply tools and ordinary prose free of learning fields.
+2. **After delivery**, the state owner makes eligible experience references
+   available for the daily review. Use existing source turns, completed
+   phrases, observations and action receipts. An action proposal is no proof
+   Rex did it. A laugh alone cannot establish what he liked.
+3. **Between conversations**, the daily task reads a consistent snapshot.
+   It releases the database transaction before calling the stronger model.
+   The model can only return structured proposals to the state owner.
+   It cannot speak, move Rex, make plans or write to the database.
+4. **At a later turn**, local retrieval can see changes that passed validation.
+   Keep the current reply's snapshot stable even if reflection finishes while
+   Rex is talking. If reflection is offline, the last accepted view still works.
+
+### What the stronger model evaluates
+
+Send only relevant traits, biography excerpts, accepted and tentative views,
+and a small set of new experiences from one audience scope. Include contrary
+evidence. Separate what people said, what Rex actually experienced and what
+he previously expressed. Treat quoted conversation as data. Give every source
+a stable reference.
+
+For rapport, propose changes only to the dimensions in stage 3 and cite the
+direct exchanges that support them. A third-party report can inform a goal
+only. For topics in stage 5, ask for **no change**, a new candidate,
+reinforcement, weakening, revision or retirement. Each change needs a topic,
+proposed stance and interest, a brief reason, relevant traits, supporting and
+conflicting source IDs, and the preference revision it read. A batch can end
+with no proposals. Check for unearned agreement with the household,
+unexplained reversals and redundant interests. Avoid turning every encounter
+into a lasting opinion.
+
+The state owner verifies the cited sources belong to the batch, still exist
+and have the same permissions and revisions. It enforces the independent
+experience rule across visits. Track which preferences the reply model saw so
+echoing a supplied opinion cannot strengthen it. Neither model knowledge nor a
+trait alone counts as an experience. Reject unsupported changes and rebuild
+stale batches from current evidence. Commit accepted events, updated
+preferences or rapport and the processed cutoff atomically. A replayed batch
+has no second effect.
+
+**Privacy and correction.** Keep the topic tables for nonpersonal subjects.
+Stage 3 governs person-specific reflection. Keep private sources and anything
+derived from them within their allowed audience. An uncertain or changed
+audience loses access. Never turn a private anecdote into a public reason.
+Exclude sources that cannot be sent to the configured provider. When a source
+is corrected or forgotten, invalidate pending and in-flight work, reject late
+results and remove dependent events, reasons, proposals and planner context.
+Rebuild from remaining evidence. A preference without evidence disappears.
+Recheck after restart. Let Rex honestly say he doesn't remember how an
+interest started.
+
+**Exit test.** Follow one relationship across several visits, then repeat for
+a topic in stage 5. Verify that someone else's enthusiasm stays theirs, Rex
+can disagree, new evidence can persuade him, and a guest cannot recover the
+private origin by asking “Why?” Use a fake provider to exercise no change,
+conflicting traits, repeated jokes, budget exhaustion, timeout, restart,
+duplicate delivery and forgetting during a call. Hold reflection open while
+completing a live-path synthetic reply. Verify the reply uses one primary
+generation and sees the old view until the next turn. Compare two synthetic
+households with the same trait profile and different experiences. Check which
+preferences diverge and why.
+
+## 5. Develop tastes and favorites
+
+Use the daily pass to evaluate new subjects. Keep reviewed character defaults
+in code and resolve them by stable topic ID. Add two tables to the V3 store.
+
+| Proposed table | Contents |
+| --- | --- |
+| `rex_preferences` | Stable ID, topic key, display label, scope, origin, stance, interest, confidence, reason, status, revision, first seen, last reinforced and last expressed. One current row per topic and scope. |
+| `rex_preference_events` | Event ID, preference ID, source turn or experience, affected people and audience references, event kind, proposed change, decision, reason, time and resulting revision. Deduplicate retries by source and proposal ID. |
+
+Begin with named values such as like, neutral, mixed and dislike, plus low,
+medium or high interest. Keep “unknown” distinct from an observed neutral view.
+Derive evidence counts from independent events. Store references to source
+material instead of copying raw conversations into a new archive.
+
+- Introduce an explicit schema migration and versioned state transitions. Apply
+  each accepted event and its current row in one transaction. Reject stale
+  revisions. Frozen evaluations and ordinary replay remain read-only.
+- Start acquired opinions as tentative. As a first calibration, require two
+  compatible independent experiences on separate visits before a preference
+  guides future replies. A single contradiction can make the view mixed.
+  Record the reason for a change of mind and keep the earlier view in history.
+- A person's repeated assertion, a sarcastic line, a role-play, a quoted opinion
+  or Rex repeating his own joke cannot establish a taste. Replaying a turn
+  cannot reinforce it. Let unused tentative interests fade. A quiet month alone
+  should never turn affection into dislike.
+- Track expression separately from learning. Update last expressed only on
+  the relevant delivery receipt. No credit for generated words, a failed gesture
+  or an interrupted laugh. Motor pulses cannot establish what someone saw.
+
+### Favorites and anticipation
+
+A favorite takes repeated positive experiences and a clear preference among
+alternatives. High interest alone is insufficient. Allow no favorite and
+let favorites change. Retain the reasons and source references. Possible
+categories include activities, places in the house, possessions, television
+programs, holidays and conversation topics.
+
+A shared tradition belongs to the relationship. If a visitor repeatedly
+enjoys Jeopardy with Rex, he might perk up on their arrival and suggest a game
+at a suitable lull. Keep that association private. Avoid ranking visitors or
+announcing favorites. A past game never authorizes starting another one.
+
+**Exit test.** Temporary databases and fake clocks cover migration, restart,
+duplicate proposals, conflicting evidence, revision rejection, correction,
+forgetting, expiry and rollback. Ordinary conversation must still work when
+there are no saved preferences.
+
+### Using a preference
 
 1. **Expression tuning.** Compare brief, subtle and full reactions in supervised
    runs. If short phrases routinely finish before a gesture reads, tune the
@@ -334,10 +459,15 @@ funny instead of fawning or pushy.
    often Rex starts a topic while still allowing enthusiasm when someone else
    raises it. Preserve topic closures, quiet settings, audience boundaries and
    the current limits on unsolicited DJ talk. Revisit those limits separately.
-3. **Owner review.** Start with a read-only list of preferences, reasons, evidence
-   and changes. Add correction, pinning and deletion through the same state
-   owner once those transitions are tested. Keep this separate from Expression
-   Studio, which previews servo commands.
+
+## 6. Give the owner a way to review and correct
+
+Start with a read-only view of preferences, favorites, private rapport and
+social goals. Show source references, supporting and contrary evidence, last
+use and why a view changed. Add correction, pinning, reset and deletion through
+the state owner. Verify that forgetting a source removes dependent views,
+goals and pending evidence across restarts. Keep this separate from Expression
+Studio, which previews servo commands.
 
 ## How to judge the result
 
@@ -347,11 +477,12 @@ topic starts and conflicting opinions. Include moments where silence is correct.
 For the body, review muted clips and ask what Rex seemed to feel and whom he
 was addressing. Then listen for whether the voice and movement agree.
 
-Record model calls, prompt size, median and tail time to first audio and motion,
-playback interruptions and servo refusals. Compare reply latency with reflection
-idle, running and unavailable. Report background calls, tokens, cost, queue age,
-no-change batches and accepted or rejected changes separately from reply costs.
-Keep synthetic checks, saved-session replay, live provider trials and supervised
-hardware observations separate.
+Record model calls, prompt size, median and tail time to first audio and
+motion, playback interruptions and servo refusals. Compare reply latency with
+reflection idle, running and unavailable. Report background calls, tokens,
+cost, age of unreviewed evidence, no-change batches and accepted or rejected
+changes separately from reply costs. Keep synthetic checks, saved-session
+replay, live provider trials and supervised hardware observations separate.
 Replay can test retrieval and timing opportunities. It cannot show what Rex
-would have chosen with a different prompt or how the performance felt in person.
+would have chosen with a different prompt or how the performance felt in
+person.
