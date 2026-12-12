@@ -946,6 +946,35 @@ class CoreState:
                     kept.append({'kind': 'moment', 'what': note['moment']})
         return kept
 
+    def begin_reflection(self, chosen, model, usd):
+        """Write a reflection attempt down before its call, cost reserved (reflection.py). None when a
+        frozen evaluation, or today's one attempt was already made."""
+        from . import reflection
+        if self.frozen or self.store.connection is None:
+            return None
+        with self.store.transaction() as conn:
+            return reflection.begin(conn, chosen, model, usd, self.wall_clock())
+
+    def fail_reflection(self, run_id, note):
+        from . import reflection
+        if self.store.connection is None:
+            return
+        with self.store.transaction() as conn:
+            reflection.fail(conn, run_id, note, self.wall_clock())
+
+    def accept_reflection(self, run_id, chosen, proposal, usage=None):
+        """The only way a reflection changes anything: each proposal is checked against the batch it was
+        given and applied, or refused, in one transaction. A reply already being written keeps the view it
+        was built with; the next one reads the change."""
+        from . import reflection
+        if self.frozen or self.store.connection is None:
+            return {'outcome': 'rejected', 'reason': 'FrozenEvaluationDisallowsMutation'}
+        with self.store.transaction() as conn:
+            result = reflection.apply(conn, run_id, chosen, proposal, self.wall_clock(), usage)
+            if result['outcome'] == 'ok' and result['changed']:
+                self.store.advance(conn)
+        return result
+
     def callback_told(self, session_id, person_id, moment):
         """A banked moment Rex brought back: it rests, so a callback stays a surprise."""
         from . import jokes

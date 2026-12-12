@@ -54,6 +54,12 @@ implemented. Update status and evidence when implementation actually lands.
   looks like another saved person, and it names nobody's voice.
 - What a face shows (owner ruling, November 3) is for the conversation only: it reaches the picture of the
   present and the reply, never speaker attribution, enrollment, identity, presence or saved memory.
+- Rex's own tastes and his rapport with people (owner rulings, December 12): the daily reflection only
+  proposes; the state owner checks each proposal against the exchanges it was given and applies or refuses
+  it. Reviewed opinions are changed by a person, never by reflection. An exchange counts toward someone's
+  rapport when their voice was matched, or when they were the only one recognized and present; the second
+  kind never names a speaker and feeds no voice or face learning. Told that someone does not like him, Rex
+  gets a goal to win them over (October 20); the report is never evidence about that person.
 - Personal facts retain source turns, speaker attribution, subject, and status.
   An uncertain speaker does not silently become the mentioned person.
 - Ordinary replies retain one primary model generation. Do not add a mandatory

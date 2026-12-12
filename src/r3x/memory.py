@@ -174,6 +174,13 @@ class Memory:
         self.connection.executescript(held_item_schema)
         from .impersonation import CLONE_RECORDINGS
         self.connection.executescript(CLONE_RECORDINGS)
+        # Rex's own tastes, his rapport with each person and the daily reflection (December 12).
+        from .preferences import SCHEMA as preferences_schema
+        self.connection.executescript(preferences_schema)
+        from .rapport import SCHEMA as rapport_schema
+        self.connection.executescript(rapport_schema)
+        from .reflection import SCHEMA as reflection_schema
+        self.connection.executescript(reflection_schema)
         self.validate_schema()
 
     def validate_schema(self):
@@ -422,6 +429,19 @@ class Memory:
                 capture_ids.append(capture[0])
         self.remove_artifacts(conn,person_id,capture_ids=capture_ids)
         conn.execute("DELETE FROM people WHERE id=?",(person_id,))
+        # Rex's rapport with them, goals about them and reflection runs over their talk went with the row
+        # above. A taste of his own stands on what evidence is left, or goes; a review in flight over
+        # anyone's talk is called off, so a late answer cannot bring back what was just forgotten.
+        import time
+        from .preferences import reconcile
+        for source in affected:
+            conn.execute('DELETE FROM rex_preference_events WHERE source_exchange=?', (source,))
+            conn.execute('DELETE FROM rex_preference_shown WHERE exchange_id=?', (source,))
+            conn.execute('DELETE FROM rex_rapport_events WHERE source_exchange=?', (source,))
+            conn.execute('DELETE FROM rex_social_goals WHERE source_exchange=?', (source,))
+        reconcile(conn, time.time())
+        conn.execute("UPDATE rex_reflection_runs SET status='invalidated', note='someone was forgotten' "
+                     "WHERE status='started'")
         for row in conn.execute("SELECT digest,mapping FROM imports").fetchall():
             mapping = {k:v for k,v in json.loads(row[1]).items() if v!=person_id}
             conn.execute("UPDATE imports SET mapping=? WHERE digest=?",(json.dumps(mapping),row[0]))

@@ -61,6 +61,8 @@ class App:
             from .adapters.hosted import OpenAIJokeWriter
             joke_writer = OpenAIJokeWriter(secrets.openai_api_key, self.settings.agency_planner_model,
                                           self.settings.reply_service_tier)
+        # The daily reflection (December 12): paid, so only when the owner has turned it on.
+        reflector = hosted_models.reflector(self.settings, secrets) if self.settings.reflection_enabled else None
         from .voice_modes import MODELS, REX_VOICE, VOICES
         tts = ElevenLabsTTS(secrets.elevenlabs_api_key, REX_VOICE, VOICES, MODELS)
         from .speech_level import PCMLeveler
@@ -157,7 +159,7 @@ class App:
         for provider,requires in ((scene,('camera',)),(inspection,('scene_observations',)),(objects,('camera',)),(places,('camera',)),(camera_depth,('camera',))):
             if provider:
                 provider.capability = replace(provider.capability,requires=requires)
-        self.live_components = (asr, vad, encoder, brain, tts, sink, mic) + tuple(p for p in (camera,expressions,public,weather,web,house,music,scene,inspection,direction,objects,places,camera_depth,locator,agency_planner,joke_writer,self.cloner,self.voice_clones,keywords,turn,voice_check,room_sounds) if p)
+        self.live_components = (asr, vad, encoder, brain, tts, sink, mic) + tuple(p for p in (camera,expressions,public,weather,web,house,music,scene,inspection,direction,objects,places,camera_depth,locator,agency_planner,joke_writer,reflector,self.cloner,self.voice_clones,keywords,turn,voice_check,room_sounds) if p)
         # Audio output is ready for failure notices before device startup.
         # Servo wake/settle completes before microphone or camera starts. Keep
         # tuple indexing stable for core composition; only lifecycle order changes.
@@ -212,7 +214,7 @@ class App:
         beside = (
             Alongside(present(self.cloner, asr, vad, encoder, brain, turn, voice_check, room_sounds, keywords,
                               agency_planner, locator, self.early), after=self.startup_audio, before=mic),
-            Alongside(present(public, weather, web, house, music, self.voice_clones), after=self.startup_audio),
+            Alongside(present(public, weather, web, house, music, self.voice_clones, reflector), after=self.startup_audio),
             Alongside(present(self.robot), after=lit),
             Alongside(wheels, after=lit),
             Alongside(present(camera, scene, inspection), after=mic),
@@ -690,6 +692,19 @@ class App:
                     from .jokes import JokeRoom
                     writer.trace = trace
                     session.joke_room = JokeRoom(writer, trace, trace.clock)
+                session.tastes_enabled = self.settings.rex_opinions_enabled
+                reflection_worker = None
+                reflector = next((p for p in optional if p.capability.name=='reflection'),None)
+                if reflector and 'reflection' in active:
+                    # One review a day at most, in a long quiet; the state owner decides what it changes.
+                    from .reflection import Reflection, ReflectionWorker
+                    reflector.trace = trace
+                    reflection_worker = ReflectionWorker(
+                        Reflection(state, reflector, self.settings.reflection_monthly_usd, emit=trace.emit,
+                                   wall_clock=lambda: state.wall_clock()),
+                        trace.clock,
+                        quiet_for=lambda: trace.clock() - max(session.last_trusted_speech_at, session.last_interaction_at),
+                        busy=lambda: bool(output.drive and output.drive.motion_risk()))
                 if self.cloner and 'voice_cloner' in active:
                     from .impersonation import ReferenceStore
                     self.cloner.trace = trace
@@ -778,7 +793,13 @@ class App:
                         camera=camera, objects=objects, places=places, robot=output.robot, leds=output.leds,
                         drive=output.drive, radar=self.radar,
                         sink=sink, log_path=str(log_path)))
-                runtime.run()
+                if reflection_worker:
+                    reflection_worker.start()
+                try:
+                    runtime.run()
+                finally:
+                    if reflection_worker:
+                        reflection_worker.close()   # A call in flight is cancelled; shutdown never waits on it.
                 success = True
         finally:
             if runtime and (any(w.is_alive() for w in runtime.workers) or getattr(runtime.mic, 'wedged', False) or

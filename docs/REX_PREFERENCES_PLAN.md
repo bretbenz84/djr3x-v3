@@ -1,6 +1,9 @@
 # How Rex develops a taste for things
 
-December 12, 2026 · **Proposal** · Baseline `02e568e`
+December 12, 2026 · **Built in software, not yet run on Rex** · Plan baseline `02e568e`
+
+The six stages below were the proposal. [What was built](#what-was-built--december-12)
+records what exists now, what was checked and what is still unknown.
 
 **Goal.** Someone who lives with Rex should gradually come to know what he
 loves, what he dreads and what he can't resist investigating. His face and
@@ -453,7 +456,7 @@ in code and resolve them by stable topic ID. Add two tables to the V3 store.
 | `rex_preference_events` | Event ID, preference ID, source turn or experience, affected people and audience references, event kind, proposed change, decision, reason, time and resulting revision. Deduplicate retries by source and proposal ID. |
 
 Begin with named values such as like, neutral, mixed and dislike, plus low,
-medium or high interest. Keep “unknown” distinct from an observed neutral view.
+moderate or high interest. Keep “unknown” distinct from an observed neutral view.
 Derive evidence counts from independent events. Store references to source
 material instead of copying raw conversations into a new archive.
 
@@ -528,3 +531,87 @@ replay, live provider trials and supervised hardware observations separate.
 Replay can test retrieval and timing opportunities. It cannot show what Rex
 would have chosen with a different prompt or how the performance felt in
 person.
+
+## What was built — December 12
+
+All six stages exist in code. Synthetic checks and one small paid probe cover
+them. Rex has not been run with any of it.
+
+| Stage | Where | State |
+| --- | --- | --- |
+| 1. Everyday opinions | [preferences.py](../src/r3x/preferences.py), `rex_opinions` in the reply | On by default (`rex_opinions_enabled`) |
+| 2. Rapport during a visit | [rapport.py](../src/r3x/rapport.py), `rapport.this_visit` | On with stage 1 |
+| 3. Lasting rapport and goals | `rex_rapport`, `rex_social_goals` | Built; empty until a reflection runs |
+| 4. Daily reflection | [reflection.py](../src/r3x/reflection.py) | Off until `reflection_enabled` |
+| 5. Acquired tastes and favorites | `rex_preferences` | Built; filled by reflection |
+| 6. Owner review | `python -m r3x rex` ([rex_review.py](../src/r3x/rex_review.py)) | Works while Rex is off |
+
+**How it behaves**
+
+- The six opinions in stage 1's table are in code. When one of their words
+  comes up, the reply gets that view as a point of view. He voices it only
+  through his ordinary reply. A greeting never gets one.
+- A view counts as voiced only when his line was heard and named the subject,
+  or a gesture reply answered the single view on offer.
+- Reflection waits until the run is ten minutes old and nobody has spoken for
+  ten minutes. It makes one attempt a day, reviews up to 40 exchanges with one
+  person and starts a person never reviewed from the last two weeks.
+- The attempt and its reserved cost are written before the call. A timeout,
+  a crash or a shutdown mid-call counts as charged and is never repeated that
+  day. A model with no recorded price is never called.
+- A taste needs an exchange from the batch. An exchange where Rex already had
+  that view in front of him does not count. Two separate days make it guide
+  replies. Three make it eligible as a favorite.
+- Forgetting a person removes their rapport, goals about them and reviews of
+  their talk. A taste that stood on their exchanges goes back to tentative or
+  disappears. A review in flight is refused when it answers.
+
+**Different from the plan**
+
+- **Win-over goals start in reflection or by the owner's command**
+  (`python -m r3x rex win-over`). The plan let the reply model propose one
+  during conversation. That needs a seventieth reply tool, and a change to the
+  tuned tool list calls for the paid action probe first. Within one visit
+  the statement is already in the conversation the reply model reads.
+- **Stage 2 adds no approach labels.** It reads the joke record's landed,
+  flopped and asked-to-stop notes for this visit. Labelling the approach
+  (teasing, a story, a question) would mean changing the tuned joke writer.
+  Lasting rapport's `what_works` comes from the reflection model instead.
+- **Separate visits are separate calendar days.** A restart the same day is
+  the same visit.
+- **Seeds are a starting set.** The owner has not reviewed them one by one.
+- **Another voice** means another known voice (matched or inferred) within ten
+  minutes in the same run. Unknown voice tracks are not used: one person often
+  splits across several.
+
+**What was measured**
+
+- 44 focused checks and the full blocked-I/O suite (2,719 tests, 9 skipped)
+  pass with scripted models, temporary databases and fake clocks.
+- One paid probe on OpenAI, fictional input, nine cases with and without the
+  view (`tools/check_tastes.py`; 1.06 million input tokens, about 11 cents).
+  With the view Rex disliked sleeping on the ground and respected the gear in
+  all three camping questions, and admired a sports car's engineering while
+  doubting the driver. Both arms were kind about the flooded campsite, ignored
+  "an exercise in futility" and stayed silent for words meant for Dana. One
+  generation per reply, no taste rows written. He never chose a gesture for a
+  passing mention. One run per case: no measure of variety or repetition.
+- A count on a temporary copy of the real store (deleted afterward): one
+  person has saved conversation, 2,147 exchanges on 51 days. 970 had a matched
+  voice and 756 more count under the alone rule. Eight other known people
+  have no saved conversation at all.
+- The next review on that store would send about 13,000 characters and is
+  estimated at 3.5 cents with `gpt-5.6-terra`. One a day is about $1 a month.
+
+**Still unknown**
+
+- **Lasting rapport reaches only the owner today.** Conversation memory saves
+  an exchange only for someone whose voice is enrolled. A guest known by face
+  alone has none, so the alone rule has nothing to count. Reaching guests
+  means letting conversation memory keep exchanges for a face-recognized
+  person. That is a privacy decision for the owner and was not made here.
+- What the reflection model proposes from real conversation. It has never
+  been called.
+- How the opinions sound over many turns, whether they turn into a tic, and
+  how a rapport cue changes a greeting on the robot.
+- Current monthly OpenAI spend against the $30 limit.

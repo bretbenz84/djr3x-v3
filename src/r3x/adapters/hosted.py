@@ -1819,6 +1819,34 @@ class OpenAIJokeWriter(OpenAIBrain):
                 if isinstance(i,dict) and str(i.get('premise','')).strip() and str(i.get('line','')).strip()]
 
 
+class OpenAIReflector(OpenAIBrain):
+    """The daily reflection (reflection.py): one review of saved conversation, answered with proposals the
+    state owner checks. It neither speaks nor saves; at most one call a day, in a long quiet."""
+    reasoning_effort = "medium"
+
+    def __init__(self, key, model):
+        super().__init__(key)
+        self.capability = Capability('reflection', 'OpenAI Responses',
+            'daily review of saved conversation: proposals for his tastes and rapport', model,
+            ('httpx',), ('network; at most one call a day, in a long quiet',), required=False)
+
+    def reflect(self, facts, cancel):
+        from ..reflection import INSTRUCTIONS, MAX_OUTPUT_TOKENS, schema
+        if self.client is None: raise ProviderFailure('ReflectorNotStarted')
+        snapshot = Snapshot('reflection', 'reflection', 0, (), tools_enabled=True)
+        payload = {'model':self.capability.model, 'instructions':CHARACTER+'\n'+INSTRUCTIONS,
+            'input':[{'role':'user','content':facts}],
+            'tools':[{'type':'function','name':'propose_changes','description':'Return the proposals; nothing is said or saved.',
+                      'parameters':schema(),'strict':True}],
+            'tool_choice':{'type':'function','name':'propose_changes'},
+            'parallel_tool_calls':False, 'reasoning':{'effort':self.reasoning_effort},
+            'max_output_tokens':MAX_OUTPUT_TOKENS, 'stream':True, 'store':False}
+        calls = list(self._stream_response(payload,snapshot,cancel))
+        if len(calls)!=1 or not isinstance(calls[0],ToolCall) or calls[0].name!='propose_changes':
+            raise ProviderFailure('ReflectionMissing')
+        return calls[0].arguments
+
+
 class OpenAINewsSearch(HTTPProvider):
     """One hosted web search returning structured JSON plus the pages actually searched.
 

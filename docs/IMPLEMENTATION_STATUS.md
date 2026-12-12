@@ -6,6 +6,30 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Rex's own tastes, rapport and the daily reflection — December 12
+
+All six stages of the [plan](REX_PREFERENCES_PLAN.md#what-was-built--december-12) are built in software.
+Nothing here has been heard or seen on the robot.
+
+- **Everyday opinions** (on by default, `rex_opinions_enabled`): six reviewed opinions, a local lookup of
+  at most three per reply, no model call and nothing saved when a view is offered.
+- **Rapport**: this visit's running score from the existing joke record; lasting rapport and win-over goals
+  in the store, private to their person, removed with them.
+- **Daily reflection** (off by default, `reflection_enabled`): one paid review a day at most, in a ten-minute
+  quiet, within a monthly dollar limit; the state owner accepts or refuses each proposal.
+- **Acquired tastes and favorites**, and the owner's `python -m r3x rex` commands.
+
+Evidence: 44 focused blocked-I/O checks with scripted reply and reflection models, temporary databases and
+fake clocks; the full blocked-I/O suite passed (2,719 tests, 9 skipped). One paid probe on OpenAI with
+fictional input (`tools/check_tastes.py`, nine cases, each with and without the view; 1.06 million input
+tokens, about 11 cents): with the view Rex gave a consistent opinion on camping and sports cars, and both
+arms stayed out of it for a flooded campsite, an unrelated "exercise" and words meant for someone else.
+He chose words every time; no gesture was picked for a passing mention. A read-only count on a temporary
+copy of the real store: one person has saved conversation (2,147 exchanges; 970 voice-matched, 756 alone
+with them), so lasting rapport reaches only the owner today. The reflection model has never been called:
+what it proposes from real conversation is unmeasured. Estimated cost of one review on that store with
+`gpt-5.6-terra`: 3.5 cents.
+
 ## Short replies and standalone laughter — December 12
 
 OpenAI and Claude can choose [`react`](EMBODIMENT_PLAN.md#a-reaction-can-be-the-whole-reply--december-12)

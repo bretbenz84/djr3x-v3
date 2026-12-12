@@ -471,6 +471,37 @@ class ClaudeAgencyPlanner(ClaudeBrain):
         return _json_answer(text, 'AgencyPlanMissing')
 
 
+class ClaudeReflector(ClaudeBrain):
+    """The daily reflection on Claude (reflection.py): one JSON answer in a fixed shape; never speaks or saves."""
+
+    def __init__(self, key, model=HELPER_MODEL):
+        super().__init__(key, model)
+        self.capability = Capability('reflection', 'Anthropic Messages',
+            'daily review of saved conversation: proposals for his tastes and rapport', model,
+            ('httpx',), ('network; at most one call a day, in a long quiet',), required=False)
+
+    def reflect(self, facts, cancel):
+        from ..contracts import Snapshot
+        from ..reflection import INSTRUCTIONS, schema
+        if self.client is None: raise ProviderFailure('ReflectorNotStarted')
+        snapshot = Snapshot('reflection', 'reflection', 0, ())
+        model = self.capability.model
+        request = {'model': model, 'max_tokens': 8000, 'stream': True, 'thinking': THINKING[model],
+                   'system': [{'type': 'text', 'text': claude_prompt.CHARACTER + '\n' + INSTRUCTIONS}],
+                   'messages': [{'role': 'user', 'content': _blocks(facts)}],
+                   'output_config': {'effort': 'medium', 'format': {'type': 'json_schema', 'schema': plain(schema())}}}
+        out = {}
+        try:
+            text = ''.join(self._round(request, snapshot, cancel, set(), out))
+        except (Cancelled, ProviderFailure):
+            raise
+        except Exception as exc:
+            raise ProviderFailure('Claude' + type(exc).__name__) from None
+        if out['stop'] != 'end_turn':
+            raise ProviderFailure('ReflectionMissing')
+        return _json_answer(text, 'ReflectionMissing')
+
+
 class ClaudeVisualLocator(OpenAIVisualLocator):
     """The drive owner's bounded looks (where a thing is, which floor is open) answered by a Claude model."""
 
@@ -556,6 +587,15 @@ def agency_planner(settings, secrets, switch=None):
     if settings.llm_provider == 'claude':
         return _with_fallback(ClaudeAgencyPlanner(secrets.anthropic_api_key), openai, secrets, switch)
     return openai
+
+
+def reflector(settings, secrets):
+    """The daily reflection's model: the planner's, whichever service runs Rex. No fallback to the other
+    service: its allowance is counted at one model's rates."""
+    if settings.llm_provider == 'claude':
+        return ClaudeReflector(secrets.anthropic_api_key)
+    from .hosted import OpenAIReflector
+    return OpenAIReflector(secrets.openai_api_key, settings.agency_planner_model)
 
 
 def news_search(settings, secrets, switch=None):

@@ -32,6 +32,19 @@ def main() -> int:
             print(json.dumps({"outcome":"failed","error_type":type(exc).__name__,
                               "reason":str(exc) if isinstance(exc,(ValueError,ProviderFailure)) else None}),file=sys.stderr)
             return 1
+    if len(sys.argv)>1 and sys.argv[1]=="rex":
+        # The owner's review of Rex's tastes, rapport and daily reflection (docs/REX_PREFERENCES_PLAN.md).
+        from .rex_review import main as review
+        from .settings import ScratchPaths
+        try:
+            project = Path(__file__).resolve().parents[2]
+            config_path = project / "local/settings.toml"
+            return review(sys.argv[2:],ScratchPaths.for_project(project),
+                          Settings.load(config_path) if config_path.exists() else Settings())
+        except (ValueError,OSError,ProviderFailure,sqlite3.Error) as exc:
+            print(json.dumps({"outcome":"failed","error_type":type(exc).__name__,
+                              "reason":str(exc) if isinstance(exc,(ValueError,ProviderFailure)) else None}),file=sys.stderr)
+            return 1
     parser = argparse.ArgumentParser(description="DJ-R3X voice-core experiment")
     parser.add_argument("command", choices=("doctor", "boot", "live", "scenario", "report", "replay", "push-setup", "push-test",
                                             "telepresence", "telepresence-setup", "house"))

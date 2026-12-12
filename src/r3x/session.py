@@ -378,6 +378,7 @@ class Session:
         self.resolved_audio_at = float("-inf")
         self.motion_committed = False  # Wheels were handed a plan in the current turn.
         self.joke_room = None    # jokes.JokeRoom: optional material written beside the conversation.
+        self.tastes_enabled = True   # His own opinions and his rapport with people reach replies (settings.rex_opinions_enabled).
         self.human_turns = 0     # Trusted human turns this session, for material freshness.
         self.preparing_plan = False
         self.agency_scope = None
@@ -540,6 +541,45 @@ class Session:
                               rex_line=jokes.last_line(history), person_id=person):
             self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='joke_material',
                             model=getattr(getattr(self.joke_room.writer, 'capability', None), 'model', None))
+
+    def _tastes(self, context, person, transcript, turn_id, views=True):
+        """Offer the reply his own views on what is being talked about (at most three, looked up locally) and
+        his rapport with the private audience. Reads only: no model call, nothing saved, and a failure here
+        never reaches the reply."""
+        from . import preferences, rapport
+        try:
+            wall = self.state.wall_clock()
+            said = transcript.text if transcript is not None and transcript.trusted else ''
+            recent = ' '.join(m['content'] for m in self.history_messages()[-4:]
+                              if m.get('role') in {'user', 'assistant'} and isinstance(m.get('content'), str))
+            views = preferences.context(self.state.store, said, recent, wall) if views else None
+            if views:
+                context['rex_opinions'] = views
+            how = rapport.context(self.state.store, self.session_id, person, wall)
+            if how:
+                context['rapport'] = how
+            if views or how:
+                self.trace.emit('tastes_offered', turn_id=turn_id, topics=preferences.offered_keys(views),
+                                rapport=sorted(k for k in (how or {}) if k != 'meaning'))
+        except Exception as exc:
+            self.trace.emit('tastes_failed', turn_id=turn_id, error_type=type(exc).__name__)
+
+    def _tastes_voiced(self, heard, context, turn_id, calls):
+        """A view of his that a heard line voiced has had its turn: only what was actually heard counts,
+        never generated words or a gesture that did not go with a heard line."""
+        from . import preferences
+        from .output import plain_text
+        try:
+            wall = self.state.wall_clock()
+            gestured = any(c.name in {'respond_with_gesture', 'react'} for c in calls)
+            keys = preferences.expressed(preferences.current(self.state.store, wall), context['rex_opinions'],
+                                         plain_text(heard), gestured)
+            if keys:
+                with self.state.store.transaction() as conn:
+                    preferences.note_said(conn, keys, wall)
+                self.trace.emit('taste_voiced', turn_id=turn_id, topics=keys)
+        except Exception as exc:
+            self.trace.emit('state_finalize_failed', turn_id=turn_id, error_type=type(exc).__name__)
 
     def _talked_about(self, heard, context, turn_id):
         """The words of a heard line of his, counted across days so what he keeps saying wears out
@@ -833,6 +873,21 @@ class Session:
             return self.state.current[4].person_id
         return None
 
+    def _own_interests(self):
+        """A couple of his own stronger interests he has not voiced for days, for a goal in a lull."""
+        if not self.tastes_enabled:
+            return {}
+        from . import preferences
+        try:
+            mine = preferences.own_interests(self.state.store, self.state.wall_clock())
+        except Exception:
+            return {}
+        return {'rex_own_interests': {'subjects': mine, 'meaning':
+                'Subjects Rex himself is drawn to and has not brought up for days. With nothing about the people '
+                'here to open with, one may be what he gets curious or opinionated about, tied to something in '
+                'the room or the talk: his own view in his own words, never a lecture and never ahead of the '
+                'people. Most goals use none.'}} if mine else {}
+
     def _planning_job(self, turn_id, context, planning_context, audience, capabilities, opportunity):
         """Everything the planner sees, captured now; planning itself may finish later."""
         from .agency import evidence_catalog, recent_dialogue
@@ -867,6 +922,11 @@ class Session:
                                        'meaning': (f'Farther than about {FAR_PERSON_M:g} m: roll over to them early in the '
                                                    'goal (approach this target), stopping about 1.2 m away.') if far else
                                                   'Close enough to talk.'}
+            if self.tastes_enabled and same:
+                # How things stand with them, for the goal: private to this person's audience (December 12).
+                from . import rapport
+                how = rapport.arrival(self.state.store, subject_person, self.state.wall_clock())
+                if how: subject['rapport'] = how
         elif faces:
             subject = {'person_id': None, 'unknown_visitor': True, 'visible_now': True,
                 'meaning': 'Someone Rex does not know yet. Visibility is not identity.'}
@@ -915,7 +975,8 @@ class Session:
                            'their_interests': [r.get('value') for r in memory.get('interests_and_facts', [])
                                                if memory.get('person_id') == subject_person][:6],
                            'pets_in_view': [t.get('label') for t in targets if t.get('kind') == 'object'
-                                            and t.get('label') in {'dog', 'cat'}]},
+                                            and t.get('label') in {'dog', 'cat'}],
+                           **self._own_interests()},
             'quiet': {'seconds_since_anyone_spoke': round(now - self.last_trusted_speech_at)
                           if self.last_trusted_speech_at > float('-inf') else None,
                       'lull': now - self.last_trusted_speech_at >= LULL_FRESH_TOPIC_SECONDS,
@@ -2110,6 +2171,10 @@ class Session:
                 # Messages left with him for someone here (owner, November 25).
                 messages = self.state.relay_context(context)
                 if messages: context['messages'] = messages
+                # His own tastes that fit the talk, and how things stand with this person (December 12).
+                if self.tastes_enabled and not game_on and not context.get('sentry'):
+                    self._tastes(context, humor_person, None if opportunity else transcript, turn_id,
+                                 views=not arriving)   # A hello is about the person, not an old subject.
             if self.state and not self.state.frozen:
                 with self._lock:
                     self.state.intent_context(context, human=not opportunity)
@@ -2129,8 +2194,10 @@ class Session:
             memory_subject = context.get('personal_memory',{}).get('person_id')
             # A game turn's request leaves private memory out (request_view), so a face coming or going never
             # cancels it (October 26, third game: "Exzunica and Jeremy." was dropped that way).
-            memory_accessed = [not game_on and any(context.get('personal_memory',{}).get(key) for key in
-                                   ('recent_exchanges','earlier_greetings','interests_and_facts','episodes','current_session_exchanges'))]
+            memory_accessed = [not game_on and (any(context.get('personal_memory',{}).get(key) for key in
+                                   ('recent_exchanges','earlier_greetings','interests_and_facts','episodes','current_session_exchanges'))
+                                   # His impression of this person is private to them too (December 12).
+                                   or any(key in (context.get('rapport') or {}) for key in ('warmth','teasing','what_works','win_over')))]
             self._audience_bound_output = bool(memory_subject and memory_accessed[0])
             self._memory_subject = memory_subject
             if self.state and context.get('right_now') is not None:
@@ -3787,6 +3854,13 @@ class Session:
                     receipt = record(self.state.store, turn_id, self.session_id, archive_context, *said,
                                      delivery, self.state.wall_clock())
                     self.trace.emit('conversation_memory_record', turn_id=turn_id, **receipt)
+                    if receipt.get('status') == 'recorded' and context.get('rex_opinions'):
+                        # Which of his own views this reply had in front of it, kept with the exchange: a later
+                        # reflection must not take his echo of one for a fresh experience of the subject.
+                        from . import preferences
+                        with self.state.store.transaction() as conn:
+                            preferences.note_shown(conn, turn_id, preferences.offered_keys(context['rex_opinions']),
+                                                   self.state.wall_clock())
                 except Exception as exc:
                     self.trace.emit('conversation_memory_failed', turn_id=turn_id, error_type=type(exc).__name__)
             if not opportunity and delivery.status != 'rejected':
@@ -3951,6 +4025,8 @@ class Session:
                         self._joke_followup(heard, context, turn_id, calls, setback[0])
                     if not context.get('sentry') and not playing and not self.state.frozen:
                         self._talked_about(heard, context, turn_id)
+                        if context.get('rex_opinions'):
+                            self._tastes_voiced(heard, context, turn_id, calls)
                         self.state.rex_said_pet_names(heard)   # "What's the weirdest thing Toby does?"
                     if context.get('callouts'):
                         try:

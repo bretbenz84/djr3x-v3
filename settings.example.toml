@@ -178,6 +178,19 @@ claude_reply_model = "claude-sonnet-5-5"
 # every 45 s and 30 calls an hour. With llm_provider = "claude" there is no writer.
 joke_writer_enabled = true
 
+# Rex's own tastes (docs/REX_PREFERENCES_PLAN.md): he has a view on a few everyday subjects (camping, sports
+# cars, cats, vacuum cleaners, gardening, exercise) and it shows when they come up. No model call and no
+# cost. Change them with `python -m r3x rex set-opinion` and `remove-opinion`.
+rex_opinions_enabled = true
+
+# The daily reflection (same document): once a day at most, after ten quiet minutes, the planner's model
+# reviews saved conversation and proposes changes to his tastes and to how he gets on with each person.
+# Paid (a few cents a review), so off until you turn it on. reflection_monthly_usd is the most it may
+# spend in a calendar month; at the limit it waits for the next month. `python -m r3x rex runs` shows
+# what it has cost, and `python -m r3x rex reflect --dry-run` what the next review would cost.
+reflection_enabled = false
+reflection_monthly_usd = 2.5
+
 # Telepresence (owner, November 16; docs/TELEPRESENCE_PLAN.md): `python -m r3x telepresence` listens on
 # this one address, "IP:port" or "[IPv6]:port" (the robot's own LAN address, never every interface), and
 # answers only clients from these networks (the home WireGuard subnet; add the house's own to call from

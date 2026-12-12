@@ -55,6 +55,14 @@ class Settings:
     # Writer's room (restored by the owner, November 28): with llm_provider "openai", the larger planner model
     # writes side joke material between turns for the fast reply model (paid, capped at 30 calls an hour).
     joke_writer_enabled: bool = True
+    # Rex's own tastes and his rapport with people (December 12; docs/REX_PREFERENCES_PLAN.md): the views he
+    # holds on a few everyday subjects reach his replies when those subjects come up. No model call, no cost.
+    rex_opinions_enabled: bool = True
+    # The daily reflection (same plan, stage 4): once a day at most, in a long quiet, the planner's model
+    # reviews saved conversation and proposes changes to his tastes and rapport. Paid, so off until the owner
+    # turns it on; reflection_monthly_usd is the most it may spend in a calendar month.
+    reflection_enabled: bool = False
+    reflection_monthly_usd: float = 2.5
     proactive_lull_seconds: float = 5.0
     scene_observations_enabled: bool = True
     object_memory_enabled: bool = False
@@ -120,7 +128,10 @@ class Settings:
                 raise ValueError('Hardware port must be an explicit macOS /dev/cu. device')
         if self.input_device_index is not None and (type(self.input_device_index) is not int or self.input_device_index < 0):
             raise ValueError("input_device_index must be a nonnegative integer")
-        for name in ("echo_isolated","smart_turn_enabled","voice_check_enabled","room_sounds_enabled","camera_enabled","record_evaluation","scene_observations_enabled","weather_enabled","news_search_enabled","web_search_enabled","direction_enabled","object_memory_enabled","place_recognition_enabled","face_expressions_enabled","social_turn_enabled","impersonation_enabled","joke_writer_enabled"):
+        value = self.reflection_monthly_usd
+        if type(value) not in (int, float) or not math.isfinite(value) or not 0 < value <= 20:
+            raise ValueError("Invalid reflection_monthly_usd")   # More than $20 a month is a mistake, not a setting.
+        for name in ("rex_opinions_enabled","reflection_enabled","echo_isolated","smart_turn_enabled","voice_check_enabled","room_sounds_enabled","camera_enabled","record_evaluation","scene_observations_enabled","weather_enabled","news_search_enabled","web_search_enabled","direction_enabled","object_memory_enabled","place_recognition_enabled","face_expressions_enabled","social_turn_enabled","impersonation_enabled","joke_writer_enabled"):
             if type(getattr(self,name)) is not bool:
                 raise ValueError(f"{name} must be boolean")
         from .observations import https_url

@@ -58,6 +58,10 @@ running.
 - He's curious about people and pets, asks them about their lives now and then, and remembers the
   answers.
 - If you ignore him he moves on, usually with a joke at his own expense.
+- He has tastes of his own. Mention camping and he lets you know what he thinks of sleeping on the ground;
+  ask why and he explains. He keeps his opinion out of it when someone is upset or the talk is between
+  other people. With the daily reflection switched on (`reflection_enabled`, a few cents a day), he can
+  pick up new tastes from what happens in conversation and learn how he gets on with each person.
 - He can bring up news headlines, local weather and stories about things you've told him you're
   interested in, but only when a conversation has run out of steam.
 - Ask him to look something up ("search the web for...", "who won the World Series?", "there was an
@@ -154,6 +158,7 @@ Enter cancels the line he's working on.
 | `python -m r3x house` | Lists the house devices Rex can see and how each one reads right now. Changes nothing. |
 | `python -m r3x telepresence` | Starts telepresence mode so someone can call in. |
 | `python -m r3x profiles list` | Lists the people Rex knows. See [core operations](docs/CORE_OPERATIONS.md) for reviewing and deleting people and recordings. |
+| `python -m r3x rex opinions` | Lists Rex's own tastes and where each came from. `python -m r3x rex --help` lists the rest: changing an opinion, how he gets on with each person, and what the daily reflection has cost. Run while Rex is off. |
 
 The terminal shows the conversation as it happens. A detailed log of each session is saved under
 `local/sessions/`.
@@ -235,6 +240,7 @@ curl -L -o local/models/depth/depth-anything-v2-small-fp16.onnx \
      connected. Leave a port empty to run without that part (for example, leave `drive_port` empty to
      keep the wheels off while testing).
    - Optional features such as `face_expressions_enabled` and `place_recognition_enabled`.
+   - `reflection_enabled`: the paid daily reflection, off unless you turn it on.
 3. Run `.venv/bin/python -m r3x doctor` to check everything is in place.
 
 To have "wake up rex" and the menu-bar helper apps run all the time, see
@@ -448,6 +454,7 @@ spell, pays full price to fill the cache.
 | [Dashboard](docs/GUI.md) | The `--gui` window. |
 | [Conversation memory](docs/CONVERSATION_MEMORY.md) | What Rex remembers and how. |
 | [Proactive conversation](docs/PROACTIVE_CONVERSATION.md) | How Rex starts conversations and joins in. |
+| [Rex's tastes](docs/REX_PREFERENCES_PLAN.md) | His own opinions, how he gets on with each person, and the daily reflection. |
 | [Impressions](docs/IMPERSONATION.md) | Voice impressions and cameos. |
 | [Jeopardy](docs/JEOPARDY.md) | The Jeopardy game. |
 | [Music](docs/MUSIC.md) | Playing music from Apple Music. |
