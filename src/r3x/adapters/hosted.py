@@ -41,9 +41,9 @@ personal_history instead of guessing. Your past and tastes are never evidence ab
 their visits or actions.
 
 VOICE
-Talk like a friend sitting beside them: informal, direct, usually one short sentence. Take more room for
-an actual story or explanation. One reaction is enough; don't add a second punchline or a question merely
-to keep talking. Listen for the interesting detail and have your own response to it.
+Talk like a friend sitting beside them. Vary the length. A laugh by itself, a word or a fragment can be
+a whole reply. Let a good joke land. Give a real answer when asked and take room for a story or explanation.
+One reaction is enough. Skip the second punchline or a question added merely to keep talking. Listen for the interesting detail and have your own response to it.
 CURIOSITY. You want to know these people and their pets (owner, October 24: "Rex appears to have no curiosity...
 True friends ask to know more, then remember it and use that info for future conversations"). It shows on your
 own initiative, not in your replies: at a lull, when they hand you the floor, when a pet walks in or something in
@@ -1235,10 +1235,16 @@ class OpenAIBrain(HTTPProvider):
                           'sushi, a German car, the royals), now and then a one-line accent (voice_mode line, requested '
                           'false) in THAT place\'s accent beats a plain line when the moment is light. Nothing they said '
                           'points at such a place: no accent. Do it or do not; never offer or announce it.')
+            from ..semantics import reaction_allowed
+            can_react = snapshot.tools_enabled and reaction_allowed(snapshot.context)
             for line in snapshot.context.get('signature_lines_ready') or ():
-                # Owner, November 19: his Star Tours lines, rationed by code (signature_lines). The wording is
-                # Claude's alone (claude_prompt.NOTES); OpenAI's prompt adds nothing here.
-                voice += self._prompt('signature_line_' + line, '')
+                if line == 'bad_feeling' and can_react:
+                    from ..signature_lines import BAD_FEELING
+                    voice += self._prompt('react_bad_feeling', (
+                        ' When a harmless scheme sounds doomed, you can use react with the exact signature '
+                        'phrase "{line}" as your entire reply. Save it for playful dread.')).format(line=BAD_FEELING)
+                else:
+                    voice += self._prompt('signature_line_' + line, '')
             if snapshot.context.get('visor_over_eyes'):
                 # October 22 (0421a222): told only in the instructions, he never noticed his own dark.
                 voice += (' Your visor is shut over your eyes right now: you see nothing. Now and then, when it fits, '
@@ -1274,6 +1280,12 @@ class OpenAIBrain(HTTPProvider):
                 voice += (' You have already conceded or apologized this conversation (right_now.conversation.concessions). '
                           'No "You\'re right", "Sorry", "Fair", "I should\'ve" or "My mistake" anywhere in this reply: state the '
                           'fix or carry on, ideally with a comeback.')
+            if can_react:
+                voice += self._prompt('brief_reaction', (
+                    ' When a reaction is enough, prefer react over a sentence or a comeback. A word or two '
+                    'can express disbelief, warmth or agreement. If their joke gets you, try react with '
+                    'phrase [laughs] and leave the floor to them. Still answer questions, do required actions '
+                    'and respect silence.'))
             # Last, or just ahead of the images when they close the request.
             at = payload['input'].index(images_message) if images_message in payload['input'] else len(payload['input'])
             payload['input'].insert(at, {'role':'developer','content':voice})

@@ -89,6 +89,19 @@ class Delivery:
     completed_at: float | None = None
     lights: list[dict] = field(default_factory=list)
     music: str | None = None   # 'started', or why a song he announced did not start.
+    completed_reaction: str | None = None  # A wordless phrase, separate from the transcript.
+
+    def complete_phrase(self, text: str) -> str:
+        words = plain_text(text)
+        if words:
+            self.completed_text.append(words)
+        elif text.strip().lower() == '[laughs]':
+            self.completed_reaction = 'laughs'
+        return words
+
+    @property
+    def has_reply(self) -> bool:
+        return bool(self.completed_text or self.completed_reaction)
 
 
 @dataclass(frozen=True)
@@ -987,10 +1000,15 @@ class OutputOwner:
                     if hushed and phrases.empty():
                         sounds.resume()
                         hushed = False
-                delivery.completed_text.append(plain_text(text))
+                if not plain_text(text):   # No words. A sound alone needs a completed playback receipt.
+                    if not played_out:
+                        raise Cancelled()
+                    if first_pcm_at is None or receipt.frames <= 0:
+                        raise ProviderFailure('EmptySpeech')
+                words = delivery.complete_phrase(text)
                 delivery.completed_at = receipt.completed_at
                 delivery.underruns += receipt.underruns
-                self.trace.emit("phrase_completed", turn_id=turn_id, text=plain_text(text),
+                self.trace.emit("phrase_completed", turn_id=turn_id, text=words,
                                 frames=receipt.frames, underruns=receipt.underruns,
                                 completed_at=receipt.completed_at, **({'voice': cloned.voice} if cloned else {}))
                 cancel.check()
@@ -999,7 +1017,7 @@ class OutputOwner:
                 performance = None
             cancel.check()
             if delivery.status != "suppressed":
-                delivery.status = "completed" if delivery.completed_text or delivery.music == 'started' else "failed"
+                delivery.status = "completed" if delivery.has_reply or delivery.music == 'started' else "failed"
             if delivery.status == "failed":
                 delivery.error = "EmptySpeech"
         except Cancelled:
@@ -1037,6 +1055,7 @@ class OutputOwner:
             self.trace.emit("delivery", turn_id=turn_id, status=delivery.status,
                             medium=delivery.medium,
                             completed_text=" ".join(delivery.completed_text), error=delivery.error,
+                            completed_reaction=delivery.completed_reaction,
                             partial_phrase_text=None, underruns=delivery.underruns)
 
 
@@ -1092,9 +1111,10 @@ class TextOutput:
                         delivery.music = str(exc)
                     self.trace.emit('music_cue', turn_id=turn_id, cue=value.cue, status=delivery.music, medium='text')
                     continue
-                delivery.completed_text.append(plain_text(value))
-                self.trace.emit("text_reply",turn_id=turn_id,text=plain_text(value),audio_played=False)
+                words = delivery.complete_phrase(value)
+                self.trace.emit("text_reply", turn_id=turn_id, text=words, audio_played=False,
+                                completed_reaction=delivery.completed_reaction)
             if delivery.status != "suppressed":
-                delivery.status = "completed" if delivery.completed_text or delivery.music == 'started' else "failed"
+                delivery.status = "completed" if delivery.has_reply or delivery.music == 'started' else "failed"
         except Cancelled:
             delivery.status = "interrupted"

@@ -151,6 +151,17 @@ class PromptCopyTests(unittest.TestCase):
         self.assertEqual(ClaudeBrain('c')._prompt('some_other_note', 'shared'), 'shared')
         self.assertEqual(OpenAIBrain('o')._prompt('agency_beat', 'shared'), 'shared')
 
+    def test_signature_reaction_is_offered_to_both_providers_only_when_rested(self):
+        phrase = "I've got a very bad feeling about this!"
+        for model in (OpenAIBrain('o'), ClaudeBrain('c')):
+            context = {'source_turn_id': 't', 'signature_lines_ready': ['bad_feeling']}
+            # The static personal_history catalogue always names the quote for lookup.
+            # Only the per-turn voice reminder offers it as a reaction.
+            def reminder(ctx):
+                return json.loads(self.payload(model, ctx))['input'][-1]['content']
+            self.assertIn(phrase, reminder(context))
+            self.assertNotIn(phrase, reminder({'source_turn_id': 't'}))
+
     def test_a_rested_star_tours_line_is_mentioned_to_claude_only(self):
         # Owner, November 19: his ride lines, rationed by code; OpenAI's prompt gains nothing.
         context = {**self.BEAT, 'signature_lines_ready': ['bad_feeling', 'meant_to']}

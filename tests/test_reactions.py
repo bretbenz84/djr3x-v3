@@ -1,0 +1,145 @@
+"""A short reaction is a complete reply. No network, audio device or live model."""
+
+from r3x.adapters.hosted import ElevenLabsTTS
+from r3x.contracts import Capture, ToolCall, Transcript, Cancelled
+from r3x.embodiment import VocalCue
+from r3x.output import OutputOwner
+from r3x.scenario import SyntheticSink
+from r3x.semantics import grounded_tools, validate
+from r3x.session import Session
+from tests.test_adapters import Client, Response
+from tests.test_feelings import Sway
+from tests.test_memory_core import MemoryFixture
+from tests.test_voice_core import Brain
+
+
+class ReactionTests(MemoryFixture):
+    def setUp(self):
+        super().setUp()
+        self.voice = ElevenLabsTTS('test-key', 'test-voice')
+        self.voice.client = Client(Response(chunks=[bytes(128)]))
+        self.motion = Sway()
+        self.brain = Brain()
+        output = OutputOwner(self.voice, SyntheticSink(), self.state.trace, speech_motion=self.motion)
+        self.session = Session('session', self.brain, output, self.state.trace, self.state)
+        self.addCleanup(self.session.close)
+
+    def react(self, phrase):
+        n = str(self.brain.calls)
+        self.brain.text = ToolCall('react-' + n, 'react', {'phrase': phrase})
+        return self.session.process_turn(Capture(n, 'session', bytes(1024), 98, 99, 99.6),
+            Transcript('The dog gave me a parking ticket.', -.01, True), self.session.revision)
+
+    def test_short_replies_are_the_only_words_sent_and_heard(self):
+        phrases = ['I see', 'Indeed', 'ha ha ha ha', 'Ha!', 'Aww', 'Pooey', 'Bah-humbug', 'Totally', 'Yessir',
+                   'Oh, absolutely.']
+        for phrase in phrases:
+            result = self.react(phrase)
+            self.assertEqual(result.status, 'completed', result.error)
+            self.assertEqual(result.completed_text, [phrase])
+            self.assertIsNone(result.completed_reaction)
+            self.assertEqual(self.session.history[-1]['content'], phrase)
+        self.assertEqual([kw['json']['text'] for _, kw in self.voice.client.calls], phrases)
+        self.assertEqual(self.brain.calls, len(phrases))
+
+    def test_laugh_alone_starts_one_motion_and_returns_the_floor(self):
+        result = self.react('[laughs]')
+        self.assertEqual(result.status, 'completed', result.error)
+        self.assertEqual(result.completed_reaction, 'laughs')
+        self.assertEqual(result.completed_text, [])
+        self.assertEqual([kw['json']['text'] for _, kw in self.voice.client.calls], ['[laughs]'])
+        self.assertEqual(self.brain.calls, 1)
+        self.assertEqual(self.motion.cues, [VocalCue.LAUGH])
+        self.assertEqual(self.motion.events, ['start', 'stop'])
+        self.assertFalse(self.session.output.active.is_set())
+        self.assertIsNotNone(self.session.reply_focus(result.completed_at))
+        self.assertEqual(self.session.history[-1]['role'], 'developer')
+        self.assertIn('laugh alone', self.session.history[-1]['content'])
+        receipt, = [row for row in self.state.trace.rows if row['event'] == 'delivery']
+        self.assertEqual((receipt['completed_text'], receipt['completed_reaction']), ('', 'laughs'))
+        self.assertEqual(self.react('Ha!').completed_text, ['Ha!'])
+        self.assertEqual(self.brain.calls, 2)
+
+    def test_replay_can_find_the_listener_again_after_a_wordless_laugh(self):
+        from r3x.body_replay import Replay
+        from tests.test_body_replay import frame, face
+        self.react('[laughs]')
+        receipt, = [row for row in self.state.trace.rows if row['event'] == 'delivery']
+        turn = receipt['turn_id']
+        rows = [{'at': 0., 'event': 'turn', 'trusted': True, 'turn_id': turn},
+                {'at': .1, 'event': 'speaker_evidence', 'speaker_id': 'speaker', 'turn_id': turn},
+                {'at': .5, 'event': 'playback_started', 'turn_id': turn},
+                dict(receipt, at=1.), frame(1.25, face(.5, 1.25, 'speaker'))]
+        self.assertEqual(Replay(rows).run()['reply_focus'], {'found': 1})
+
+    def test_stale_or_silenced_reactions_are_rejected_before_playback(self):
+        self.begin('The dog gave me a parking ticket.')
+        phrase = {'phrase': 'Ha!'}
+        self.assertEqual(self.call('react', phrase, revision=-1).reason, 'StaleStateRevision')
+        self.state.initiative.silent = True
+        self.assertEqual(self.call('react', phrase).reason, 'ReactionUnavailable')
+        self.assertFalse(self.voice.client.calls)
+
+    def test_interrupted_laugh_is_not_recorded_as_finished(self):
+        class Cut(SyntheticSink):
+            def play(self, chunks, cancel, on_start):
+                super().play(chunks, cancel, on_start)
+                raise Cancelled()
+        self.session.output.sink = Cut()
+        result = self.react('[laughs]')
+        self.assertEqual(result.status, 'interrupted')
+        self.assertFalse(result.has_reply)
+        self.assertFalse(any('laugh alone' in row.get('content', '') for row in self.session.history))
+
+    def test_no_audio_does_not_complete_a_laugh(self):
+        self.voice.client = Client(Response())
+        result = self.react('[laughs]')
+        self.assertEqual(result.status, 'failed')
+        self.assertFalse(result.has_reply)
+        self.assertFalse(self.motion.events)
+
+    def test_both_reply_adapters_return_one_reaction_without_streaming_partial_words(self):
+        from r3x.adapters.hosted import OpenAIBrain
+        from r3x.contracts import Cancellation, Snapshot
+        from tests.test_claude_replies import brain, stream, HEARD
+        item = {'type': 'function_call', 'call_id': 'c', 'name': 'react', 'arguments': '{"phrase":"Ha!"}'}
+        openai = OpenAIBrain('fixture')
+        openai.client = Client(Response([{'type': 'response.output_item.done', 'output_index': 0, 'item': item},
+                                         {'type': 'response.completed'}]))
+        claude = brain(stream(('tool', 'c', 'react', ['{"phrase":"Ha', '!"}'])))
+        snapshot = Snapshot('s', 't', 0, HEARD, context={'source_turn_id': 't'}, tools_enabled=True,
+                            stream_tool_text=True)
+        for model in (openai, claude):
+            call, = model.reply(snapshot, Cancellation())
+            self.assertEqual((call.name, call.arguments), ('react', {'phrase': 'Ha!'}))
+
+    def test_signature_line_is_exact_and_rests_only_after_playback(self):
+        from r3x.signature_lines import REST_SECONDS
+        phrase = "I've got a very bad feeling about this!"
+        self.state.wall_clock = lambda: 1000.
+        self.voice.client = Client(Response())
+        self.assertEqual(self.react(phrase).status, 'failed')
+        self.assertIn('bad_feeling', self.state.context()['signature_lines_ready'])
+        self.voice.client = Client(Response(chunks=[bytes(128)]))
+        self.assertEqual(self.react(phrase).completed_text, [phrase])
+        self.assertEqual([kw['json']['text'] for _, kw in self.voice.client.calls], [phrase])
+        self.assertNotIn('bad_feeling', self.state.context()['signature_lines_ready'])
+        # Even a stale offer cannot spend the same line twice.
+        from r3x.contracts import Cancellation
+        call = ToolCall('again', 'react', {'phrase': phrase})
+        result = self.state.execute(call, self.store.revision, Cancellation(),
+                                    context={'signature_lines_ready': ['bad_feeling']})
+        self.assertEqual(result.reason, 'SignatureLineUnavailable')
+        self.state.wall_clock = lambda: 1000. + REST_SECONDS
+        self.assertEqual(self.react(phrase.replace("'", '’')).completed_text, [phrase])
+
+    def test_offers_and_limits(self):
+        def offers(context):
+            return any(tool['name'] == 'react' for tool in grounded_tools({'source_turn_id': 'turn', **context}))
+        self.assertTrue(offers({}))
+        for context in ({'trigger': 'conversation_lull'}, {'sentry': True},
+                        {'participation': {'silent_until_released': True}}):
+            self.assertFalse(offers(context))
+        for phrase in ('', '   ', 'Here is a longer sentence.', '[laughs] Really?', '[excited]', 'A' * 41, 'A\nB'):
+            with self.assertRaises(ValueError):
+                validate('react', {'phrase': phrase})

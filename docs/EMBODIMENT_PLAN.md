@@ -107,6 +107,34 @@ then restrained talking motion. [Synthetic tests](../tests/test_vocal_motion.py)
 exercise the production speech and servo paths. The perceived alignment with
 ElevenLabs and mechanical travel remain unmeasured.
 
+## A reaction can be the whole reply — December 12
+
+When a person makes a remark that needs only a reaction, the reply model can
+call `react` with one field, `phrase`. It can choose one to four words (up to
+40 characters) such as “I see”, “Aww”, “Ha!” or “ha ha ha ha”, or send exactly
+`[laughs]` for a wordless laugh. The examples leave room for Rex's own wording.
+The one longer exception is “I've got a very bad feeling about this!” when a
+harmless scheme sounds doomed. The existing signature-line record makes it
+available again two hours after playback, even across restarts. A failed
+attempt leaves it available.
+
+OpenAI and Claude each get their own instructions. No extra generation, follow-up
+sentence or automatic response to a keyword is involved.
+
+Ordinary words go through speech as written. The wordless option asks ElevenLabs
+for the tag alone and uses the existing laugh cue at playback onset, subject to
+the same motion holds as other speech. It has no separate gesture call. Completed
+audio records `completed_reaction=laughs` in the delivery trace and returns gaze
+to the listener when available. No words are added to the transcript. The next
+turn gets a note that the laugh played. Failure or interruption before completion
+gets no such note.
+
+[Automated checks](../tests/test_reactions.py) use scripted provider responses,
+synthetic playback and a motion stand-in. The earlier 278-session replay predates
+this tool. Live checks still need to establish how often each model chooses it,
+whether a tag alone sounds like a laugh in Rex's voice and how the head motion
+lines up with it.
+
 ## Camera and microphone agreement — December 12
 
 The early voice reflex and the reply use the [same visual selection rule](../src/r3x/gaze.py).

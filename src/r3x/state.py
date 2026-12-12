@@ -1295,6 +1295,23 @@ class CoreState:
                 result = ToolResult(request_id, outcome, reason, revision, data)
                 self.trace.emit('tool_result', name=call.name, **asdict(result))
                 return result
+            if call.name == 'react':
+                from .semantics import reaction_allowed
+                cancel.check()
+                if revision != expected_revision:
+                    raise ValueError('StaleStateRevision')
+                if self.initiative.silent or not reaction_allowed(context or {}):
+                    raise ValueError('ReactionUnavailable')
+                from .signature_lines import BAD_FEELING, is_bad_feeling_reaction
+                phrase = call.arguments['phrase'].strip()
+                if is_bad_feeling_reaction(phrase):
+                    if ('bad_feeling' not in (context or {}).get('signature_lines_ready', ())
+                            or 'bad_feeling' not in self._signature_lines()):
+                        raise ValueError('SignatureLineUnavailable')
+                    phrase = BAD_FEELING
+                elif phrase.lower() == '[laughs]':
+                    phrase = '[laughs]'
+                return ToolResult(request_id, 'ok', 'validated', revision, {'text': phrase})
             if call.name == 'respond_with_intent':
                 cancel.check()
                 if revision != expected_revision:raise ValueError('StaleStateRevision')

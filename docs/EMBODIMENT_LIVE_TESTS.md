@@ -1,7 +1,7 @@
 # Body language: live tests, one feature at a time
 
-December 12, 2026. Everything in the [embodiment plan](EMBODIMENT_PLAN.md) has passed
-its automated checks and a replay of saved sessions. Only the servo negotiator has
+December 12, 2026. The [embodiment plan](EMBODIMENT_PLAN.md) separates automated
+checks from saved-session replay and live observations. Only the servo negotiator has
 been watched on Rex, once, for four minutes. This is the order to check the rest.
 
 Do each test as its own short run, then stop Rex ("shut down") so each run has its
@@ -46,6 +46,22 @@ One at a time, provoke each feeling and watch the seconds after the gesture.
   `ended` (the reason should be `faded`).
 - **Tell me:** which postures you could not tell apart, and any that looked wrong
   or blocked his eye too long.
+
+### Brief reactions
+
+Tell Rex a joke that gives him the last word, then pause. Try a small piece of
+news, a remark that needs only agreement, and a question that needs an answer.
+Listen for variation. A reaction should end cleanly without a second sentence.
+He should still answer the question and let other people talk to each other.
+
+For playful dread, describe a harmless plan likely to go wrong. If Rex chooses
+“I've got a very bad feeling about this!”, listen for the line on its own and
+check that `signature_line_heard` records `bad_feeling` only after playback.
+
+Check `tool_proposed` for `react`, then compare `speech_generated` with `delivery`.
+For `[laughs]`, check for an audible laugh, a small head bounce and a return to
+listening. Record silence or a spoken tag separately from a natural laugh. An audio
+receipt alone cannot tell these apart.
 
 ## 3. Signature moves (5 minutes)
 

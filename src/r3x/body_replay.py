@@ -135,8 +135,8 @@ class Replay:
                 completed = row.get('status') == 'completed' and row.get('medium') == 'audio'
                 self.embodiment.finish(turn_id, completed)
                 text = row.get('completed_text') or []
-                if completed and text and turn_id in human:
-                    said = text[-1] if isinstance(text, list) else str(text)
+                if completed and (text or row.get('completed_reaction')) and turn_id in human:
+                    said = text[-1] if text and isinstance(text, list) else str(text)
                     question = turn_id in asked or said.rstrip().endswith('?')
                     person = speakers.get(turn_id, (None, None))[0]
                     focus, focus_done = ReplyFocus(now, question, person, None), False

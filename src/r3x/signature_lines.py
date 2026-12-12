@@ -12,6 +12,14 @@ A line counts as said only when it was heard (matched in Rex's own delivered wor
 SCHEMA = """CREATE TABLE IF NOT EXISTS signature_lines(
     line TEXT PRIMARY KEY, said_at REAL NOT NULL);"""
 
+BAD_FEELING = "I've got a very bad feeling about this!"
+
+
+def is_bad_feeling_reaction(phrase: str) -> bool:
+    """The one long phrase react accepts, with either style of apostrophe."""
+    return phrase.strip().replace('’', "'") == BAD_FEELING
+
+
 REST_SECONDS = 2 * 3600.   # About once a visit: rare enough to stay a treat.
 
 # Each line and the words that mark it in his own heard text.

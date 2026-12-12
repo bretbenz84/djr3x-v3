@@ -47,6 +47,13 @@ def DRIVE_POSES_FIELD(description):
 
 
 TOOLS = (
+    schema('react',
+           'Give a whole reply in one tiny reaction, then listen. When their joke lands, let them have '
+           'the last word. Choose [laughs] for a wordless laugh with its own head motion, Ha! for one '
+           'sharp sound, or ha ha ha ha for a spoken laugh. Other examples include I see, Indeed, Aww, '
+           'Pooey, Bah-humbug, Totally and Yessir. Vary it in your own voice. No extra words or gesture '
+           'call. Only for a remark directed at you that needs no fuller answer, action or save.',
+           {'phrase': {'type': 'string', 'description': 'One to four words (40 characters max), [laughs], or the exact longer signature line when offered.'}}),
     schema('set_robot_joints', 'Move and hold any of Rex\'s eighteen physical servos, through these joints, for an explicit human request. positions contains each joint, null to leave it alone or a percentage from 0 (calibrated minimum) to 100 (maximum). These are travel percentages, not degrees. neck: low left/high right (the pan; the owner calls the head_lift pole "the neck" when he means up/down); head_lift: low lowered/high raised, 16 his normal height; head_pitch: 0 looks fully down, 50 level, 100 fully up (two head servos move together); head_tilt: 0 cocks the head fully to Rex\'s left, 50 straight, 100 to his right; visor: low down/high up; poker_elbow: low down/high up; poker_forearm: low down/high curled up and inward (the elbow cannot rise fully while the forearm is curled in; unsafe pairs are rejected). throttle_wrist rotates the throttle hand and throttle_fingers opens and closes its two fingers; they rest at 50 (wrist) and 44 (fingers), and which end is which way is not yet measured. hero_swing and poker_swing swing those arms at the shoulder. hero_wrist bends the hero hand. poker_wrist turns the poker arm\'s hand and hero_fingers moves the hero hand\'s fingers; both rest at 50, and which end is which way is not yet measured. Other axes use calibrated low/high travel; do not invent a physical direction if unknown. Always use set_robot_pose, not this tool, for looking left/right/up/down/center, waving, the visor fully up or down, hand offering, high five, raising/lowering/resting throttle, an arm dance or release. Throttle joints move together with clearance validation; unsafe combinations are rejected. Held hero_swing prevents microphone recentering and voice enrollment until release_poses. Optional text follows successful pulse arrival. Never claim visually verified motion.',
         {'positions': {'type':'object', 'additionalProperties':False,
             'properties':{name:{'type':['number','null'],'minimum':0,'maximum':100} for name in JOINTS},
@@ -595,6 +602,13 @@ def greeting_violation(context, call):
     return None
 
 
+def reaction_allowed(context):
+    return (not any(context.get(key) for key in ('trigger', 'agency_step', 'sentry', 'jeopardy',
+                                                 'photo_inspection', 'inspection_description_allowed',
+                                                 'introduced_with_message', 'frozen_evaluation'))
+            and not context.get('participation', {}).get('silent_until_released'))
+
+
 def grounded_tools(context):
     """Constrain identifier syntax to the current snapshot, independently revalidated on apply."""
     import copy
@@ -699,6 +713,7 @@ def grounded_tools(context):
         if context.get('agency_step',{}).get('scope')=='general':
             if name=='use_memory_opportunity':continue
             if name=='use_visual_memory' and not any(r.get('audience')=='general' for r in context.get('visual_memory',[])):continue
+        if name == 'react' and not reaction_allowed(context):continue
         if name == 'ask_face_question' and not context.get('faces'):continue
         if name == 'respond_with_intent' and (context.get('frozen_evaluation') or not context.get('conversation_intent')):continue
         if name in {'inspect_visual_memory','remember_object','edit_object_memory'} and not context.get('photo_memory'):continue
@@ -958,7 +973,14 @@ def validate(name, args):
         value = args.get(key) if key in optional else args[key]
         if value is None and (key == 'say_first' or isinstance(spec["type"], list) and "null" in spec["type"]):
             continue
-        if name=='recall_conversations' and key in {'after','before'} and type(value) in (int,float):
+        if name == 'react':
+            from .signature_lines import is_bad_feeling_reaction
+            if (not isinstance(value, str) or len(value) > 40 or not value.isprintable()
+                    or (len(value.split()) > 4 and not is_bad_feeling_reaction(value))
+                    or not any(c.isalpha() for c in value)
+                    or (value.strip().lower() != '[laughs]' and ('[' in value or ']' in value))):
+                raise ValueError('InvalidReaction')
+        elif name=='recall_conversations' and key in {'after','before'} and type(value) in (int,float):
             from .conversation_memory import boundary
             boundary(value,0.)
         elif name=='set_robot_joints' and key=='positions':

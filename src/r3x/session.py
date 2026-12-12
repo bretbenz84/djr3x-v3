@@ -3513,7 +3513,7 @@ class Session:
                     cancel.valid = lambda: (previous_valid() and self.state.store.revision==selected_revision
                         and self.state.calendar_today().isoformat()==selected_day)
                     put_phrase(phrases,result.data['text'],cancel)
-                elif result.outcome=="ok" and call.name in {"conversation_feedback","respond_with_intent"}:
+                elif result.outcome=="ok" and call.name in {"conversation_feedback","respond_with_intent","react"}:
                     if call.call_id not in streamed:   # Streamed words are already queued.
                         put_phrase(phrases,result.data['text'],cancel)
                 elif result.outcome=="ok" and call.name in {"ask_question","ask_face_question"}:
@@ -3764,6 +3764,11 @@ class Session:
                         self.history.append({"role": "developer", "content":
                             "Rex said the line above on his own initiative. Nobody asked for it or suggested it; "
                             "any request or offer in it is Rex's own, and the next human words are their first response."})
+                elif delivery.completed_reaction == 'laughs' and delivery.status == 'completed':
+                    # Keep the exchange intelligible without creating words for memory or a tool receipt.
+                    self.history.append({'role': 'developer', 'content':
+                        'Rex answered with a laugh alone. The audio played to completion.' if delivery.medium == 'audio'
+                        else 'Rex chose a laugh alone in text simulation. No audio played.'})
                 if delivery.status not in {"completed","suppressed"}:
                     self.history.append({"role": "developer", "content":
                         "The last reply was interrupted or failed. Only completed phrases above are known delivered; any partial phrase is unknown."})
@@ -3834,10 +3839,10 @@ class Session:
                             self.state.question_delivered(question["question"],question["addressee_id"],delivery.completed_at or self.trace.clock(),question.get("face_track_id"),
                                                           unknown_face=bool(question.get("unknown_face")))
                         if (delivery.status == 'completed' and delivery.medium == 'audio'
-                                and delivery.completed_text and delivery.completed_at is not None
+                                and delivery.has_reply and delivery.completed_at is not None
                                 and not cancel.event.is_set() and self._resumed_speech <= self._capture_end
                                 and not self.state.jeopardy.active):
-                            asking = bool(directed) or delivery.completed_text[-1].rstrip().endswith('?')
+                            asking = bool(directed) or bool(delivery.completed_text and delivery.completed_text[-1].rstrip().endswith('?'))
                             # A proactive line cannot inherit an earlier conversation's speaker.
                             speaker = self.state.current[4].speaker_id if not opportunity and self.state.current else None
                             self._reply_focus = (ReplyFocus(delivery.completed_at, asking,

@@ -5,6 +5,13 @@ Owner, November 9: "My main issue with the program is that it's not very fun." S
 habits the prompt forbade, and 39% of non-Jeopardy replies over the four-second line. Three
 changes followed, at the owner's request. **Not yet run on the robot.**
 
+## December 12 update
+
+The earlier fifteen-word target below is historical. Claude can now use
+[`react`](EMBODIMENT_PLAN.md#a-reaction-can-be-the-whole-reply--december-12) for
+a wordless laugh, a brief utterance or the rested “bad feeling” signature line. Its own character, voice reminder and
+`brief_reaction` note are in `adapters/claude_prompt.py`.
+
 ## What changed
 
 - **Whose models Rex uses is one setting.** `llm_provider = "claude"` sends Rex's replies to
