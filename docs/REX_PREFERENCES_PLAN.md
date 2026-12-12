@@ -363,11 +363,11 @@ Defer a dedicated job queue, leases and an always-running service.
   Never automatically repeat a possible charge that night. Advance the
   processed cutoff only after a successful review, including no change.
 
-**Provisional allowance.** The owner's limit is $100 a month for every hosted
-model together. The $45 target in the [agency brief](AGENCY_REVIEW_BRIEF.md)
-is older, and the pace measured in late November was above the limit. First
-measure current monthly spend from the `model_usage` rows in recent session
-logs. Allow $2–3 per month if the rest of the system leaves that room. At 30 calls this allows about 6.7–10
+**Provisional allowance.** The owner's limit for OpenAI API calls is about $30
+a month, every model together (December 12). The $100 monthly Anthropic credit
+applies only while Rex runs on Claude. First measure current monthly spend
+from the `model_usage` rows in recent session logs. If it is already at or
+over the limit, reflection waits until something else is cut. Allow $2–3 per month if the rest of the system leaves that room. At 30 calls this allows about 6.7–10
 cents per call. For example, 30 calls at 8 cents would cost $2.40. These are
 budget scenarios, not a provider quote. Before enabling paid runs, select the
 model, price representative input and output token counts at its current rates
