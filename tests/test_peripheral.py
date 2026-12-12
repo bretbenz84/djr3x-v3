@@ -61,6 +61,12 @@ class CueTests(unittest.TestCase):
         self.sample(5, sight(5, 39, 'cup', 'new'))
         self.assertEqual(self.take(5).reason, 'movement')
 
+    def test_furniture_whose_box_shifts_is_never_a_reason_to_look(self):
+        self.sample(2, sight(2, 15, 'couch'))
+        self.sample(3.5, sight(3.5, 28, 'couch'))
+        self.sample(5, sight(5, 39, 'couch'))
+        self.assertIsNone(self.take(5))
+
     def test_startup_reframes_and_camera_sway_cannot_create_arrivals(self):
         self.sample(.2, sight(.2, 30))
         self.sample(1., sight(1., 30))
