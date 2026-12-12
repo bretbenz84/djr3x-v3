@@ -7,6 +7,9 @@ addressing, what caught his attention and how he took the news. Keep enough
 unhurried movement to make him feel alive. Let an important gesture have the
 stage to itself.
 
+The [preference plan](REX_PREFERENCES_PLAN.md) proposes how Rex's own tastes
+could influence which reactions he chooses and how those tastes could evolve.
+
 ## Groundwork in the code
 
 | Moment | What changes in this slice |
