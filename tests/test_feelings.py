@@ -180,6 +180,37 @@ class BesideTheLineTests(unittest.TestCase):
             worker.join(5)
         self.assertEqual(delivery.status, 'completed')
 
+    def test_audio_can_start_while_a_gesture_is_preparing_without_sway_stealing_its_slot(self):
+        trace = Trace('feelings', display=lambda row: None)
+        gestures, sway, sink = SimulatedGesture(trace.clock), Sway(), HeldSink()
+        gestures.start()
+        output = OutputOwner(SyntheticTTS(), sink, trace, gestures=gestures, speech_motion=sway)
+        phrases, cancel, delivery = Queue(), Cancellation(), Delivery()
+        ready, resume = threading.Event(), threading.Event()
+        def valid():
+            ready.set()
+            return resume.wait(3)
+        phrases.put(Performance('Oh, a visitor!', Gesture('g', 'laugh', 'unfocused', 'normal',
+                                trace.clock()+30), 'with_speech', valid, lambda: None))
+        phrases.put(None)
+        worker = threading.Thread(target=output.run, args=(phrases, cancel, 'turn', delivery))
+        worker.start()
+        try:
+            self.assertTrue(ready.wait(2) and sink.playing.wait(2))
+            self.assertEqual(sway.events, [])
+            resume.set()
+            deadline = time.monotonic()+2
+            while not sway.events and time.monotonic() < deadline:
+                time.sleep(.005)
+            self.assertEqual(sway.events, ['start'])
+        finally:
+            resume.set()
+            sink.end.set()
+            worker.join(5)
+        self.assertEqual(sway.events, ['start', 'stop'])
+        self.assertEqual(delivery.status, 'completed')
+        self.assertEqual([g['status'] for g in delivery.gestures], ['simulated'])
+
     def test_an_expression_chosen_before_the_voice_starts_leads_the_line(self):
         trace = Trace('feelings', display=lambda row: None)
         gestures, sway = SimulatedGesture(trace.clock), Sway()

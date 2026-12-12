@@ -103,6 +103,15 @@ class PerformanceTests(MemoryFixture):
         self.assertEqual(result.status,'completed')
         self.assertEqual(result.gestures[0]['reason'],'MotionResourceBusy')
 
+    def test_valid_rejection_preserves_the_executor_reason_and_audio(self):
+        self.setup_session()
+        self.adapter.execute = lambda g,c: GestureReceipt(g.request_id, 'rejected', self.state.trace.clock(),
+                                                         'simulation', 'ServoBusy')
+        result = self.turn()
+        self.assertEqual(result.status, 'completed')
+        self.assertEqual(result.gestures[0]['reason'], 'ServoBusy')
+        self.assertEqual(result.gestures[0]['status'], 'failed')
+
     def test_invalid_physical_receipt_cannot_become_simulated_success(self):
         self.setup_session()
         self.adapter.execute=lambda g,c:GestureReceipt(g.request_id,'simulated',100,'hardware')

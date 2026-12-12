@@ -48,6 +48,7 @@ class RobotServos:
         # (run 471f4739: the arm's return after a let go lost the board to idle every frame for a minute).
         self.idle.busy = lambda: self.talking._thread is not None or self._hand_busy()
         self.trace = None
+        self.owner.on_conflict = lambda **row: self.trace and self.trace.emit('servo_conflict', **row)
         self.wait = wait
         self.closed = False
         self.started = False
@@ -382,7 +383,7 @@ class RobotServos:
                 return ServoReceipt(request_id, 'rejected', self.owner.version, self.owner.clock(), self.owner.medium,
                                     reason='HandMoveSuperseded')
             receipt = self.owner.execute(ServoRequest(request_id, self.owner.version, 'pose', self.owner.clock() + 60.,
-                                                      pose=dict(pose)), Cancellation())
+                                                      pose=dict(pose), hand_return=True), Cancellation())
             if receipt.reason != 'ServoBusy' or self.owner.clock() >= deadline or self.closed:
                 self.owner.pose_held_at = held_at
                 return receipt

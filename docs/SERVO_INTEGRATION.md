@@ -6,6 +6,45 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 12: negotiating servo conflicts
+
+[ServoNegotiator](../src/r3x/servo_negotiator.py) gives the existing
+[servo owner](../src/r3x/servos.py) one reserved next turn. There is no
+worker or backlog. An eligible higher priority request can replace a
+waiting request. Equal priority leaves the earlier reservation in place.
+
+| Priority, highest first | Movement |
+| --- | --- |
+| 8 | Park and shutdown |
+| 7 | Startup and telepresence wake |
+| 6 | Operator and drive stance transitions |
+| 5 | Poses and sentry movement |
+| 4 | Deliberate gestures and attention |
+| 3 | Speaking movement |
+| 2 | Voice orientation |
+| 1 | Microphone centering and autonomous hand work |
+| 0 | Idle and dance |
+
+Priority governs the next turn. Idle, dance, microphone centering, voice
+orientation and speech motion can yield at a cancellation check. The
+current writer finishes its hold before the next writer gets the bus.
+Park and shutdown can also interrupt gestures and attention. Stop clears
+the reservation and cancels active work. Background tasks do not queue.
+A handoff waits up to 800 ms or the remaining request lifetime, whichever
+is shorter. The version and operator state are checked again on entry.
+A hold, arm return, obstacle or other conflict may still reject a request.
+Existing drive visor and arm return paths keep their channel restrictions.
+
+The output owner reserves an expression before ordinary talking movement
+can start. Audio can begin while that expression is being prepared. Speech
+movement resumes only if the line is still playing. An occupied output
+resource such as a drive can still refuse a gesture before servo arbitration.
+
+Inspect `servo_conflict` for the competing kinds, decision, wait in
+milliseconds and who yielded. Admission only means the writer acquired
+the resource. Read the motion receipt for the result. A controller
+refusal retains its reason in `gesture_delivery`.
+
 ## December 12: quieter arms and an active head
 
 [Idle rhythm and thinking](EMBODIMENT_PLAN.md#quiet-movement-and-thinking-implemented-december-12)

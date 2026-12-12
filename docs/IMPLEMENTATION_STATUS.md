@@ -6,6 +6,17 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Servo negotiation — December 12
+
+[Conflict handling](SERVO_INTEGRATION.md#december-12-negotiating-servo-conflicts)
+now reserves a single next turn and gives deliberate expressions priority
+over speech decoration and idle motion. The final focused blocked-I/O run
+passed (413 tests, four dashboard checks skipped). Scripted audio and
+simulated pulses covered handoff, competing reservations, expiry, stop,
+held poses and speech starting before a gesture is ready. A simulated wake
+stretch failed on an earlier run and passed twice on rerun. Live gesture
+success rates, wait times and physical continuity remain unmeasured.
+
 ## Camera and microphone agreement — December 12
 
 The [voice reflex and speaking gaze](EMBODIMENT_PLAN.md#camera-and-microphone-agreement--december-12)

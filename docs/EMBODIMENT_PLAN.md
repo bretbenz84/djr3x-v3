@@ -129,9 +129,10 @@ A matching face can update pitch and neck together. With no identified
 target, a single fresh face can supply both even when the mic disagrees. A later cycle without usable evidence retains its previous aim.
 This does not interrupt a cycle in progress.
 
-Gestures can wait up to 250 ms for a short servo transaction. The executor
-still checks version, expiry, cancellation and held poses. Longer conflicts
-can still reject a gesture. No command is replayed.
+The [servo negotiator](SERVO_INTEGRATION.md#december-12-negotiating-servo-conflicts)
+replaces the initial 250 ms gesture lock wait. A gesture can reserve the
+next turn while idle movement yields. Audio need not wait for that move.
+Cancellation, expiry, requested poses and drive constraints still apply.
 
 ## Returning to the listener implemented December 12
 

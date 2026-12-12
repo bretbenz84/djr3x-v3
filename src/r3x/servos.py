@@ -14,6 +14,7 @@ from .adapters.maestro import Maestro, Port
 from .contracts import Cancellation, Cancelled, ProviderFailure
 from .providers import Capability
 from .gaze import SpeakerAim
+from .servo_negotiator import Claim, ServoNegotiator
 from .dance import dance_lanes
 from .embodiment import Feeling, VocalCue
 from .servo_poses import (throttle_parks_nowhere, POKER_TWIST, HERO_FINGERS, FINGERS_CLOSED, HAND_STEPS, LIMITS, THROTTLE, THROTTLE_HAND, HEAD, PAIRS, POKER, lifecycle_lanes, motion_profiles, base_lanes,
@@ -81,6 +82,7 @@ class ServoRequest:
     speech: SpeechPosture = SpeechPosture()
     follow_through: Feeling | None = None
     dance: object | None = None   # Dance: one phrase (dance.DancePhrase).
+    hand_return: bool = False   # Autonomous hand work waits its turn, unlike a requested pose.
 
 
 @dataclass(frozen=True)
@@ -111,6 +113,8 @@ class ServoOwner:
         self._cancel = threading.Event()
         self.wait = wait or self._cancel.wait
         self._lock = threading.Lock()
+        self.negotiator = ServoNegotiator(self._lock)
+        self.on_conflict = None
         self._bus: Maestro | None = None
         self.state = 'new'
         self.version = 0
@@ -212,6 +216,7 @@ class ServoOwner:
         raise ProviderFailure('UnpoweredServoPulseNotApplied')
 
     def cancel(self) -> None:
+        self.negotiator.cancel()
         self._cancel.set()
         self._arm_cancel.set()
         self._visor_cancel.set()
@@ -236,7 +241,7 @@ class ServoOwner:
     @property
     def busy(self) -> bool:
         """A servo request, including a quiet hold, owns the board."""
-        return self._lock.locked()
+        return self.negotiator.busy
 
     def grip_strip(self, request) -> frozenset[int]:
         """The channels this request may not move while the hand holds something (owner, November 20:
@@ -328,7 +333,10 @@ class ServoOwner:
         channel 7 itself invalidate the hold; learning waits for recentering and a new
         settled hold.
         """
-        if self.operator or self.clock() < self.microphone_hold[1] or not self._lock.acquire(blocking=False):
+        if self.operator or self.clock() < self.microphone_hold[1] or self.busy:
+            return
+        claim = Claim('microphone')
+        if self.negotiator.acquire(claim, None, self.clock, float('inf')):
             return
         try:
             if self.state != 'active' or not self._bus or 7 in self.held_channels:
@@ -340,7 +348,7 @@ class ServoOwner:
                 now = self.clock()
                 self.microphone_hold = (max(now, self.microphone_still_since+1.5), now+30.)
                 return
-            if self.motion_risk():
+            if claim.interrupted_by or self.motion_risk():
                 return   # Recentre once the other joints have settled.
             self._motion.set()
             self.on_motion()
@@ -350,7 +358,7 @@ class ServoOwner:
             self.microphone_moved_until = self.clock() + 5.5
             deadline = self.clock() + 5.
             while abs(self._bus.positions((7,))[7]-center)>2:
-                if self._cancel.is_set() or self.clock() >= deadline:
+                if claim.interrupted_by or self._cancel.is_set() or self.clock() >= deadline:
                     # No microphone lease this time; the array arm is held where it stopped. A
                     # slow or stopped recentre is not a broken link: later moves still run.
                     self._hold({7})
@@ -374,7 +382,7 @@ class ServoOwner:
             raise
         finally:
             self._motion.clear()
-            self._lock.release()
+            self.negotiator.release()
 
     def close(self) -> None:
         self.cancel()
@@ -394,11 +402,27 @@ class ServoOwner:
             return ServoReceipt(request.request_id, status, self.version, self.clock(),
                                 self.medium, tuple(sorted(completed)), reason,
                                 changed_channels=tuple(sorted(changed)))
-        # A gesture may coincide with a short transport transaction. Wait only for
-        # ownership, never replay a move. Version, expiry and cancellation still apply.
-        wait = .25 if request.kind == 'gesture' else 0.
-        if not self._lock.acquire(timeout=wait):
-            return receipt('rejected', 'ServoBusy')
+        def admission_error():
+            if self.operator != (request.kind == 'operator') and request.kind not in {'park', 'shutdown'}:
+                return 'OperatorOverride' if self.operator else 'OperatorOverrideOff'
+            if (request.version != self.version or not request.request_id or
+                    not math.isfinite(request.expires_at) or self.clock() >= request.expires_at):
+                return 'StaleServoRequest'
+            return None
+
+        # Evaluate caller guards outside the arbitration lock. Validate the version
+        # before asking a move to yield and again after the transfer.
+        if self.busy:
+            try:
+                cancel.check()
+            except Cancelled:
+                return receipt('cancelled', 'ServoCancelled')
+        claim = Claim('hand' if request.hand_return else request.kind)
+        reason = self.negotiator.acquire(claim, cancel, self.clock, request.expires_at, admission_error)
+        if reason:
+            result = receipt('cancelled' if reason == 'ServoCancelled' else 'rejected', reason)
+            self._report_conflict(request, claim, reason)
+            return result
         previous = self.state
         touched = set()
         accepted = False
@@ -408,16 +432,15 @@ class ServoOwner:
         try:
             if self.state not in {'ready', 'active', 'stopped'} or self._bus is None:
                 return receipt('rejected', 'ServoUnavailableOrParked')
-            if self.operator != (request.kind == 'operator') and request.kind not in {'park', 'shutdown'}:
-                return receipt('rejected', 'OperatorOverride' if self.operator else 'OperatorOverrideOff')
-            if (request.version != self.version or not request.request_id or
-                    not math.isfinite(request.expires_at) or self.clock() >= request.expires_at):
-                return receipt('rejected', 'StaleServoRequest')
+            if reason := admission_error():
+                return receipt('rejected', reason)
             if request.kind in AWAKE_KINDS and self.state != 'active':
                 return receipt('rejected', {'idle':'IdleRequiresCompletedStartup','talking':'TalkingRequiresCompletedStartup','pose':'PoseRequiresCompletedStartup'}.get(request.kind,'BaseMotionRequiresCompletedStartup'))
             # A telepresence call's short wake stands in for the startup (telepresence_wake_lanes).
             if request.kind in {'startup', 'telepresence_wake'} and self.state != 'ready':
                 return receipt('rejected', 'StartupAlreadyConsumed')
+            if claim.interrupted_by:
+                raise Cancelled()
             self._cancel.clear()
             cancel.check()
             current = self._bus.positions(LIMITS)
@@ -469,6 +492,8 @@ class ServoOwner:
                         (channels & self.held_channels) - self.kept_channels and self.human_hold_active() and not own_visor):
                     return receipt('rejected', 'AgencyCannotOverrideHeldPose')
                 self.held_channels.difference_update(channels - self.kept_channels)  # An aged hold gives way; a kept arm stays kept.
+            if claim.interrupted_by:
+                raise Cancelled()
             self.version += 1
             if request.kind == 'pose' and request.pose == 'visor_normal':
                 self.held_channels.discard(3)   # Back to its usual place: speech and idle move it again.
@@ -510,7 +535,7 @@ class ServoOwner:
                 self._wake_began = began   # An arm that comes out while he wakes keeps the same clock (return_arm).
             while len(completed) < len(lanes) or active:
                 cancel.check()
-                if self._cancel.is_set():
+                if claim.interrupted_by or self._cancel.is_set():
                     raise Cancelled()
                 now = self.clock()
                 if now >= request.expires_at:
@@ -535,7 +560,7 @@ class ServoOwner:
                             raise ProviderFailure('ThrottleRouteChanged')
                         self._profiles(motion_profiles(beat, observed))
                         cancel.check()
-                        if self._cancel.is_set():
+                        if claim.interrupted_by or self._cancel.is_set():
                             raise Cancelled()
                         if self.clock() >= request.expires_at:
                             raise ProviderFailure('ServoRequestExpired')
@@ -578,7 +603,7 @@ class ServoOwner:
                 if len(completed) < len(lanes) or active:
                     self.wait(.025)
             cancel.check()
-            if self._cancel.is_set():
+            if claim.interrupted_by or self._cancel.is_set():
                 raise Cancelled()
             if self.clock() >= request.expires_at:
                 raise ProviderFailure('ServoRequestExpired')
@@ -650,7 +675,17 @@ class ServoOwner:
                     self._motion.clear()
                 if request.kind == 'startup':
                     self._wake_began = None
-                self._lock.release()
+                self.negotiator.release()
+                self._report_conflict(request, claim, 'admitted')
+
+    def _report_conflict(self, request, claim, decision):
+        if self.on_conflict and (claim.blocked_by or claim.interrupted_by):
+            try:
+                self.on_conflict(request_id=request.request_id, kind=claim.kind, blocked_by=claim.blocked_by,
+                                 yielded_to=claim.interrupted_by, waited_ms=round(claim.waited*1000),
+                                 decision=decision)
+            except Exception:
+                pass  # A trace failure cannot change a physical receipt.
 
     def begin_arm_return(self) -> None:
         """The drive is over: free the head at once.

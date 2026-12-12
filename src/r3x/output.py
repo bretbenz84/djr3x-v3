@@ -316,6 +316,7 @@ class OutputOwner:
         # An expression started beside a line (express): its workers, whether a line is playing, and
         # whether one of them handed the line its talking motion back.
         self._expressing = []
+        self._expressions_due = 0   # Reserve the handoff before spawning an expression worker.
         self._resume_guard = threading.Lock()
         self._line_playing = False
         self._quiet_line = False
@@ -431,8 +432,11 @@ class OutputOwner:
                 raise ProviderFailure('GestureEvidenceStale')
             if (not isinstance(receipt, GestureReceipt) or receipt.request_id != gesture.request_id or
                 receipt.medium != getattr(self.gestures,'medium','simulation') or
-                receipt.status != ('pulses_reached' if receipt.medium=='controller' else 'simulated') or
                 not started <= receipt.at <= self.trace.clock() or receipt.at >= gesture.expires_at):
+                raise ProviderFailure('InvalidGestureReceipt')
+            if receipt.status in ('rejected', 'failed', 'cancelled'):
+                raise ProviderFailure(receipt.reason or receipt.status)
+            if receipt.status != ('pulses_reached' if receipt.medium=='controller' else 'simulated'):
                 raise ProviderFailure('InvalidGestureReceipt')
             performance.delivered()
             if self.embodiment:
@@ -459,20 +463,31 @@ class OutputOwner:
         the October gestures the feeling showed after the line was over. The line's talking motion
         gives way to the expression and takes over again when it ends; run() waits for it."""
         def work():
-            with self._talk_guard:
-                swaying = self._talk == 'full'
-            if swaying:
-                self._stop_talking(turn_id, False)
             try:
+                with self._talk_guard:
+                    swaying = self._talk == 'full'
+                if swaying:
+                    self._stop_talking(turn_id, False)
                 self._gesture_with_lights(performance, cancel, turn_id, delivery)
             except Cancelled:
                 return
+            finally:
+                with self._talk_guard:
+                    self._expressions_due -= 1
             with self._resume_guard:
                 if self._line_playing and not self._talk_resumed and not cancel.event.is_set():
                     self._talk_resumed = self._start_talking(turn_id, cancel)
         worker = threading.Thread(target=work, name='r3x-expression', daemon=True)
+        with self._talk_guard:
+            self._expressions_due += 1
         self._expressing.append(worker)
-        worker.start()
+        try:
+            worker.start()
+        except Exception:
+            self._expressing.remove(worker)
+            with self._talk_guard:
+                self._expressions_due -= 1
+            raise
 
     def _feeling_of(self, performance):
         """The light pattern for an expression's feeling, or None for a plain one or no lights."""
@@ -705,7 +720,7 @@ class OutputOwner:
                 return False   # A worker that would not stop keeps the resource reserved.
             if self._driving:
                 return self._talk_beside_drive(turn_id, cancel)
-            if not self._motion_lock.acquire(blocking=False):
+            if self._expressions_due or not self._motion_lock.acquire(blocking=False):
                 return False
             try:
                 cancel.check()
@@ -839,6 +854,7 @@ class OutputOwner:
                     if not talking_started:
                         talking_started = self._start_talking(turn_id, cancel, cue)
                 gesture_worker = None
+                gesture_pending = False
                 line_feeling = None       # The light pattern this line began in, for its receipt.
                 if performance and performance.timing == 'with_speech' and not light:
                     with self._feeling_guard:
@@ -847,12 +863,15 @@ class OutputOwner:
                     # October 11: finishing the gesture before asking for audio delayed
                     # first audio by about 2.6 s. The gesture now runs while the line is
                     # synthesized and played; talking motion takes over once it ends.
+                    gesture_pending = True
                     def gesture_alongside(performance=performance):
+                        nonlocal gesture_pending
                         try:
                             self._gesture(performance, cancel, turn_id, delivery)
                         except Cancelled:
                             return
                         with talking_lock:
+                            gesture_pending = False
                             if playing and not cancel.event.is_set():
                                 start_talking()
                     gesture_worker = threading.Thread(target=gesture_alongside, name='r3x-gesture', daemon=True)
@@ -904,7 +923,8 @@ class OutputOwner:
                             # A late hand-back must never replay the opening accent.
                             self._quiet_line = quiet
                             self._line_playing = True
-                        start_talking(None if performance or self._expressing else cue)
+                        if not gesture_pending:
+                            start_talking(None if performance or self._expressing else cue)
                 played_out = False   # The whole line played: talking motion winds down, not freezes.
                 if self.bed is not None:
                     self.bed.stop()   # One stream at a time: the think music gives way to him.
