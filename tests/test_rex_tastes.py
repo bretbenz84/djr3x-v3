@@ -121,11 +121,27 @@ class EverydayOpinionTests(TasteFixture):
         self.assertEqual(self.opinions(self.brain.snapshots[0]), ['physical exercise'])
         self.assertEqual(self.store.rows('SELECT * FROM rex_preference_said'), [])
 
+    def test_asked_about_himself_he_has_his_own_tastes_in_front_of_him(self):
+        # December 12: "Tell me about your interests" names no subject, so no view was offered and he
+        # claimed one of the asker's saved interests.
+        self.start(say('Sports cars. The cars, not the drivers.'))
+        self.hear('Tell me about your interests.')
+        context = self.brain.snapshots[0].context
+        self.assertNotIn('rex_opinions', context)
+        mine = context['rex_tastes']
+        self.assertEqual([t['topic'] for t in mine['drawn_to']], ['sports cars', 'vacuum cleaners', 'cats'])
+        self.assertEqual([t['topic'] for t in mine['not_for_you']], ['camping', 'gardening', 'physical exercise'])
+        self.assertIn('theirs', mine['meaning'])
+        self.assertEqual(len(self.brain.snapshots), 1)
+        self.assertEqual(self.store.rows('SELECT * FROM rex_preferences'), [])
+        self.assertEqual(self.store.rows('SELECT * FROM rex_preference_said'), [])
+
     def test_the_owner_can_switch_his_opinions_off(self):
         self.start(say('Sure.'))
         self.session.tastes_enabled = False
         self.hear('We are going camping.')
         self.assertNotIn('rex_opinions', self.brain.snapshots[0].context)
+        self.assertNotIn('rex_tastes', self.brain.snapshots[0].context)
         self.assertNotIn('rapport', self.brain.snapshots[0].context)
 
     def test_at_most_three_views_and_a_word_two_topics_share_chooses_neither(self):

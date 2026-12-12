@@ -127,7 +127,9 @@ OpenAI and Claude each get their own instructions. No extra generation, follow-u
 sentence or automatic response to a keyword is involved.
 
 Ordinary words go through speech as written. A wordless reply sends the tag
-alone to ElevenLabs. Laughter uses the existing head cue and sighs keep movement
+followed by " ..." to ElevenLabs, which refuses a tag with no text after it
+(first live run: three laughs were never heard). A reaction said before plays
+from disk in his own voice; the six sounds are saved at startup. Laughter uses the existing head cue and sighs keep movement
 quiet. The other sounds use ordinary speech motion. No separate gesture is
 requested. Completed audio records the tag name in `completed_reaction` and
 returns gaze to the listener when available. The next turn gets a note about
@@ -136,9 +138,10 @@ gets no such note.
 
 [Automated checks](../tests/test_reactions.py) use scripted provider responses,
 synthetic playback and a motion stand-in. The earlier 278-session replay predates
-this tool. Live checks still need to establish how often each model chooses it,
-how each standalone sound comes through in Rex's voice and how the head motion
-lines up with it.
+this tool. In the first live run OpenAI chose it three times, all
+`[laughs]`, and for "Guess what." chose a sentence; its note now covers a setup
+waiting for his cue. How each standalone sound comes through in Rex's voice and
+how the head motion lines up with it are still unheard.
 
 ## Camera and microphone agreement — December 12
 

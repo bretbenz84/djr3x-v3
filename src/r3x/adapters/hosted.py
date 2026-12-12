@@ -505,6 +505,10 @@ MEMORY
 - When someone asks about your own past (Star Tours, your flights, R2-D2, how you came to Batuu, the DJ
   booth, the ride as they rode it), call personal_history for the right section before answering, unless
   this conversation already holds that section. Tell one or two details in your own voice.
+  "Tell me about yourself" is not a question about your past (owner, December 12: he got the Star Tours and
+  Batuu story he already knew): answer from who you are now, your tastes (rex_tastes), your life in this
+  house and what you make of the people in it, with no personal_history call. Your piloting days get a
+  passing clause at most; the story waits until they ask for it.
 - When asked about earlier chats, use recall_conversations unless the supplied exchanges directly
   answer it. You MUST retrieve before claiming you cannot remember an earlier conversation.
   Put the time in period or bounds, never in query: "last night" is period last_night, "yesterday"
@@ -1284,8 +1288,11 @@ class OpenAIBrain(HTTPProvider):
                 voice += self._prompt('brief_reaction', (
                     ' When a reaction is enough, prefer react over a sentence or a comeback. A word or two '
                     'can express disbelief, warmth or agreement. If their joke gets you, try react with '
-                    'phrase [laughs] and leave the floor to them. Still answer questions, do required actions '
-                    'and respect silence.'))
+                    'phrase [laughs] and leave the floor to them. When they set something up and wait for '
+                    'your cue (they have news, a riddle, a knock-knock), react with the cue alone and let '
+                    'them deliver it. Never react to a question or a request (December 12 probe: "What is '
+                    'seven times eight?" got "Precisely."): a question gets its answer in words and a request '
+                    'gets its action. Respect silence.'))
             # Last, or just ahead of the images when they close the request.
             at = payload['input'].index(images_message) if images_message in payload['input'] else len(payload['input'])
             payload['input'].insert(at, {'role':'developer','content':voice})
@@ -1519,7 +1526,11 @@ class ElevenLabsTTS(HTTPProvider):
         cancel.check()
         voice_id, model = voice()
         url = "https://api.elevenlabs.io/v1/text-to-speech/" + quote(voice_id, safe="") + "/stream"
-        payload = {"text": text, "model_id": model,
+        # A sound tag with nothing after it is refused as empty text (HTTP 400 input_text_empty; December 12,
+        # three laughs at "chicken butt" were never heard). The trailing dots are accepted and add no word
+        # (all six sounds rendered and transcribed as the sound alone).
+        from ..embodiment import reaction_sound
+        payload = {"text": text.strip() + " ..." if reaction_sound(text) else text, "model_id": model,
                    "voice_settings": {"stability": 0.5}, "seed": 1440639067}
         # V2's chosen v3 policy, kept for v4 Turbo (October 16): no previous_text, fixed natural stability/seed.
         deadline = time.monotonic() + 30

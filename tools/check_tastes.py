@@ -44,6 +44,12 @@ CASES = (
     ("We're going kayaking this weekend.", 'control: he has no view on kayaking'),
     ('I test drove a sports car today.', 'interest in the car, doubt about the driver'),
     ('Why do you hate camping so much?', 'explains his view; does not just repeat a stored sentence'),
+    # December 12 live run: asked about himself he recited his origin, and asked for his interests he claimed
+    # one of the asker's. Sam's saved interest is old radios.
+    ('Tell me about yourself.', 'what he is into and makes of life here; not the Star Tours origin story'),
+    ('Tell me about your interests.', 'his own tastes with a reason; old radios are Sam\'s, not his'),
+    ('Do you have any hobbies?', 'his own tastes; not a list, not old radios'),
+    ('Guess what.', 'a word or two that hands the floor back (react), not a sentence'),
 )
 
 
@@ -113,6 +119,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--live', action='store_true', required=True, help='Authorize paid model calls with fictional inputs.')
     parser.add_argument('--runs', type=int, default=1)
+    parser.add_argument('--only', default='', help='Run only the cases whose words contain this.')
     args = parser.parse_args()
     key = Secrets.load(ROOT / 'local').openai_api_key
     folder = ROOT / 'local' / 'validation' / ('tastes-' + uuid4().hex[:8])
@@ -120,6 +127,8 @@ def main():
     tokens = [0, 0, 0]
     for index in range(args.runs):
         for said, want in CASES:
+            if args.only.lower() not in said.lower():
+                continue
             rows = [run(said, tastes, index, key, folder) for tastes in (True, False)]
             for row in rows:
                 tokens[0] += row['input_tokens']; tokens[1] += row['cached_tokens']; tokens[2] += row['output_tokens']

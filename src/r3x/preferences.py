@@ -167,6 +167,23 @@ def context(store, utterance, recent, wall_now):
             'meaning': GUIDE['rex_opinions']}
 
 
+def own_tastes(store, wall_now, limit=6):
+    """The reply context's rex_tastes part: what he is into and what leaves him cold, for a question about
+    himself (December 12: asked about his interests with none of these words said, he had only the other
+    person's saved interests in front of him and claimed one). On every reply to a person; the model decides
+    whether the question is about him. Favorites first, then what pulls at him most."""
+    rows = list(current(store, wall_now).values())
+    pull = lambda row: (not row.get('favorite'), -INTERESTS.index(row['interest']), row['label'])
+    drawn = sorted((r for r in rows if r['stance'] in ('like', 'mixed')), key=pull)[:limit]
+    cold = sorted((r for r in rows if r['stance'] in ('dislike', 'neutral')), key=pull)[:limit]
+    if not drawn and not cold:
+        return None
+    return {'drawn_to': [{'topic': r['label'], 'view': r['view'],
+                          **({'favorite': r['favorite']} if r.get('favorite') else {})} for r in drawn],
+            'not_for_you': [{'topic': r['label'], 'view': r['view']} for r in cold],
+            'meaning': GUIDE['rex_tastes']}
+
+
 def offered_keys(offered):
     """The topic keys of a context part made by context()."""
     return [topic_key(view['topic']) for view in (offered or {}).get('views', ())]

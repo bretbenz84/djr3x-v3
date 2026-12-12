@@ -224,6 +224,7 @@ class StartupAudio:
         self._shutdown_thread = None
         self._shutdown_cancel = Cancellation()   # Separate: stopping startup sound never cuts the power-down clip.
         self._warm_thread = None
+        self._warm_busy = None    # Whether Rex is speaking, as the startup warm was told: saving waits for it.
         self._warm_stop = threading.Event()
 
     def _emit(self, **data):
@@ -393,10 +394,24 @@ class StartupAudio:
             self._thread.join(5.)
         return self._thread is None or not self._thread.is_alive()
 
+    def reaction(self, text: str) -> bytes | None:
+        """Saved audio for a short reaction (react), or None to have it synthesized as usual (owner,
+        December 12: a laugh should not wait for the voice service every time). Only in his own voice: a
+        speaking mode or a borrowed voice says it live. One not saved yet is saved in the background for
+        the next time; the six sounds are saved at startup."""
+        mode, borrowed = getattr(self.tts, 'speaking_mode', None), getattr(self.tts, 'borrowed', None)
+        if (mode and mode()) or (borrowed and borrowed()):
+            return None
+        data = self.cached(text)
+        if data is None and (self._warm_thread is None or not self._warm_thread.is_alive()):
+            self.warm((text,), busy=self._warm_busy)
+        return data
+
     def warm(self, lines, busy=None, interval: float = 3.):
         """Synthesize every one of these canned lines that is not cached yet, one at a time in
         the background after startup, pausing while Rex speaks. Once done, every later launch
         reads them from disk. Returns the thread, or None when nothing is missing."""
+        self._warm_busy = busy or self._warm_busy
         missing = [line for line in dict.fromkeys(lines) if self.cached(line) is None]
         if not missing:
             return None

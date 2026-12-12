@@ -6,6 +6,36 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## First live run of reactions and tastes — December 12 (session `3fb3f1e5`)
+
+- **Wordless reactions never played.** The reply model chose `react` with `[laughs]` three times ("Chicken
+  butt.", "Yeah.", "Yep, it was."). ElevenLabs refused each (HTTP 400 `input_text_empty`: a tag with no
+  words after it). The owner heard about 45 seconds of nothing and said "You're awfully quiet today."
+  The adapter now sends the tag followed by " ..."; all six sounds rendered live and the local recognizer
+  heard a sound and no word in each (clips in `local/validation/reaction-sounds`). Not yet heard on Rex.
+- **Reactions play from disk.** The six sounds are saved at startup and any reaction is saved the first
+  time it is said, in his own voice only; a speaking mode or borrowed voice says it live. In this run the
+  voice service took 0.2–0.45 s to first audio per line.
+- **"Guess what." got a sentence.** OpenAI's per-turn reaction note now covers a setup that waits for his
+  cue. Paid probe, three runs: `react` each time ("Oh? Go on." twice, "Oh?").
+- **Asked about himself he recited his origin; asked for his interests he claimed one of the owner's.** No
+  subject word was said, so no view was offered. Every reply to a person now carries `rex_tastes` (what he
+  is drawn to and what leaves him cold, from the same six opinions), and OpenAI's persona says "tell me
+  about yourself" is about him now. Paid probe with fictional Sam (saved interest: old radios), three runs
+  each: no origin story and no `personal_history` call for "about yourself"; his own tastes and never
+  radios for "your interests". He still names all three likes in two of three answers: there are only
+  three. The owner has not reviewed or extended the set. Claude's persona was not changed or probed.
+- **A reaction answered a question.** Found by the action probe, on the code before these changes too:
+  "What is seven times eight?" got "Precisely." and "Do you know what room you're in?" got "Hmmmm." in
+  three of six. OpenAI's note now says a question or request is never answered with `react`; six of six
+  answered in words or with a look afterward. `hold_this` and `grab_this` fail before and after (he says
+  "On it." or "Okay, ready." with the pose): unchanged here. The rest of the 50 action cases passed.
+- **Quiet between lines.** The goal's next beat was planned to wait 35 seconds of quiet and other sounds
+  kept restarting that wait. Unchanged.
+
+The paid probes above: roughly 9 million input tokens on `gpt-6-luna` (mostly the 50-case action probe) and
+some 400 ElevenLabs characters. One run per case or three: no measure of variety over a long visit.
+
 ## Rex's own tastes, rapport and the daily reflection — December 12
 
 All six stages of the [plan](REX_PREFERENCES_PLAN.md#what-was-built--december-12) are built in software.

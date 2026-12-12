@@ -566,6 +566,12 @@ them. Rex has not been run with any of it.
   their talk. A taste that stood on their exchanges goes back to tentative or
   disappears. A review in flight is refused when it answers.
 
+- **Asked about himself** (after the first live run, December 12): every reply to
+  a person carries `rex_tastes`, his likes and what leaves him cold from the same
+  opinions, so a question that names no subject still has his own tastes to
+  answer from. The reply model decides whether the question is about him. The
+  other person's saved interests stay theirs.
+
 **Different from the plan**
 
 - **Win-over goals start in reflection or by the owner's command**

@@ -525,7 +525,9 @@ class App:
                 # out-of-credit notices, saved while the voice service still works, and the depth sensor
                 # notices when he has wheels.
                 from .startup_audio import READY_LINES
+                from .embodiment import REACTION_SOUNDS
                 self.startup_audio.warm(READY_LINES + tuple(CREDIT_LINES.values()) + (canned_lines() if camera else ())
+                                        + tuple(f'[{sound}]' for sound in REACTION_SOUNDS)   # A laugh is ready at once.
                                         + (depth_watch.canned_lines() if wheels else ()),
                                         busy=output.active.is_set)
                 if self.drive and 'drive_base' not in active:
@@ -609,6 +611,7 @@ class App:
                 if output.robot:
                     output.robot.idle.waiting_since = lambda: session.reply_wait_since
                 session.canned = self.startup_audio.speech   # Saved lines, such as the out-of-credit notices.
+                session.saved_reaction = self.startup_audio.reaction   # Reactions said before play from disk.
                 session.model_switch = self.model_switch
                 if self.robot and camera:
                     from .gaze import FaceTurns, SpeakerAim, TrackNames, aiming_faces, reply_choice, framing_pitch

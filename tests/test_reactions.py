@@ -58,7 +58,7 @@ class ReactionTests(MemoryFixture):
             self.assertIsNotNone(self.session.reply_focus(result.completed_at))
             self.assertNotIn('laugh alone', self.session.history[-1]['content'])
         self.assertEqual([kw['json']['text'] for _, kw in self.voice.client.calls],
-                         [f'[{sound}]' for sound in sounds])
+                         [f'[{sound}] ...' for sound in sounds])   # Alone, the service refuses the tag.
         self.assertEqual(self.motion.quiet, [True, False, False, False, False])
         self.assertEqual(self.motion.cues, [None] * len(sounds))
         self.assertEqual(self.brain.calls, len(sounds))
@@ -68,7 +68,7 @@ class ReactionTests(MemoryFixture):
         self.assertEqual(result.status, 'completed', result.error)
         self.assertEqual(result.completed_reaction, 'laughs')
         self.assertEqual(result.completed_text, [])
-        self.assertEqual([kw['json']['text'] for _, kw in self.voice.client.calls], ['[laughs]'])
+        self.assertEqual([kw['json']['text'] for _, kw in self.voice.client.calls], ['[laughs] ...'])
         self.assertEqual(self.brain.calls, 1)
         self.assertEqual(self.motion.cues, [VocalCue.LAUGH])
         self.assertEqual(self.motion.events, ['start', 'stop'])
@@ -80,6 +80,28 @@ class ReactionTests(MemoryFixture):
         self.assertEqual((receipt['completed_text'], receipt['completed_reaction']), ('', 'laughs'))
         self.assertEqual(self.react('Ha!').completed_text, ['Ha!'])
         self.assertEqual(self.brain.calls, 2)
+
+    def test_a_reaction_said_before_plays_from_disk_and_a_speaking_mode_says_it_live(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from r3x.startup_audio import StartupAudio
+        with TemporaryDirectory() as folder:
+            saved = StartupAudio(self.voice, SyntheticSink(), Path(folder).resolve())
+            self.session.saved_reaction = saved.reaction
+            sent = lambda: [kw['json']['text'] for _, kw in self.voice.client.calls]
+            first = self.react('[laughs]')                       # Not saved yet: said live, saved behind it.
+            saved._warm_thread.join(5)
+            self.assertEqual(sent(), ['[laughs] ...', '[laughs] ...'])
+            again = self.react('[laughs]')
+            self.assertEqual(sent(), ['[laughs] ...', '[laughs] ...'])   # No request for the second laugh.
+            for result in (first, again):
+                self.assertEqual((result.status, result.completed_reaction), ('completed', 'laughs'))
+            self.assertEqual(self.motion.cues, [VocalCue.LAUGH, VocalCue.LAUGH])
+            self.voice.mode_voices = {'pride': 'pride-voice'}
+            self.voice.modes = lambda: ('pride',)
+            self.assertEqual(self.react('[laughs]').status, 'completed')
+            self.assertEqual(len(sent()), 3)                     # Another voice is on: not his saved laugh.
+            saved.stop()
 
     def test_replay_can_find_the_listener_again_after_a_wordless_laugh(self):
         from r3x.body_replay import Replay

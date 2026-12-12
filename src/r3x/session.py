@@ -333,6 +333,7 @@ class Session:
         self.on_shutdown = None   # The runtime's exit, for a shut_down the conversation owner chose.
         self.sentry = None        # sentry_guard.SentryGuard, when sentry mode can run (camera present).
         self.canned = None        # (text, cancel) -> PCM of a saved line (StartupAudio.speech), when live.
+        self.saved_reaction = None   # text -> PCM of a reaction said before, or None (StartupAudio.reaction).
         self._credit_said = {}    # Out-of-credit reason -> when its saved line was last said.
         self.model_switch = None  # claude.ModelSwitch: says once when the run moved from Claude to OpenAI.
         self.on_sentry = None     # Starts the guard after a sentry_mode request was accepted.
@@ -555,12 +556,17 @@ class Session:
             views = preferences.context(self.state.store, said, recent, wall) if views else None
             if views:
                 context['rex_opinions'] = views
+            # What he is into, on every reply to a person's words: only the reply model can tell that
+            # "tell me about your interests" is about him.
+            own = preferences.own_tastes(self.state.store, wall) if said else None
+            if own:
+                context['rex_tastes'] = own
             how = rapport.context(self.state.store, self.session_id, person, wall)
             if how:
                 context['rapport'] = how
-            if views or how:
+            if views or how or own:
                 self.trace.emit('tastes_offered', turn_id=turn_id, topics=preferences.offered_keys(views),
-                                rapport=sorted(k for k in (how or {}) if k != 'meaning'))
+                                rapport=sorted(k for k in (how or {}) if k != 'meaning'), own=bool(own))
         except Exception as exc:
             self.trace.emit('tastes_failed', turn_id=turn_id, error_type=type(exc).__name__)
 
@@ -3582,7 +3588,17 @@ class Session:
                     put_phrase(phrases,result.data['text'],cancel)
                 elif result.outcome=="ok" and call.name in {"conversation_feedback","respond_with_intent","react"}:
                     if call.call_id not in streamed:   # Streamed words are already queued.
-                        put_phrase(phrases,result.data['text'],cancel)
+                        line = result.data['text']
+                        if call.name == 'react' and self.saved_reaction:
+                            # A reaction said before plays from disk, with no wait for the voice service.
+                            try:
+                                pcm = self.saved_reaction(line)
+                            except Exception:
+                                pcm = None
+                            if pcm:
+                                from .startup_audio import Prerecorded
+                                line = Prerecorded(line, pcm)
+                        put_phrase(phrases,line,cancel)
                 elif result.outcome=="ok" and call.name in {"ask_question","ask_face_question"}:
                     question = result.data
                     put_phrase(phrases,question["question"],cancel)
