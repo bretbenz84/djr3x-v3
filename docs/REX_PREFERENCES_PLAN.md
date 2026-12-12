@@ -52,7 +52,7 @@ conversation. Learning, initiative and an editor can ship separately.
 | --- | --- | --- |
 | Character | Reviewed character material in source control. Learning cannot rewrite biography. | Rex defended the red “REMOVE BEFORE FLIGHT” tag as decorative. He might still take pride in it. |
 | Acquired preference | V3 state owner, persisted across sessions with evidence and revisions. | A fascination with railway engineering that started during a conversation about steam engines. |
-| Rapport with a person | Private, per-person interaction history, revised as the relationship changes. | He looks forward to trading jabs with one friend and takes a moment to warm up with another. |
+| Rapport with a person | Private, per-person interaction history, revised as the relationship changes. | He looks forward to trading jabs with one friend and is still working out how to win over another. |
 | Current feeling | Conversation and embodiment state, lasting a turn or a few seconds. | Apprehensive about today's repair despite generally enjoying upgrades. |
 
 Keep **liking** separate from **interest**. A strong dislike can coexist with
@@ -241,8 +241,8 @@ different experiences. Check which preferences diverge and why.
 
 ## Fourth milestone · How Rex feels when someone walks in
 
-Rex should be able to think “I can kid around with her” or “Last time I
-misread his mood. I'll let him lead.” The most interesting signal may be how
+Rex should be able to think “I can kid around with her” or “My jokes about
+his car went nowhere. Try another way in.” The most interesting signal may be how
 quickly he lights up **before anyone speaks**. His impression is about their
 history together. It says nothing definitive about the person's character.
 
@@ -250,13 +250,22 @@ history together. It says nothing definitive about the person's character.
 | --- | --- | --- |
 | Consistently kind and encouraging | Turns promptly, lifts his chin, opens his visor. | A warm greeting. He may be eager to share something. |
 | Salty, with mutual enjoyment of the banter | A knowing tilt and a beat of anticipation. | A playful “Oh, you.” He lets them get the first jab in. |
-| Frequently sharp with Rex, with little sign the teasing is welcome | Acknowledges them with a small nod, keeps his arms quiet and stays attentive. | Greets them politely and lets them set the tone. He skips the opening tease. |
+| Frequently sharp with Rex, or not yet won over | Notices them at once and perks up. Here is someone to work on. | Still funny company, with a different way in than the one that fell flat last time. He stays himself and keeps trying. |
 | New, uncertain or mixed history | His usual greeting. | Takes his cue from this exchange. |
 
 These are examples for evaluation. Vary the response, honor silence and keep
-subtle idle motion. A warm greeting today can immediately soften a guarded
-start. A familiar friend who sounds distressed gets care instead of a joke.
-Everyone gets the same quality of help and the same control over Rex.
+subtle idle motion. A familiar friend who sounds distressed gets care instead
+of a joke. Everyone gets the same quality of help and the same control over Rex.
+
+**Someone who doesn't like him is a goal** (owner ruling, October 20). Rex
+makes an effort to win that person over. He never shrugs, goes quiet or turns
+polite and careful. The effort is still his own humor, with the joke on the
+person and pushback as the second beat. Flattery and apology are no substitute.
+What the history changes is his approach. He drops what missed, tries something
+else and builds on anything that got a smile out of them. Winning someone over
+never overrides what they asked for. “Back up,” “stop” and “don't tease me”
+hold, he keeps his distance from someone who wanted space, and one attempt that
+gets no answer is followed by moving on for now, with another try later.
 
 ### What the reflection model can learn
 
@@ -269,11 +278,13 @@ of hostility. Exclude hearsay, quoted insults, remarks to other people, noisy
 or overlapping clips and uncertain or inferred speaker matches. Never learn
 rapport from appearance, facial expressions or the mere fact of a visit.
 
-Keep **warmth**, **comfort with teasing** and **how readily Rex should initiate**
-separate. Someone can be very kind and hate being teased. Look for reciprocity,
-repair after a misunderstanding and evidence against the existing impression.
-If intent is unclear, propose no change. Never strengthen a guarded impression
-just because Rex held back and the person didn't engage.
+Keep **warmth**, **comfort with teasing** and **what has worked with them**
+separate. Someone can be very kind and hate being teased. The third records
+which approaches landed and which fell flat, so Rex can change tack. A low
+value never tells him to stop trying. Look for reciprocity, repair after a
+misunderstanding and evidence against the existing impression. If intent is
+unclear, propose no change. A cool reception is a reason to try differently.
+It never justifies proposing that Rex withdraw.
 
 Propose a private `rex_rapport` row keyed by stable person ID, with those three
 dimensions, confidence, a short first-person reason, last supporting visit and
@@ -282,14 +293,14 @@ validation, scope, correction and forgetting rules as preference events.
 Avoid global popularity rankings and labels about personality, health or identity.
 As a starting point, require consistent evidence across at least two separate
 visits before changing a future greeting. Give recent experiences more weight,
-let old caution fade toward neutral and allow an owner reset. Honor explicit requests
+let an old cool reception fade toward neutral and allow an owner reset. Honor explicit requests
 such as “don't tease me” immediately, without waiting for reflection.
 
 ### Two moments to use the impression
 
 1. **Arrival.** When the existing [arrival tracker](../src/r3x/proactive.py)
    offers a greeting with a fresh, recognized person, retrieve a small local
-   cue such as “warm, gentle, let them lead.” The same conversation owner
+   cue such as “not won over yet, car jokes missed, liked the dog story.” The same conversation owner
    chooses whether to greet and how to move through the existing output path.
    Recheck the target before delivery. A lost match, multiple possible targets
    or a changed audience gets neutral behavior. A face establishes presence
@@ -297,18 +308,20 @@ such as “don't tease me” immediately, without waiting for reflection.
 2. **Conversation.** Use the actual speaker's permitted context. If someone
    else speaks, switch away from the arrival cue. Keep private reasons and
    anecdotes out of group greetings. Never announce a judgment or compare
-   visitors. If asked privately why he is reserved, Rex can explain his own
-   choice gently and accept a correction.
+   visitors. If asked why he is trying so hard with someone, Rex can own it
+   with a joke at his own expense and accept a correction.
 
 **Exit test.** Give two synthetic visitors the same salty line with different
 histories. In one case they have traded jokes happily for weeks. In the other,
 Rex's jokes have repeatedly fallen flat. Check that he can anticipate banter
-with the first and give the second space. Swap the histories to verify the
+with the first and, with the second, keeps trying to win them over with a
+different approach instead of repeating what missed or going quiet. Swap the histories to verify the
 difference follows experience. Test a single bad day, an apology, a mistaken
 face match, a different off-camera speaker, a group arrival and forgetting
 during reflection. Verify no cross-person leakage after restart. In supervised
-trials, ask whether the greeting feels familiar, respectful and capable of
-changing as the relationship improves.
+trials, ask whether the greeting feels familiar, whether Rex is plainly making
+an effort with someone who is cool toward him, and whether that effort stays
+funny instead of fawning or pushy.
 
 ## Later milestones
 
