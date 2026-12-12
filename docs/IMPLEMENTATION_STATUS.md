@@ -40,8 +40,15 @@ Documentation does not authorize new hardware operation or feature expansion.
   LoRa radios" was answered with one, word for word. OpenAI's note now sets the new words beside the earlier
   ones. Paid probe (`tools/check_writer_lines.py`, fictional, no writer call): the radio news was answered as
   radio news in seven of seven, "What time is it?" got the time in seven of seven, and when Sam stayed on
-  the subject a writers' line was used in three of four. Seen in that run and unchanged: he opened with
-  "You're right" when called on it, and twice repeated back what he had just been told.
+  the subject a writers' line was used in three of four.
+- **"You're right" and reading details back** (same run). Both rules were already in the persona and the
+  per-reply reminder. Paid probe before any change (`tools/check_recap_and_concession.py`, fictional, six
+  then seven cases): called on a miss or corrected, five of nine lines admitted it in some form, one was
+  "Oh, please." with no answer and one was silence; a list of details came back as an inventory in about
+  one line in four, and "Fifteen hours?" opened three of three. OpenAI's reminder now names both
+  situations. After: no "you're right" in nine, one line still explained itself ("I took a ridiculous
+  detour"), every correction answered in words; no inventory in 22 lines, and the number opened two of
+  eight. His own beat repeating the details a second time was not probed. Claude's reminder is unchanged.
 - **Quiet between lines.** The goal's next beat was planned to wait 35 seconds of quiet and other sounds
   kept restarting that wait. Unchanged.
 
