@@ -137,9 +137,30 @@ class GlanceTests(unittest.TestCase):
         self.tick()
         self.assertEqual(self.port.pose[0], neck_pulse(5))
         self.assertTrue({p[1] for p in self.port.targets} <= set(HEAD))
-        self.assertEqual([r['phase'] for r in self.trace.rows if r['event']=='peripheral_glance'], ['notice','return'])
         check = next(r for r in self.trace.rows if r['event']=='peripheral_recheck')
         self.assertTrue(check['fresh_return_face'] and check['nearby_detection'])
+        # The arrival is still there: a double take. On the way back he looks once more, then returns.
+        phases = lambda: [r['phase'] for r in self.trace.rows if r['event']=='peripheral_glance']
+        self.assertEqual(phases(), ['notice','look_back'])
+        self.clock.wait(.4)   # The usual breath between idle moves.
+        self.tick()
+        self.assertEqual(self.port.pose[0], neck_pulse(27))
+        self.clock.wait(1.)
+        self.feed(5, 31)
+        self.tick()
+        self.assertEqual(self.port.pose[0], neck_pulse(5))
+        self.assertEqual(phases(), ['notice','look_back','second_look','return'])
+        self.assertTrue({p[1] for p in self.port.targets} <= set(HEAD))
+        self.assertIsNone(self.idle._return_look or self.idle._second_look)
+
+    def test_a_second_arrival_soon_after_gets_one_look_only(self):
+        self.idle._double_at = self.clock()
+        self.tick()
+        self.clock.wait(1.)
+        self.feed(5, 31)
+        self.tick()
+        self.assertEqual([r['phase'] for r in self.trace.rows if r['event']=='peripheral_glance'], ['notice','return'])
+        self.assertIsNone(self.idle._second_look)
 
     def test_disappearance_restores_pose_without_chasing_or_claiming_a_sighting(self):
         home = {ch:self.port.pose[ch] for ch in HEAD}

@@ -72,6 +72,7 @@ FACE_LOST_SECONDS = 4.       # Keep looking where a face just was before scannin
 SCAN_APART_DEG = 12.
 SCAN_CENTRE_CHANCE = .25
 # Leave more room for actual peripheral activity between spontaneous looks.
+DOUBLE_TAKE_GAP = 90.        # A second look at a new arrival, at most this often.
 GLANCE_EVERY = (7., 13.)
 GLANCE_DEG = (15., 30.)
 SCAN_EVERY = (10., 18.)
@@ -97,6 +98,8 @@ class IdleMotion:
         self.peripheral = None
         self.may_glance = lambda now: True
         self._return_look = None
+        self._second_look = None   # A double take: on the way back, look again.
+        self._double_at = float('-inf')
         self._lock = threading.Lock()
         self._thread = None
         self._cancel = None
@@ -499,7 +502,7 @@ class IdleMotion:
             if self._thread.is_alive():
                 raise ProviderFailure('IdleMotionStillActive')
             self._thread = None
-        self._return_look = None
+        self._return_look = self._second_look = None
         if self._allowed:
             self._paused_at = self.owner.clock()
         self._allowed = False
@@ -577,10 +580,16 @@ class IdleMotion:
                 or owner.holding_requested_look() or owner.held_channels.intersection(HEAD)
                 or now < self._rest.get('head', 0.) or now < self._wake_until
                 or not self.may_glance(now)):
-            self._return_look = None
+            self._return_look = self._second_look = None
             return None
+        if self._second_look:
+            version, at, home, cue = self._second_look
+            self._second_look = None
+            if version != owner.version or now - at > 2.:
+                return None
+            return IdlePhrase((('head', 0.),), self._glance_targets(cue, -1)), cue, home, 'second_look'
         if self._return_look:
-            version, at, home, cue = self._return_look
+            version, at, home, cue, second = self._return_look
             if version != owner.version or now - at > 3.:
                 self._return_look = None
                 return None
@@ -596,7 +605,11 @@ class IdleMotion:
                 self.trace.emit('peripheral_recheck', nearby_detection=seen, fresh_return_face=anchor is not None)
             self._glance_at = now + self.rng.uniform(*GLANCE_EVERY) * PACE_STRETCH[pace]
             self._scan_at = now + self.rng.uniform(*SCAN_EVERY) * PACE_STRETCH[pace]
-            return IdlePhrase((('head', 0.),), home), cue, None
+            # A double take (December 12): a face or pet that has just arrived and is still there on
+            # the second check gets one more look on the way back, at most once in DOUBLE_TAKE_GAP.
+            again = (seen and not second and cue.reason == 'arrival'
+                     and now - self._double_at >= DOUBLE_TAKE_GAP * PACE_STRETCH[pace])
+            return IdlePhrase((('head', 0.),), home), cue, home if again else None, 'look_back' if again else 'return'
         if now < self._glance_until or not set(HEAD).issubset(owner.commanded):
             return None
         neck = owner.neck_degrees()
@@ -604,12 +617,16 @@ class IdleMotion:
         if cue is None:
             return None
         home = tuple((ch, owner.commanded[ch]) for ch in HEAD)
+        return IdlePhrase((('head', 0.),), self._glance_targets(cue, 1)), cue, home, 'notice'
+
+    def _glance_targets(self, cue, lean):
+        owner = self.owner
+        neck = owner.neck_degrees()
         turn = max(-PERIPHERAL_DEG, min(PERIPHERAL_DEG, cue.bearing-neck))
         pitch, _ = head_pose(owner.commanded)
         dip = max(-.22, min(.15, (.5-cue.y)*.7))
-        targets = ((0, neck_pulse(neck+turn)), (1, owner.commanded[1]),
-                   *head_pulses(pitch+dip, .09 if turn > 0 else -.09).items())
-        return IdlePhrase((('head', 0.),), targets), cue, home
+        return ((0, neck_pulse(neck+turn)), (1, owner.commanded[1]),
+                *head_pulses(pitch+dip, lean * (.09 if turn > 0 else -.09)).items())
 
     def _start(self, now, calm):
         """Begin the next phrase if the owner is free and a part is due (the lock is held)."""
@@ -620,7 +637,7 @@ class IdleMotion:
             return
         glance = self._peripheral_phrase(now, calm)
         if glance:
-            phrase, cue, home = glance
+            phrase, cue, home, stage = glance
         elif self._return_look:
             return   # Let the camera settle without an intervening idle phrase.
         else:
@@ -635,13 +652,16 @@ class IdleMotion:
             if glance:
                 if (result.status == 'pulses_reached' and result.completed_lanes
                         and 0 in result.changed_channels and not token.event.is_set()):
-                    if home:
-                        self._return_look = (result.version, result.at, home, cue)
+                    if stage == 'look_back':
+                        self._second_look, self._double_at = (result.version, result.at, home, cue), result.at
+                        self._doing('returning_from_glance', result.at)
+                    elif home:
+                        self._return_look = (result.version, result.at, home, cue, stage == 'second_look')
                         self._doing('peripheral_' + cue.reason, result.at)
                     else:
                         self._doing('returning_from_glance', result.at)
                 if self.trace:
-                    self.trace.emit('peripheral_glance', phase='notice' if home else 'return',
+                    self.trace.emit('peripheral_glance', phase=stage,
                                     cue_reason=cue.reason, source=cue.label, bearing_deg=round(cue.bearing, 1),
                                     observation_age=round(now-cue.at, 2), **asdict(result))
             key = result.status if result.status != 'rejected' else 'rejected:' + str(result.reason)
