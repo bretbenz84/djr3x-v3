@@ -891,7 +891,7 @@ class TalkingOutputTests(unittest.TestCase):
                         self_test.assertEqual(calls, [])
                         yield b'pcm'
                 class Motion:
-                    def start(self, turn, cancel, *, quiet=False): calls.append('start')
+                    def start(self, turn, cancel, *, quiet=False, cue=None): calls.append('start')
                     def stop(self, finished=False): calls.append('stop'); ended.append(finished)
                     def cancel(self): calls.append('cancel')
                 class Sink:

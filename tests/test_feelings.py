@@ -99,8 +99,10 @@ class Sway:
     def __init__(self):
         self.events = []
         self.quiet = []
-    def start(self, turn_id, cancel, visor_only=False, *, quiet=False):
+        self.cues = []
+    def start(self, turn_id, cancel, visor_only=False, *, quiet=False, cue=None):
         self.quiet.append(quiet)
+        self.cues.append(cue)
         self.events.append('start')
     def stop(self, finished=False):
         self.events.append('stop')
@@ -153,6 +155,30 @@ class BesideTheLineTests(unittest.TestCase):
         self.assertEqual(delivery.status, 'completed')
         self.assertTrue(output._motion_lock.acquire(blocking=False))        # Nothing left holding the body.
         output._motion_lock.release()
+
+    def test_late_expression_does_not_restart_the_laugh_on_handback(self):
+        from r3x.embodiment import VocalCue
+        trace = Trace('feelings', display=lambda row: None)
+        gestures, sway, sink = SimulatedGesture(trace.clock), Sway(), HeldSink()
+        gestures.start()
+        output = OutputOwner(SyntheticTTS(), sink, trace, gestures=gestures, speech_motion=sway)
+        phrases, cancel, delivery = Queue(), Cancellation(), Delivery()
+        phrases.put('[laughs] Did I say that out loud?')
+        phrases.put(None)
+        worker = threading.Thread(target=output.run, args=(phrases, cancel, 'turn', delivery), daemon=True)
+        worker.start()
+        try:
+            self.assertTrue(sink.playing.wait(5))
+            output.express(Performance('', Gesture('g', 'wink', 'unfocused', 'normal', trace.clock() + 30),
+                                       'with_speech', lambda: True, lambda: None), cancel, 'turn', delivery)
+            deadline = time.monotonic() + 5
+            while len(sway.cues) < 2 and time.monotonic() < deadline:
+                time.sleep(.005)
+            self.assertEqual(sway.cues, [VocalCue.LAUGH, None])
+        finally:
+            sink.end.set()
+            worker.join(5)
+        self.assertEqual(delivery.status, 'completed')
 
     def test_an_expression_chosen_before_the_voice_starts_leads_the_line(self):
         trace = Trace('feelings', display=lambda row: None)

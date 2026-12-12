@@ -6,6 +6,15 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Voice and body timing — December 12
+
+[Leading delivery tags](EMBODIMENT_PLAN.md#voice-and-body-timing-implemented-december-12)
+can cue laughter, mischief, sarcasm and excitement at phrase playback.
+The full blocked-I/O run passed (2,604 tests, 9 skipped). All 28 focused
+checks passed, including the streamed-tag test added during the full run.
+Scripted replies, synthetic audio and simulated pulses only. Actual voice
+alignment, tag frequency, mechanical timing and camera impact remain unmeasured.
+
 ## Emotional posture — December 12
 
 Skepticism, delight and disappointment now [carry across a reply and fade into idle](EMBODIMENT_PLAN.md#emotional-posture-implemented-december-12).

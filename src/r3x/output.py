@@ -9,12 +9,12 @@ import time
 
 from .contracts import Cancellation, Cancelled, ProviderFailure, Sink, TTS
 from .performance import Performance
-from .embodiment import Feeling
+from .embodiment import Feeling, VocalCue
 from .leds import FEELING_LIGHTS, LightPerformance
 
 
-TAGS = frozenset({"sarcastic", "curious", "excited", "mischievously", "laughs",
-                  "sighs", "whispers", "snorts", "exhales"})
+QUIET_TAGS = frozenset({'whispers', 'sighs', 'exhales'})
+TAGS = QUIET_TAGS.union(('curious', 'snorts'), (item.value for item in VocalCue))
 
 
 def speech_text(text: str) -> str:
@@ -27,6 +27,22 @@ def speech_text(text: str) -> str:
             return match.group(0)
         return ""
     return re.sub(r"\[([^\]]*)\]", tag, text).strip()
+
+
+def voice_motion(text: str) -> tuple[bool, VocalCue | None]:
+    """Read only the leading tags retained by speech_text. Quiet overrides an accent."""
+    cue = None
+    while text.startswith('['):
+        tag, end, rest = text[1:].partition(']')
+        if not end:
+            break
+        tag = tag.lower()
+        if tag in QUIET_TAGS:
+            return True, None
+        if cue is None:
+            cue = next((item for item in VocalCue if item.value == tag), None)
+        text = rest.lstrip()
+    return False, cue
 
 
 def plain_text(text: str) -> str:
@@ -680,7 +696,7 @@ class OutputOwner:
         self._talk = 'visor'
         return True
 
-    def _start_talking(self, turn_id, cancel) -> bool:
+    def _start_talking(self, turn_id, cancel, cue=None) -> bool:
         """Talking motion for a line that began playing; True when this line now owns it."""
         if not self.speech_motion:
             return False
@@ -693,7 +709,7 @@ class OutputOwner:
                 return False
             try:
                 cancel.check()
-                self.speech_motion.start(turn_id, cancel, quiet=self._quiet_line)
+                self.speech_motion.start(turn_id, cancel, quiet=self._quiet_line, cue=cue)
             except Exception as exc:
                 self._motion_lock.release()
                 self.trace.emit('talking_motion', turn_id=turn_id, status='failed', reason=type(exc).__name__)
@@ -811,16 +827,17 @@ class OutputOwner:
                                 **({'voice': cloned.voice} if cloned else {}),
                                 **({'voice_mode': accent.mode} if accent else {}),
                                 **({'delivery': 'fortune_teller'} if fortune else {}))
+                quiet, cue = voice_motion(text)
                 synthesis_at = self.trace.clock()
                 first_pcm_at = None
                 talking_started = False
                 light_token = None
                 light_attempted = False
                 playing, talking_lock = False, threading.Lock()
-                def start_talking():
+                def start_talking(cue=None):
                     nonlocal talking_started
                     if not talking_started:
-                        talking_started = self._start_talking(turn_id, cancel)
+                        talking_started = self._start_talking(turn_id, cancel, cue)
                 gesture_worker = None
                 line_feeling = None       # The light pattern this line began in, for its receipt.
                 if performance and performance.timing == 'with_speech' and not light:
@@ -883,11 +900,11 @@ class OutputOwner:
                     with talking_lock:
                         playing = True
                         with self._resume_guard:
-                            # Only a leading, filtered delivery tag describes this whole phrase.
-                            # Keep the cue across an explicit gesture interrupting the sway.
-                            self._quiet_line = text.lower().startswith(('[whispers]', '[sighs]', '[exhales]'))
+                            # Only quiet survives an explicit gesture taking over mid-line.
+                            # A late hand-back must never replay the opening accent.
+                            self._quiet_line = quiet
                             self._line_playing = True
-                        start_talking()
+                        start_talking(None if performance or self._expressing else cue)
                 played_out = False   # The whole line played: talking motion winds down, not freezes.
                 if self.bed is not None:
                     self.bed.stop()   # One stream at a time: the think music gives way to him.

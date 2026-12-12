@@ -15,7 +15,7 @@ import math
 import random
 from types import MappingProxyType
 
-from .embodiment import Feeling
+from .embodiment import Feeling, VocalCue
 
 
 # Calibrated limits per channel. The October 10 servo-console readings (Maestro
@@ -858,10 +858,38 @@ def _feeling_lanes(current, held, neck, pitch, feeling, quiet):
     return tuple(lanes)
 
 
+def _vocal_accent(current, held, neck, pitch, cue):
+    """Two light laugh beats, or a conspiratorial pause and glance back to the listener."""
+    if cue is VocalCue.LAUGH:
+        poses = ((neck, 180, .14, 0., .06), (neck, 30, -.025, 0., .06),
+                 (neck, 125, .10, 0., .06), (neck, 0, 0., 0., .25))
+        visor = VISOR_SPEECH[0]
+    else:
+        # Glance toward the side with more travel. Never leave the ordinary sway range.
+        side = 1 if neck <= NECK_CENTER else -1
+        aside = neck + side * round(6 * NECK_PER_DEG)
+        poses = ((neck, 0, -.035, .12 * side, .28), (aside, -65, -.06, .21 * side, .22),
+                 (neck, 0, 0., 0., .35))
+        visor = 6000
+    lanes = []
+    if not set(HEAD).intersection(held):
+        at, head = dict(current), []
+        for yaw, lift, nod, tilt, dwell in poses:
+            aim = ((0, yaw), (1, HEAD_LIFT_NORMAL + lift), *head_pulses(pitch + nod, tilt).items())
+            validate_pose(dict(aim))
+            head.append(eased_head_beat(at, aim, dwell=dwell, pace=TALK_EASE))
+            at.update(aim)
+        lanes.append(tuple(head))
+    if 3 not in held:
+        lanes.append((Beat(((3, visor),), speed=14, acceleration=3, dwell=.45),
+                      Beat(((3, VISOR_OPEN),), speed=12, acceleration=3)))
+    return tuple(lanes)
+
+
 def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = None, held=frozenset(),
                   neck: int | None = None, pitch: float | None = None, rng=None,
                   flair: bool = False, quiet: bool = False,
-                  feeling: Feeling | None = None) -> tuple[tuple[Beat, ...], ...]:
+                  feeling: Feeling | None = None, cue: VocalCue | None = None) -> tuple[tuple[Beat, ...], ...]:
     """Speech lanes around stable head anchors, not interrupted poses.
 
     pitch is where the gaze had the head pitched when the reply began (looking down at a
@@ -878,6 +906,8 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
     if feeling:
         return _feeling_lanes(current, held, current[0] if neck is None else neck,
                               pitch if pitch is not None else 0., feeling, quiet)
+    if not quiet and cue in (VocalCue.LAUGH, VocalCue.MISCHIEF):
+        return _vocal_accent(current, held, current[0] if neck is None else neck, pitch or 0., cue)
     if quiet:
         held = set(held).union(ARM_HOLD)
         if neck is None:

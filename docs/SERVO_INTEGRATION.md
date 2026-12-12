@@ -6,6 +6,14 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 12: movement from voice delivery tags
+
+[Voice and body timing](EMBODIMENT_PLAN.md#voice-and-body-timing-implemented-december-12)
+uses the existing talking worker. For a tagged opening the executor leaves
+completed lanes alone while the others finish. This keeps a short head accent
+from repeating while a visor or hand finishes. Ordinary talking cycles retain
+their existing repetition. Simulated pulses only.
+
 ## December 12: emotional posture across a reply
 
 [Embodiment](EMBODIMENT_PLAN.md#emotional-posture-implemented-december-12) adds

@@ -14,7 +14,7 @@ from .adapters.maestro import Maestro, Port
 from .contracts import Cancellation, Cancelled, ProviderFailure
 from .providers import Capability
 from .dance import dance_lanes
-from .embodiment import Feeling
+from .embodiment import Feeling, VocalCue
 from .servo_poses import (throttle_parks_nowhere, POKER_TWIST, HERO_FINGERS, FINGERS_CLOSED, HAND_STEPS, LIMITS, THROTTLE, THROTTLE_HAND, HEAD, PAIRS, POKER, lifecycle_lanes, motion_profiles, base_lanes,
                           talking_lanes, idle_lanes, throttle_clear, validate_pose, pose_lanes, reflex_lanes, NAMED_POSES,
                           sentry_lanes, telepresence_wake_lanes,
@@ -56,6 +56,7 @@ class SpeechPosture:
     flair: bool = False
     quiet: bool = False
     feeling: Feeling | None = None
+    cue: VocalCue | None = None
 
 
 @dataclass(frozen=True)
@@ -419,7 +420,7 @@ class ServoOwner:
             validate_pose(current)
             lanes = (talking_lanes(current, self._talking_head_origin, self.held_channels, request.speech.neck,
                                    request.speech.pitch, self.rng, request.speech.flair, request.speech.quiet,
-                                   request.speech.feeling) if request.kind == 'talking' else
+                                   request.speech.feeling, request.speech.cue) if request.kind == 'talking' else
                      idle_lanes(current,self.rng,self.held_channels,request.idle) if request.kind == 'idle' else
                      expressive_lanes(current,request.kind,request.target,request.primitive,request.intensity,
                                       request.hold_seconds,self.held_channels,request.follow_through) if request.kind in {'attention','gesture'} else
@@ -512,7 +513,9 @@ class ServoOwner:
                     raise ProviderFailure('ServoRequestExpired')
                 for lane_id, lane in enumerate(lanes):
                     if lane_id in completed:
-                        if request.kind != 'talking' or (len(completed)==len(lanes) and lane_id not in active):
+                        # An accent happens once, even if the visor takes longer than the head.
+                        if (request.kind != 'talking' or request.speech.cue is not None
+                                or (len(completed) == len(lanes) and lane_id not in active)):
                             continue
                     if lane_id not in active:
                         beat = lane[indices[lane_id]]
@@ -901,7 +904,8 @@ class TalkingMotion:
         self.visor_only = False   # Beside a drive: only the visor moves (ServoOwner.talk_visor).
         self._finished = False
 
-    def start(self, turn_id: str, cancel: Cancellation, visor_only: bool = False, *, quiet: bool = False) -> None:
+    def start(self, turn_id: str, cancel: Cancellation, visor_only: bool = False, *,
+              quiet: bool = False, cue: VocalCue | None = None) -> None:
         self.before_start()
         if self._thread is not None:
             raise ProviderFailure('TalkingMotionAlreadyActive')
@@ -928,7 +932,13 @@ class TalkingMotion:
             index = 0
             while not self._token.event.is_set():
                 feeling = self.feeling(turn_id)
-                speech = replace(posture, feeling=feeling)
+                # A receipt-backed posture wins. Delivery tags never enter shared state.
+                accent = cue if not feeling and not quiet else None
+                if accent:
+                    feeling = accent.posture
+                # A laugh or glance gives way to restrained motion on longer phrases.
+                speech = replace(posture, feeling=feeling, cue=accent if index == 0 else None,
+                                 quiet=quiet or (accent is not None and feeling is None and index > 0))
                 if feeling and feeling.name == 'delighted':
                     if self._delight_beat == turn_id:
                         speech = replace(speech, quiet=True)

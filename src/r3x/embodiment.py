@@ -1,5 +1,6 @@
 """Transient body language owned by CoreState. No devices, timers or stored mood."""
 from dataclasses import dataclass, replace
+from enum import Enum
 from threading import Lock
 from typing import Callable, Literal
 
@@ -30,6 +31,22 @@ class Feeling:
     @property
     def restrained(self) -> bool:
         return self.name != 'delighted'
+
+
+class VocalCue(Enum):
+    """Local performance hints from explicit delivery tags, scoped to one phrase."""
+    LAUGH = 'laughs'
+    MISCHIEF = 'mischievously'
+    SARCASM = 'sarcastic'
+    EXCITEMENT = 'excited'
+
+    @property
+    def posture(self) -> Feeling | None:
+        if self is VocalCue.SARCASM:
+            return Feeling('skeptical', .8)
+        if self is VocalCue.EXCITEMENT:
+            return Feeling('delighted', .85)
+        return None
 
 
 @dataclass(frozen=True)

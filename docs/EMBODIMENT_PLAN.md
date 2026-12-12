@@ -68,6 +68,38 @@ multi-phrase reply, subtle intensity, recovery, supersession, failed playback,
 held joints, stop and restart. Live timing, visibility of each emotion,
 camera framing and microphone interference still need supervised evaluation.
 
+## Voice and body timing implemented December 12
+
+[OutputOwner](../src/r3x/output.py) reads explicit delivery tags at the start
+of each filtered speech phrase. The voice receives the tags as before. The
+body cue starts only at the playback callback. A phrase that fails before
+playback produces no tag-driven movement. There is no extra model call.
+
+| Leading tag | Performance |
+| --- | --- |
+| `[laughs]` | Two small head lifts with a lighter second beat, an opening visor and a return to the listener. |
+| `[mischievously]` | A conspiratorial pause and tilt, a small glance toward the side with more neck travel, then back to the listener. |
+| `[sarcastic]` | Hold a restrained skeptical posture at 80% strength, with hands quiet through the phrase. |
+| `[excited]` | Use the delighted posture at 85% strength. Share its one hero-hand accent per turn, even across streamed phrases. |
+
+Among consecutive leading tags, a whisper, sigh or exhale keeps movement
+quiet. Otherwise the first supported movement cue wins. Tags after spoken
+words still go to the voice. `[curious]` and `[snorts]` remain voice-only.
+The four new cues expire with the phrase. They supply no lasting feeling,
+gesture receipt or light command.
+
+An explicit performance takes priority. A gesture arriving during playback
+can cut an accent short. Giving speech motion back to the line never restarts
+the opening laugh or glance. A delivered posture takes precedence over a new
+vocal cue. Requested holds still apply, and speech beside a drive uses the
+existing visor-only path.
+
+Timing is aligned to the start of audio for a phrase. A short phrase can end
+before the planned beats finish. Longer phrases get one laugh or glance,
+then restrained talking motion. [Synthetic tests](../tests/test_vocal_motion.py)
+exercise the production speech and servo paths. The perceived alignment with
+ElevenLabs and mechanical travel remain unmeasured.
+
 ## Who decides what
 
 - The conversation model chooses meaning, addressee, deliberate gestures,
@@ -100,15 +132,12 @@ requested table inspection and an interruption. Record the intended target,
 source, age, chosen bearing, competing hold and result. Count wrong targets,
 unnecessary switches and missed opportunities separately.
 
-### 2. Coordinate performance with the voice
+### 2. Evaluate performance with the voice
 
-Extend only after the first three postures read clearly. Try a conspiratorial
-pause for mischief, two light head accents for a laugh and a quiet hold after
-a dry joke. Let the hero hand emphasize a point, the throttle hand present
-and the poker arm reveal excitement. Reserve stillness for important beats.
-Use phrase boundaries and actual playback events first. Add word timing only
-if measured synchronization warrants it. The existing model can choose a
-silent reaction. A missing smile alone says nothing about whether a joke failed.
+Compare tagged lines against untagged versions and explicit gestures. Listen
+for a laugh landing late or a glance cut short. Check whether quiet hands
+make a sarcastic reply clearer and whether excitement needs less lift. Add
+word timing only if measured synchronization warrants it.
 
 ### 3. Notice, investigate and return
 
