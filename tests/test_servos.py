@@ -595,6 +595,27 @@ class ServoTests(unittest.TestCase):
             self.assertLessEqual(abs(self.port.pose[0]-5472),7*NECK_PER_DEG+1)
             self.assertLessEqual(abs(self.port.pose[1]-HEAD_LIFT_NORMAL),160)
 
+    def test_long_speech_refreshes_face_aim_between_cycles(self):
+        from r3x.gaze import SpeakerAim
+        self.owner.start()
+        self.execute()
+        motion = TalkingMotion(self.owner)
+        aims = iter([SpeakerAim(6000, -.3), SpeakerAim(4500, .25)])
+        motion.gaze = lambda: next(aims)
+        observed = []
+        execute = self.owner.execute
+        def record(request, token):
+            observed.append((request.speech.neck, request.speech.pitch))
+            result = execute(request, token)
+            if len(observed) >= 2:
+                token.event.set()
+            return result
+        self.owner.execute = record
+        motion.start('answer', Cancellation())
+        motion._thread.join(3.)
+        motion.stop()
+        self.assertEqual(observed, [(6000, -.3), (4500, .25)])
+
     def test_quiet_delivery_keeps_arms_still_then_plain_speech_moves_them_again(self):
         from r3x.servo_poses import HEAD
         from r3x.trace import Trace

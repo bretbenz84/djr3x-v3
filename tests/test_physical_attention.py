@@ -62,6 +62,38 @@ class PhysicalMotionTests(unittest.TestCase):
             self.assertEqual(len(self.port.targets),before)
             self.assertEqual(self.robot.owner.held_channels,held)
 
+    def test_own_tilt_follows_someone_standing_up_but_requested_tilt_stays(self):
+        from r3x.servo_poses import head_pose, degrees_from_pitch
+        idle = self.robot.idle
+        receipt = self.robot.execute_pose('tilt_left', Cancellation(), 'own', hold_pose=False)
+        self.assertEqual(receipt.status, 'pulses_reached')
+        self.assertEqual(idle.mode(), 'people')
+        self.clock.wait(.6)
+        idle.face = lambda: {'neck':4300, 'y':.08, 'at':self.clock()}
+        idle._glance_at = self.clock() - 1.
+        head = dict(idle._head(self.clock(), False)[0])
+        pitch, tilt = head_pose(head)
+        self.assertLess(tilt, 0.)
+        self.assertGreater(degrees_from_pitch(pitch) - degrees_from_pitch(head_pose(self.port.pose)[0]), 10.)
+        self.assertLess(head[0], self.port.pose[0])
+        self.robot.execute_pose('tilt_right', Cancellation(), 'asked', hold_pose=True)
+        self.assertEqual(idle.mode(), 'direction')
+        self.assertTrue(self.robot.owner.holding_requested_look())
+
+    def test_gesture_waits_out_a_short_bus_transaction(self):
+        import threading
+        adapter = PhysicalGesture(self.robot)
+        adapter.start()
+        lock = self.robot.owner._lock
+        lock.acquire()
+        release = threading.Timer(.03, lock.release)
+        release.start()
+        try:
+            receipt = adapter.execute(Gesture('g', 'skeptical', 'unfocused', 'normal', self.clock()+30), Cancellation())
+            self.assertEqual(receipt.status, 'pulses_reached')
+        finally:
+            release.join()
+
     def test_gestures_return_to_start_and_do_not_touch_microphone(self):
         adapter=PhysicalGesture(self.robot);adapter.start()
         from r3x.servo_poses import GESTURE_PRIMITIVES, head_pose

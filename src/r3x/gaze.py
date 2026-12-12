@@ -9,6 +9,26 @@ from dataclasses import dataclass
 from .drive_space import image_bearing, neck_pulse
 
 MAX_GAZE_DEG = 40.
+FACE_Y = .40
+Y_DEAD = .08
+VERTICAL_HALF_FOV = 29.
+
+
+def framing_pitch(pitch, y):
+    """Correct half the vertical error, with a stronger response to standing up or sitting down."""
+    from .servo_poses import degrees_from_pitch, pitch_from_degrees
+    error = y - FACE_Y
+    if abs(error) <= Y_DEAD:
+        return pitch
+    gain = .8 if abs(error) >= .2 else .5
+    return pitch_from_degrees(degrees_from_pitch(pitch) - gain * error * 2 * VERTICAL_HALF_FOV)
+
+
+@dataclass(frozen=True)
+class SpeakerAim:
+    neck: int
+    pitch: float
+
 
 
 def addressee_neck(faces, neck_deg, speaker_id=None, speaker_direction=None):

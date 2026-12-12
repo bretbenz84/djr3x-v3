@@ -6,6 +6,17 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Couch test follow-up — December 12
+
+The owner reported that Rex kept looking down after they stood up. The
+camera trace showed a face high in the image and a self-chosen tilt during
+that interval. Three of five gesture attempts returned ServoBusy. The
+[follow-up changes](EMBODIMENT_PLAN.md#following-movement-after-the-couch-test--december-12)
+passed two overlapping blocked-I/O runs of 135 and 100 checks. The second
+includes synthetic standing, explicit holds, changing speech aim and short
+controller contention. The exact source of contention in the live run is
+unconfirmed. Repeat the couch test to measure recovery and gesture delivery.
+
 ## Returning to the listener — December 12
 
 [Reply focus](EMBODIMENT_PLAN.md#returning-to-the-listener-implemented-december-12)

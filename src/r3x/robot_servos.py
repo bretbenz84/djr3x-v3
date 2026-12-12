@@ -272,7 +272,9 @@ class RobotServos:
             self.wait(.05)
             receipt = run()
         if receipt.status == 'pulses_reached':
-            if follow or name == 'release_poses':
+            if not requested and name in ('tilt_left', 'tilt_right', 'tilt_straight'):
+                self.idle.expressive_tilt()
+            elif follow or name == 'release_poses':
                 if requested:
                     self.owner.end_requested_look()   # They asked him to look back: the search is over.
                 self.idle.look_at_people()

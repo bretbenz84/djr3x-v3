@@ -100,6 +100,24 @@ then restrained talking motion. [Synthetic tests](../tests/test_vocal_motion.py)
 exercise the production speech and servo paths. The perceived alignment with
 ElevenLabs and mechanical travel remain unmeasured.
 
+## Following movement after the couch test — December 12
+
+A self-chosen tilt now carries the lean for three seconds while idle gaze
+continues following faces. A requested pose or a deliberate directional
+look keeps its existing hold. A large framing error takes priority over
+a scheduled social glance. For a face displaced vertically by at least
+20% of frame height, Rex corrects 80% of the estimated pitch error.
+
+Talking motion checks for a fresh face at the start of each motion cycle.
+A matching face can update pitch and neck together. With no identified
+target, a single face can supply both when there is no observed voice
+direction. A later cycle without usable evidence retains its previous aim.
+This does not interrupt a cycle in progress.
+
+Gestures can wait up to 250 ms for a short servo transaction. The executor
+still checks version, expiry, cancellation and held poses. Longer conflicts
+can still reject a gesture. No command is replayed.
+
 ## Returning to the listener implemented December 12
 
 After completed audio, the next free idle phrase gives the head priority.

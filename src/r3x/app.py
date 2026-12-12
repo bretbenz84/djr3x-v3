@@ -606,7 +606,8 @@ class App:
                 session.canned = self.startup_audio.speech   # Saved lines, such as the out-of-credit notices.
                 session.model_switch = self.model_switch
                 if self.robot and camera:
-                    from .gaze import FaceTurns, addressee_neck
+                    from .gaze import FaceTurns, SpeakerAim, addressee_neck, framing_pitch
+                    from .servo_poses import HEAD_PAIR, head_pose
                     from .faces import VISIBLE_FACE_MAX_AGE
                     import random
                     turns = FaceTurns(random.Random(), trace.clock)
@@ -618,7 +619,16 @@ class App:
                         direction = getattr(current[3], 'direction', None) if current else None
                         # In a game he talks to the player whose turn it is (V2's player gaze), when he knows their face.
                         player = state.jeopardy.gaze_person() if state.jeopardy.active else None
-                        return addressee_neck(faces, self.robot.owner.neck_degrees(), player or speaker, direction)
+                        owner = self.robot.owner
+                        target = player or speaker
+                        neck = addressee_neck(faces, owner.neck_degrees(), target, direction)
+                        matches = [f for f in faces if f.get('identity') == target] if target else faces
+                        if len(matches) == 1 and (target or not direction or direction.get('status') != 'observed'):
+                            face = matches[0]
+                            if face['at'] > owner.head_moved_at + .1 and set(HEAD_PAIR) <= owner.commanded.keys():
+                                _, y, _, h = face['box']
+                                return SpeakerAim(neck, framing_pitch(head_pose(owner.commanded)[0], y + h/2))
+                        return neck
                     self.robot.talking.gaze = gaze
                     def idle_face(focus=None):
                         now = trace.clock()

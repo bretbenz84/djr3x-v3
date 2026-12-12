@@ -13,6 +13,7 @@ from typing import Callable
 from .adapters.maestro import Maestro, Port
 from .contracts import Cancellation, Cancelled, ProviderFailure
 from .providers import Capability
+from .gaze import SpeakerAim
 from .dance import dance_lanes
 from .embodiment import Feeling, VocalCue
 from .servo_poses import (throttle_parks_nowhere, POKER_TWIST, HERO_FINGERS, FINGERS_CLOSED, HAND_STEPS, LIMITS, THROTTLE, THROTTLE_HAND, HEAD, PAIRS, POKER, lifecycle_lanes, motion_profiles, base_lanes,
@@ -50,7 +51,7 @@ LINK_HICCUPS = frozenset({'SerialTimeoutException', 'MaestroShortRead'})
 
 @dataclass(frozen=True)
 class SpeechPosture:
-    """One playback's immutable gaze and body cues, shared by all its talking cycles."""
+    """Immutable gaze and body cues for one talking cycle."""
     neck: int | None = None
     pitch: float | None = None
     flair: bool = False
@@ -393,7 +394,10 @@ class ServoOwner:
             return ServoReceipt(request.request_id, status, self.version, self.clock(),
                                 self.medium, tuple(sorted(completed)), reason,
                                 changed_channels=tuple(sorted(changed)))
-        if not self._lock.acquire(blocking=False):
+        # A gesture may coincide with a short transport transaction. Wait only for
+        # ownership, never replay a move. Version, expiry and cancellation still apply.
+        wait = .25 if request.kind == 'gesture' else 0.
+        if not self._lock.acquire(timeout=wait):
             return receipt('rejected', 'ServoBusy')
         previous = self.state
         touched = set()
@@ -897,7 +901,7 @@ class TalkingMotion:
         self.result = None
         self.before_start = lambda: None
         self.after_speech = lambda: None   # A line played to its end (RobotServos: idle carries on).
-        self.gaze = None   # callable -> neck pulse toward the addressee, or None
+        self.gaze = None   # callable -> fresh SpeakerAim, initial neck pulse or None
         self.feeling = lambda turn_id: None
         self._delight_beat = None   # One hero-hand accent per turn, even across streamed phrases.
         self.flair = None  # callable -> True while pride mode is on (the state owner's voice modes)
@@ -922,22 +926,26 @@ class TalkingMotion:
             self._thread = threading.Thread(target=run_visor, name='r3x-talking-visor', daemon=True)
             self._thread.start()
             return
-        try:
-            # Look toward the person being answered; talking sway centres there.
-            neck = self.gaze() if self.gaze else None
-        except Exception:
-            neck = None
-        posture = SpeechPosture(neck, self.owner.gaze_pitch, bool(self.flair and self.flair()), quiet)
+        posture = SpeechPosture(None, self.owner.gaze_pitch, bool(self.flair and self.flair()), quiet)
         def run():
             index = 0
+            anchor = posture
             while not self._token.event.is_set():
+                try:
+                    aim = self.gaze() if self.gaze else None
+                except Exception:
+                    aim = None
+                if isinstance(aim, SpeakerAim):
+                    anchor = replace(anchor, neck=aim.neck, pitch=aim.pitch)
+                elif index == 0:
+                    anchor = replace(anchor, neck=aim)   # Direction fallback only at onset.
                 feeling = self.feeling(turn_id)
                 # A receipt-backed posture wins. Delivery tags never enter shared state.
                 accent = cue if not feeling and not quiet else None
                 if accent:
                     feeling = accent.posture
                 # A laugh or glance gives way to restrained motion on longer phrases.
-                speech = replace(posture, feeling=feeling, cue=accent if index == 0 else None,
+                speech = replace(anchor, feeling=feeling, cue=accent if index == 0 else None,
                                  quiet=quiet or (accent is not None and feeling is None and index > 0))
                 if feeling and feeling.name == 'delighted':
                     if self._delight_beat == turn_id:

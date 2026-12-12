@@ -33,6 +33,7 @@ import threading
 
 from .contracts import Cancellation, ProviderFailure
 from .drive_space import neck_pulse
+from .gaze import FACE_Y, framing_pitch
 from .peripheral import GLANCE_DEG as PERIPHERAL_DEG
 from .servo_poses import (DRIVE_HEAD, HEAD, HEAD_PAIR, HEAD_SMALL, IDLE_CHANNELS, LISTEN_DIP, LISTEN_HOLD_SECONDS,
                           LISTEN_TILT, LOOK_NECK_DEG, NECK_CENTER, THROTTLE, NECK_PER_DEG, PITCH_SMALL, TILT_SMALL,
@@ -63,11 +64,8 @@ AFTER_SPEECH_SECONDS = 6.
 PHRASE_PARTS = 3
 DIRECTION_SECONDS = 30.      # A model-chosen look lasts this long unless changed sooner.
 POSE_REST_SECONDS = 8.       # Rex's own arm pose (a reach, a visor move) stays put this long.
-FACE_Y = .40                 # Where a followed face sits in the frame (0 top, 1 bottom).
 FACE_GAIN = .5               # V2 FACE_TRACKING_CENTERING_GAIN.
 NECK_DEAD_DEG = 5.           # V2's 60 px dead zone, about this much of the wide camera.
-Y_DEAD = .08
-VERTICAL_HALF_FOV = 29.      # 16:9 frame behind the measured 45 degree horizontal half view.
 FACE_LOST_SECONDS = 4.       # Keep looking where a face just was before scanning the room.
 # Owner, October 21 (Microduck's look-around): a room look goes somewhere clearly new, and
 # about one in four comes back to straight ahead. Each move's pace is servo_poses.eased_head_beat.
@@ -161,6 +159,15 @@ class IdleMotion:
         self._anchor = {ch: commanded.get(ch, default) for ch, default in ((0, NECK_CENTER), *DRIVE_HEAD)}
         self.gaze, self._anchor_until = 'direction', now + DIRECTION_SECONDS
         self.owner.gaze_pitch = head_pose(self._anchor)[0]
+
+    def expressive_tilt(self):
+        """Carry a self-chosen cock into face following without pinning pitch or bearing."""
+        now = self.owner.clock()
+        self._cock = head_pose(self.owner.commanded)[1]
+        self._cock_until = now + 3.
+        self._cock_at = now + 10.
+        self._due['head'] = now
+        self._glance_until, self._glance_at = float('-inf'), None
 
     def posed(self, channels, own, now=None):
         """A pose just ran. Rex's own head look becomes the held direction; his own arm
@@ -268,6 +275,9 @@ class IdleMotion:
         pace = self._pace()
         stretch, still = PACE_STRETCH[pace], pace == 'still'
         engaged = focused or reply is not None or self.listening(now) or (aim is not None and aim.get('engaged', False))
+        fresh = aim is not None and aim.get('at', now) > self.owner.head_moved_at + .1
+        if fresh and (abs(aim['y'] - FACE_Y) >= .2 or abs(aim['neck'] - current[0]) >= 18 * NECK_PER_DEG):
+            engaged = True   # Reframe a large displacement before taking a social glance.
         if aim is not None:
             self._face_at = now
         if engaged:
@@ -277,7 +287,7 @@ class IdleMotion:
             self._glance_at = now + rng.uniform(*GLANCE_EVERY) * stretch
         if now < self._glance_until:
             return (), 0.          # Still looking away; drift there.
-        if aim is not None and aim.get('at', now) > self.owner.head_moved_at + .1:
+        if fresh:
             if not engaged and now >= self._glance_at and not calm and not still:
                 # Break eye contact like V2's gaze engine: 15-30 degrees aside, level or a
                 # little down, never up, with a slight cock of the head, then back.
@@ -297,12 +307,7 @@ class IdleMotion:
             if focused:
                 # A posture's pitch offset must never become the next framing baseline.
                 pitch = self.owner.gaze_pitch or 0.
-            off = aim['y'] - FACE_Y
-            if abs(off) > Y_DEAD:
-                # A face low in the frame needs the head pitched lower. The travel is
-                # asymmetric, so work in degrees above level and convert back.
-                degrees = degrees_from_pitch(pitch) - FACE_GAIN * off * 2 * VERTICAL_HALF_FOV
-                pitch = pitch_from_degrees(degrees)
+            pitch = framing_pitch(pitch, aim['y'])
             self.owner.gaze_pitch = pitch
             # Attentive listening, as a dog does: every 10-25 s the head settles into a gentle
             # cock to one side for 3-8 s, then straightens (owner, October 10: a little more tilt).
