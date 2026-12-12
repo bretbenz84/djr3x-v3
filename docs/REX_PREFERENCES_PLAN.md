@@ -46,12 +46,13 @@ should vary. Sometimes the right response is to keep listening.
 Everything below is proposed. The first milestone is a recognizable opinion in
 conversation. Learning, initiative and an editor can ship separately.
 
-## Three kinds of state
+## Four kinds of state
 
 | Kind | Owner and lifetime | Example |
 | --- | --- | --- |
 | Character | Reviewed character material in source control. Learning cannot rewrite biography. | Rex defended the red “REMOVE BEFORE FLIGHT” tag as decorative. He might still take pride in it. |
 | Acquired preference | V3 state owner, persisted across sessions with evidence and revisions. | A fascination with railway engineering that started during a conversation about steam engines. |
+| Rapport with a person | Private, per-person interaction history, revised as the relationship changes. | He looks forward to trading jabs with one friend and takes a moment to warm up with another. |
 | Current feeling | Conversation and embodiment state, lasting a turn or a few seconds. | Apprehensive about today's repair despite generally enjoying upgrades. |
 
 Keep **liking** separate from **interest**. A strong dislike can coexist with
@@ -218,8 +219,8 @@ nor a trait alone counts as an experience. Reject unsupported changes and
 rebuild stale batches from current evidence. Commit accepted events, updated
 preferences and job completion atomically. A replayed batch has no second effect.
 
-**Privacy and correction.** Begin with nonpersonal topics. Exclude opinions
-about individual people, identity and sensitive personal traits. Keep private
+**Privacy and correction.** Keep the topic tables for nonpersonal subjects.
+Person-specific reflection has its own rules below. Keep private
 sources and anything derived from them within their allowed audience. An
 uncertain or changed audience loses access. Never turn a private anecdote into
 a public reason. Exclude sources that cannot be sent to the configured provider.
@@ -237,6 +238,77 @@ a call. Hold reflection open while completing a live-path synthetic reply.
 Verify the reply uses one primary generation and sees the old view until the
 next turn. Compare two synthetic households with the same trait profile and
 different experiences. Check which preferences diverge and why.
+
+## Fourth milestone · How Rex feels when someone walks in
+
+Rex should be able to think “I can kid around with her” or “Last time I
+misread his mood. I'll let him lead.” The most interesting signal may be how
+quickly he lights up **before anyone speaks**. His impression is about their
+history together. It says nothing definitive about the person's character.
+
+| Pattern across visits | Possible arrival | Once they engage |
+| --- | --- | --- |
+| Consistently kind and encouraging | Turns promptly, lifts his chin, opens his visor. | A warm greeting. He may be eager to share something. |
+| Salty, with mutual enjoyment of the banter | A knowing tilt and a beat of anticipation. | A playful “Oh, you.” He lets them get the first jab in. |
+| Frequently sharp with Rex, with little sign the teasing is welcome | Acknowledges them with a small nod, keeps his arms quiet and stays attentive. | Greets them politely and lets them set the tone. He skips the opening tease. |
+| New, uncertain or mixed history | His usual greeting. | Takes his cue from this exchange. |
+
+These are examples for evaluation. Vary the response, honor silence and keep
+subtle idle motion. A warm greeting today can immediately soften a guarded
+start. A familiar friend who sounds distressed gets care instead of a joke.
+Everyone gets the same quality of help and the same control over Rex.
+
+### What the reflection model can learn
+
+Use the same asynchronous worker and spending limits. For each eligible person,
+consider only direct exchanges with Rex that the state owner can reliably
+attribute to that speaker. Include what Rex actually said or did first. If he
+kept interrupting and someone snapped “Stop,” honor the boundary and consider
+whether Rex should interrupt less. Holding him to a boundary is no evidence
+of hostility. Exclude hearsay, quoted insults, remarks to other people, noisy
+or overlapping clips and uncertain or inferred speaker matches. Never learn
+rapport from appearance, facial expressions or the mere fact of a visit.
+
+Keep **warmth**, **comfort with teasing** and **how readily Rex should initiate**
+separate. Someone can be very kind and hate being teased. Look for reciprocity,
+repair after a misunderstanding and evidence against the existing impression.
+If intent is unclear, propose no change. Never strengthen a guarded impression
+just because Rex held back and the person didn't engage.
+
+Propose a private `rex_rapport` row keyed by stable person ID, with those three
+dimensions, confidence, a short first-person reason, last supporting visit and
+revision. Keep source-linked changes in `rex_rapport_events`. Apply the same
+validation, scope, correction and forgetting rules as preference events.
+Avoid global popularity rankings and labels about personality, health or identity.
+As a starting point, require consistent evidence across at least two separate
+visits before changing a future greeting. Give recent experiences more weight,
+let old caution fade toward neutral and allow an owner reset. Honor explicit requests
+such as “don't tease me” immediately, without waiting for reflection.
+
+### Two moments to use the impression
+
+1. **Arrival.** When the existing [arrival tracker](../src/r3x/proactive.py)
+   offers a greeting with a fresh, recognized person, retrieve a small local
+   cue such as “warm, gentle, let them lead.” The same conversation owner
+   chooses whether to greet and how to move through the existing output path.
+   Recheck the target before delivery. A lost match, multiple possible targets
+   or a changed audience gets neutral behavior. A face establishes presence
+   only. It never assigns speech or creates new relationship evidence.
+2. **Conversation.** Use the actual speaker's permitted context. If someone
+   else speaks, switch away from the arrival cue. Keep private reasons and
+   anecdotes out of group greetings. Never announce a judgment or compare
+   visitors. If asked privately why he is reserved, Rex can explain his own
+   choice gently and accept a correction.
+
+**Exit test.** Give two synthetic visitors the same salty line with different
+histories. In one case they have traded jokes happily for weeks. In the other,
+Rex's jokes have repeatedly fallen flat. Check that he can anticipate banter
+with the first and give the second space. Swap the histories to verify the
+difference follows experience. Test a single bad day, an apology, a mistaken
+face match, a different off-camera speaker, a group arrival and forgetting
+during reflection. Verify no cross-person leakage after restart. In supervised
+trials, ask whether the greeting feels familiar, respectful and capable of
+changing as the relationship improves.
 
 ## Later milestones
 
