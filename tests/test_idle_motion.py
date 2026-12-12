@@ -298,7 +298,7 @@ class IdleTests(unittest.TestCase):
     def test_room_looks_go_somewhere_new_and_sometimes_straight_ahead(self):
         self.execute('startup')
         looks=[]
-        for _ in range(2400):
+        for _ in range(3600):   # Sample half an hour at the slower scan pace.
             self.clock.wait(.5)
             targets,_=self.idle._head(self.clock(),False)
             if targets:looks.append(dict(targets)[0])
@@ -502,6 +502,44 @@ class IdleTests(unittest.TestCase):
         self.idle.tick(False)
         self.assertIsNone(self.idle._thread)
 
+    def test_quiet_idle_head_keeps_moving_while_arms_take_turns(self):
+        self.execute('startup')
+        phrases = self.run_scheduler(120.)
+        head = hero = throttle = head_alone = 0
+        for _, moved in phrases:
+            self.assertFalse(4 in moved and 8 in moved)
+            head += 0 in moved
+            hero += 4 in moved
+            throttle += 8 in moved
+            head_alone += 0 in moved and not moved.intersection({4, 6, 8})
+        self.assertGreater(head, hero + throttle)
+        self.assertGreater(head_alone, 5)
+
+    def test_a_long_reply_wait_softens_the_listening_lean_without_looking_away(self):
+        from r3x.servo_poses import head_pose, head_reframes
+        self.execute('startup')
+        start = self.clock()
+        self.idle.waiting_since = lambda: start
+        self.idle.listen()
+        targets, _ = self.idle._head(start, True)
+        self.owner.commanded.update(dict(targets))
+        lean = head_pose(self.owner.commanded)[1]
+        self.clock.wait(4.)
+        lifts = set()
+        for _ in range(6):
+            targets, _ = self.idle._head(self.clock(), True)
+            self.assertFalse(head_reframes(self.owner.commanded, targets))
+            self.assertEqual(dict(targets)[0], self.owner.commanded[0])
+            self.owner.commanded.update(dict(targets))
+            lifts.add(dict(targets)[1])
+            tilt = head_pose(self.owner.commanded)[1]
+            self.assertGreater(tilt * lean, 0.)
+            self.assertLess(abs(tilt), abs(lean))
+            self.clock.wait(1.)
+        self.assertGreater(len(lifts), 2)
+        self.idle.waiting_since = lambda: None
+        self.assertEqual(self.idle._head(self.clock(), True)[0], ())
+
     def test_calm_keeps_the_view_settled_and_the_array_still(self):
         # While Rex listens for a reply or works on one, idle life continues without
         # view-changing head moves or microphone-arm swings.
@@ -600,7 +638,7 @@ class IdleTests(unittest.TestCase):
             targets,_=self.idle._head(self.clock(),False)
             if targets:looks.append(dict(targets))
         self.assertGreater(len(looks),10)
-        self.assertLess(len(looks),40)            # A look every 6-13 seconds, drifting in between.
+        self.assertLessEqual(len(looks),20)       # At least ten seconds between room looks.
         self.assertGreater(max(h[0] for h in looks)-min(h[0] for h in looks),2500)   # Left and right.
         self.assertGreater(max(h[2] for h in looks)-min(h[2] for h in looks),400)    # Up and down.
         self.assertTrue(all(abs(h[0]-NECK_CENTER)<=35*NECK_PER_DEG+1 for h in looks))

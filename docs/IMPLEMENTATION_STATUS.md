@@ -6,6 +6,15 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Quiet movement and thinking — December 12
+
+[Idle rhythm and thinking](EMBODIMENT_PLAN.md#quiet-movement-and-thinking-implemented-december-12)
+keep small head moves frequent, stagger reaching arms and reduce spontaneous
+scans. All 197 focused blocked-I/O checks passed on the final run. One
+simulated wake stretch took the direct route on an earlier run and passed
+in isolation and on rerun. Startup logic was unchanged. Synthetic replies,
+fake clocks and pulse simulation only. Live timing and noise remain unverified.
+
 ## Peripheral attention — December 12
 
 [Stages 4A and 4B](EMBODIMENT_PLAN.md#peripheral-attention-implemented-december-12)

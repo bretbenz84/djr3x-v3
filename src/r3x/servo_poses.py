@@ -1396,8 +1396,8 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
             def drift(start):
                 # A small wander from where the head is, inside the camera's settled view.
                 pitch, tilt = head_pose(start)
-                moved = ((0, clamp(0, start[0] + rng.randint(-380, 380))),
-                         (1, clamp(1, start[1] + rng.randint(-110, 110))),
+                moved = ((0, clamp(0, start[0] + rng.randint(-110, 110))),
+                         (1, clamp(1, start[1] + rng.randint(-70, 70))),
                          *head_pulses(pitch + rng.uniform(-.05, .05), tilt + rng.uniform(-.08, .08)).items())
                 return eased_head_beat(start, moved)
             if phrase.head:

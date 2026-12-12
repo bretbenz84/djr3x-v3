@@ -6,6 +6,15 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 12: quieter arms and an active head
+
+[Idle rhythm and thinking](EMBODIMENT_PLAN.md#quiet-movement-and-thinking-implemented-december-12)
+supersede the earlier scan and idle intervals below. At normal pace the
+hero arm comes due every 5–10 seconds after speech energy fades. The
+throttle moves every 4–8 seconds within a bout and rests for 18–35 seconds.
+The poker arm rests 25–50 seconds between bouts. Head drift is smaller
+and more frequent. The listening cue retains priority over the thinking tilt.
+
 ## December 12: movement from voice delivery tags
 
 [Voice and body timing](EMBODIMENT_PLAN.md#voice-and-body-timing-implemented-december-12)

@@ -100,6 +100,27 @@ then restrained talking motion. [Synthetic tests](../tests/test_vocal_motion.py)
 exercise the production speech and servo paths. The perceived alignment with
 ElevenLabs and mechanical travel remain unmeasured.
 
+## Quiet movement and thinking implemented December 12
+
+When the arms settle, the head keeps moving. At normal idle the head
+comes due every 0.75–1.4 seconds. Small drifts use less neck travel.
+A part coming due means it can join the next free movement, so a longer
+phrase can delay it. After the energy of speech fades, the hero and
+throttle arms take separate turns. The poker arm keeps its flowing sway
+with longer rests between bouts. There is no scheduled whole-body freeze.
+
+Unprompted room scans now come due every 10–18 seconds at normal pace,
+with social glances away every 7–13 seconds. Fresh peripheral activity
+still has its own priority. Someone speaking, an explicit hold, camera
+settling or other work can still interrupt idle motion.
+
+While Rex waits for the first model output on a person's turn, a long
+wait can soften the listening tilt on the same side, with tiny variations
+in lift. The cue requires at least one second of waiting and yields to
+the existing three-second listening pose. It keeps the neck bearing and
+ends on the first output, failure or cancellation. No extra call or delay
+is added. Check the rhythm and microphone impact on Rex before tuning.
+
 ## Peripheral attention implemented December 12
 
 For example, a dog appears on Rex’s left while the room is quiet. If the

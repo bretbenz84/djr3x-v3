@@ -9,7 +9,7 @@ between phrases. The head belongs to the gaze:
 - following people (the default): it keeps the nearest face in view with V2's
   proportional centring (gain 0.5 and a dead zone, hardware/servos.py at fb96f08), framed
   in the upper part of the picture so the camera sees the person and not only their face,
-  and breaks eye contact with a side glance every 4-10 s (V2's gaze engine). The owner
+  and breaks eye contact with a side glance every 7-13 s (V2's gaze engine). The owner
   found V2's constant tracking creepy.
 - a fresh peripheral cue can borrow the head for one brief look between exchanges.
   A completed glance returns toward the previous heading unless higher priority work intervenes.
@@ -41,23 +41,21 @@ from .servos import ServoRequest
 
 # Seconds between one part's moves. An arm moves all of its joints together (owner,
 # October 12), so each arm is one part.
-# Owner, October 12: idle read as frozen with a small move now and then; it should sit
-# between that and the lively talking motion, so the arms come round about twice as often.
-# Owner, October 13: the poker arm sways like a cat's tail. During a bout it is due in every
-# phrase (half a sway each, servo_poses.poker_tail) and takes one of its three parts.
-PART_SECONDS = {'head': (1.2, 2.8), 'visor': (4., 9.), 'hero': (2.5, 6.), 'poker': (0., 0.),
-                'throttle': (3., 7.)}
+# The head keeps a short rhythm while the arms rest independently. During a bout
+# the poker arm still sways in each phrase so its tail motion stays continuous.
+PART_SECONDS = {'head': (.75, 1.4), 'visor': (4., 9.), 'hero': (5., 10.), 'poker': (0., 0.),
+                'throttle': (4., 8.)}
 # The hero arm's shoulder joins its move at most this often: it carries the microphone
 # array, and each swing invalidates the bearing and the voice-learning hold.
 SWING_SECONDS = (30., 60.)
 # Owner, October 13 (later): constant swaying was too much. The tail sways back and forth
 # for a bout, settles back to its awake pose, rests still, then sways again.
 TAIL_SWAY_SECONDS = (10., 25.)
-TAIL_REST_SECONDS = (15., 40.)
+TAIL_REST_SECONDS = (25., 50.)
 # Owner, October 21: the throttle arm held half-raised looks like a person straining. It moves
 # in short bouts (between bouts it was the old 5-11 s rhythm), then lowers and rests.
 THROTTLE_BOUT_MOVES = (1, 3)
-THROTTLE_REST_SECONDS = (10., 25.)
+THROTTLE_REST_SECONDS = (18., 35.)
 # Owner, October 21: when a line ended every arm froze for seconds; it read as alive, then
 # suddenly not. The arms run on, then idle carries the liveliness of talking and lets it fade:
 # energy 1 as speech ends, e^(-t/AFTER_SPEECH_SECONDS) after, shortening part rhythms and moves.
@@ -75,11 +73,10 @@ FACE_LOST_SECONDS = 4.       # Keep looking where a face just was before scannin
 # about one in four comes back to straight ahead. Each move's pace is servo_poses.eased_head_beat.
 SCAN_APART_DEG = 12.
 SCAN_CENTRE_CHANCE = .25
-# Owner, the same evening on the robot: fluid, but hardly looking around. Glances away from
-# a face came every 7-16 s and went 12-24 degrees; room looks every 6-13 s.
-GLANCE_EVERY = (4., 10.)
+# Leave more room for actual peripheral activity between spontaneous looks.
+GLANCE_EVERY = (7., 13.)
 GLANCE_DEG = (15., 30.)
-SCAN_EVERY = (3.5, 7.)
+SCAN_EVERY = (10., 18.)
 # Owner, December 5: a person can ask him to fidget less (conversation_settings idle_motion). Each
 # level stretches the waits between idle moves, glances and room looks, and the rests of the poker
 # and throttle arms; still moves no arm or visor and keeps the head on people, without glances or
@@ -96,6 +93,7 @@ class IdleMotion:
         self.busy = lambda: False  # True while talking motion owns the servos: idle never competes with it.
         self.feeling = lambda: None  # Read-only view of the last delivered expression.
         self.pace = lambda: 'normal'   # The level a person set (PACE_STRETCH), read from the state owner.
+        self.waiting_since = lambda: None   # Start of the current wait for the first reply output.
         self.peripheral = None
         self.may_glance = lambda now: True
         self._return_look = None
@@ -209,6 +207,19 @@ class IdleMotion:
 
     def _head(self, now, calm):
         """The gaze's head targets, cocked while he shows he heard (listen)."""
+        waiting = self.waiting_since() if calm else None
+        if (waiting is not None and now - waiting >= 1. and not self.listening(now)
+                and self.mode(now) == 'people' and not self.owner.holding_requested_look()
+                and set(HEAD).issubset(self.owner.commanded)):
+            # Ease out of the listening cock on the same side. Keep the neck aimed
+            # and vary lift slightly even on a long wait. Never accumulate tilt.
+            pose = self.owner.commanded
+            pitch, tilt = head_pose(pose)
+            lean = math.copysign(self.rng.uniform(.13, .18), tilt)
+            tilt += max(-.1, min(.1, lean - tilt))
+            step = self.rng.randint(25, 60)
+            lift = pose[1] + (step if pose[1] <= dict(DRIVE_HEAD)[1] else -step)
+            return ((0, pose[0]), (1, lift), *head_pulses(pitch, tilt).items()), 0.
         targets, dwell = self._gaze(now, calm)
         if not self.listening(now):
             return targets, dwell
@@ -389,7 +400,15 @@ class IdleMotion:
                      and not held.intersection(IDLE_CHANNELS[part]) and (pace != 'still' or part == 'head'))
         if not due:
             return None
-        chosen = [part for _, part in due[:PHRASE_PARTS + round(energy)]]   # One more just after speech.
+        chosen = []
+        for _, part in due:
+            # After the speech run-on, stagger the two reaching arms. Keep the
+            # continuous tail sway independent. Deferred parts retain their due time.
+            if energy < .5 and part in ('hero', 'throttle') and ('hero' in chosen or 'throttle' in chosen):
+                continue
+            chosen.append(part)
+            if len(chosen) >= PHRASE_PARTS + round(energy):
+                break
         # The array stays put while Rex listens or works, and while a person has told him to keep his arms still.
         swing = ('hero' in chosen and now >= self._swing_at and not calm
                  and not getattr(self.owner, 'hold_until_released', False))
@@ -404,7 +423,11 @@ class IdleMotion:
         for part in chosen:
             parts.append((part, round(wait, 2)))
             wait += self.rng.uniform(.2, .8) * (1 - .6 * energy)
-            self._due[part] = now + self.rng.uniform(*PART_SECONDS[part]) * (1 - .7 * energy) * (
+            # Keep the original brisk arm timing as a line trails off.
+            span = PART_SECONDS[part]
+            if energy >= .5:
+                span = {'hero': (2.5, 6.), 'throttle': (3., 7.)}.get(part, span)
+            self._due[part] = now + self.rng.uniform(*span) * (1 - .7 * energy) * (
                 1. if part == 'head' else stretch)   # The head keeps following people at its own pace.
         if feeling and 'head' in chosen:
             self._due['head'] = min(self._due['head'], now + 1.)

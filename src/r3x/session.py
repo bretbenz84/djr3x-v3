@@ -362,6 +362,7 @@ class Session:
         self._capture_end = float("inf")
         self.proactive_hold_until = float("-inf")
         self.last_interaction_at = float("-inf")
+        self.reply_wait_since = None
         self.last_look_at = float("-inf")   # Latest camera look (inspection), his or asked for.
         self._look_kept_turn = None   # The turn that pointed the head where a person asked.
         self._look_kept_after = LOOK_HOLD_SECONDS   # How long that look holds once he has answered.
@@ -2334,11 +2335,15 @@ class Session:
             def generate(request):
                 nonlocal first_token_at, first_output_at, generated
                 calls = []
-                stream = self.brain.reply(request, cancel)
+                stream = None
+                if not opportunity and first_output_at is None:
+                    self.reply_wait_since = self.trace.clock()
                 try:
+                    stream = self.brain.reply(request, cancel)
                     for delta in stream:
                         cancel.check()
                         if first_output_at is None:
+                            self.reply_wait_since = None
                             # Prose or a finished tool call, whichever comes first. 170 of 205
                             # recent replies went through a tool and had no model timing at all.
                             first_output_at = self.trace.clock()
@@ -2402,6 +2407,7 @@ class Session:
                     if calls and generated.strip():raise ProviderFailure("SpeechToolProtocolViolation")
                     return calls
                 finally:
+                    self.reply_wait_since = None
                     close = getattr(stream, "close", None)
                     if close:
                         close()

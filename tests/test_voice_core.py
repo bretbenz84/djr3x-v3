@@ -47,6 +47,20 @@ class CoreTests(unittest.TestCase):
     def turn(self, text="I'm going camping tomorrow."):
         return self.session.process_turn(self.capture, Transcript(text, -.01, True), self.session.revision)
 
+    def test_thinking_cue_ends_at_first_output_or_empty_stream(self):
+        session = self.setup_core()
+        seen = []
+        def reply(snapshot, cancel):
+            seen.append(session.reply_wait_since)
+            yield "I can imagine that."
+            seen.append(session.reply_wait_since)
+        self.brain.reply = reply
+        self.turn()
+        self.assertEqual(seen, [100., None])
+        self.brain.reply = lambda snapshot, cancel: iter(())
+        self.turn()
+        self.assertIsNone(session.reply_wait_since)
+
     def test_original_utterance_one_generation_and_delivered_history(self):
         self.setup_core()
         result = self.turn()

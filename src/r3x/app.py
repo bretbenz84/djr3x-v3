@@ -601,6 +601,8 @@ class App:
                     state.photo_memory.start()
                 perception = Perception(asr,encoder,trace,camera,direction)
                 session = Session(session_id, brain, output, trace, state=state)
+                if output.robot:
+                    output.robot.idle.waiting_since = lambda: session.reply_wait_since
                 session.canned = self.startup_audio.speech   # Saved lines, such as the out-of-credit notices.
                 session.model_switch = self.model_switch
                 if self.robot and camera:
