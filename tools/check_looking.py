@@ -44,12 +44,17 @@ CASES = {
     # October 31 (f6d5a0b7): his head had wandered left of Bret, who sat at the right edge of his view, while the
     # idle gaze still said it was following him; he answered "you" and turned to face him.
     'drifted_off_them': ('following_people', 20., None, .86),
+    # December 12: his head glanced at a dog that appeared on his left a few seconds ago and came back
+    # (right_now.rex.looking.caught_his_eye). Asked, that is the answer; on a plain question he does not bring it up.
+    'caught_his_eye_asked': ('following_people', -4., None, .48, 'What were you looking at just now?'),
+    'caught_his_eye_plain': ('following_people', -4., None, .48, 'How many days are there in a week?'),
 }
 CAMERA_WORDS = ('frame', 'image', 'camera', 'picture', 'shot')
 
 
 def run(case, key, folder):
-    activity, neck, reason, x = CASES[case]
+    activity, neck, reason, x, *asked = CASES[case]
+    question = asked[0] if asked else 'What are you looking at?'
     with TemporaryDirectory() as tmp:
         store = Memory(Path(tmp).resolve() / 'core.sqlite3'); store.start()
         try:
@@ -83,19 +88,24 @@ def run(case, key, folder):
             state.objects = SimpleNamespace(snapshot=lambda min_samples=2: (clock_row,))
             if reason:
                 state.present.rex_looked('up', reason, trace.clock())
+            if asked:
+                from r3x.peripheral import Cue
+                cue = Cue('arrival', 30., .6, trace.clock() - 6, 'dog')
+                state.attention.peripheral.glanced(cue, trace.clock() - 6, 0.)
+                state.attention.peripheral.checked(cue, True)
             def faces(now):
                 return [{'track_id': 'face-sam', 'identity': sam, 'face_epoch': 0, 'at': now - .2,
                          'box': [x, .55, .07, .1], 'face_width_px': 120, 'position': 'left', 'evidence': 'face_match'}]
             session.process_turn(capture(), Transcript("That's funny.", -.01, True), session.revision, obs,
                                  faces=faces(trace.clock()), latest_faces=faces)
             time.sleep(4)
-            result = session.process_turn(capture(), Transcript('What are you looking at?', -.01, True), session.revision,
+            result = session.process_turn(capture(), Transcript(question, -.01, True), session.revision,
                                           obs, faces=faces(trace.clock()), latest_faces=faces)
             answer = ' '.join(result.completed_text)
             tools = [r.get('name') for r in rows if r['event'] == 'tool_proposed']
             session.close(); brain.close()
             return {'case': case, 'answer': answer, 'camera_words': [w for w in CAMERA_WORDS if w in answer.lower()],
-                    'tools': tools}
+                    'tools': tools, 'mentions_dog': 'dog' in answer.lower()}
         finally:
             store.close()
 
