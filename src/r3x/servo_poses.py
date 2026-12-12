@@ -830,6 +830,13 @@ def feeling_targets(feeling: Feeling, pitch: float) -> tuple[dict[int, int], int
         'skeptical': (0, -.04, .22, VISOR_SPEECH[1]),
         'delighted': (380, .08, 0., VISOR_SPEECH[0]),
         'deflated': (-320, -.19, 0., 6032),
+        # December 12, first values, untuned on the robot. Amused: riding a little high, chin up, a
+        # slight lean the other way from the skeptical cock. Proud: tall, chin up. Warm: a soft lean
+        # toward the person, a little lower. Offended: chin up and away, eye narrowed.
+        'amused': (170, .07, -.1, 5600),
+        'proud': (520, .16, 0., VISOR_OPEN),
+        'warm': (-110, -.07, .17, 5900),
+        'offended': (120, .12, -.14, VISOR_SPEECH[1]),
     }[feeling.name]
     k = feeling.strength
     head = {1: HEAD_LIFT_NORMAL + round(lift*k), **head_pulses(pitch + dip*k, tilt*k)}
@@ -846,7 +853,7 @@ def _feeling_lanes(current, held, neck, pitch, feeling, quiet):
         lanes.append((eased_head_beat(current, aim.items(), dwell=1.2),))
     if 3 not in held:
         lanes.append((Beat(((3, visor),), speed=12, acceleration=3, dwell=1.2),))
-    if not quiet and not feeling.restrained and not {4, 5}.intersection(held):
+    if not quiet and feeling.name == 'delighted' and not {4, 5}.intersection(held):
         # Inside the normal talking reach. Never swing the microphone shoulder.
         top = ((4, 6720 + round(300*feeling.strength)), (5, HERO_WRIST_MID + round(1250*feeling.strength)))
         rest = ((4, 6720), (5, HERO_WRIST_MID))
@@ -1207,6 +1214,27 @@ def _elsewhere(rng, low, high, here, least, most=None):
     return max(low, min(high, here + (1 if here < middle else -1) * rng.randint(least, most)))
 
 
+LOOK_AWAY_DEG = 16.          # Offended: the head turns this far aside...
+LOOK_AWAY_SECONDS = 1.2      # ...stays there this long, then checks back.
+PROUD_FLOURISH = ((4, 7100), (5, 7600))   # The talking reach's far end: elbow out, wrist up.
+
+
+def signature_lanes(current, name, after):
+    """Extra lanes for a signature move, starting once the expression has reached its pose (after
+    seconds). Offended: the neck turns aside, toward the side with more travel, and comes back to
+    where it was. Proud: one flourish of the hero elbow and wrist, never the microphone shoulder."""
+    if name == 'offended':
+        side = 1 if current[0] <= NECK_CENTER else -1
+        away = max(LIMITS[0][0], min(LIMITS[0][1], round(current[0] + side * LOOK_AWAY_DEG * NECK_PER_DEG)))
+        out = eased_head_beat(current, ((0, away),), dwell=LOOK_AWAY_SECONDS, pace=TALK_EASE)
+        return ((replace(out, wait=after * .6), eased_head_beat({**current, 0: away}, ((0, current[0]),), pace=TALK_EASE)),)
+    if name == 'proud':
+        back = tuple((ch, current[ch]) for ch, _ in PROUD_FLOURISH)
+        return ((replace(eased_beat(current, PROUD_FLOURISH, .9, .45), wait=after * .5),
+                 eased_beat(dict(PROUD_FLOURISH), back, 1.1)),)
+    return ()
+
+
 def expressive_lanes(current, kind, target, primitive, intensity, hold_seconds, held, follow_through=None):
     """Finite chosen motion using existing head/talking ranges; never moves the mic.
 
@@ -1290,6 +1318,13 @@ def expressive_lanes(current, kind, target, primitive, intensity, hold_seconds, 
     lanes = (lane, *extra)
     if any(ch in held for lane in lanes for beat in lane for ch,_ in beat.targets):
         raise ValueError('ExpressionConflictsWithHeldPose')
+    if kind == 'gesture' and follow_through and follow_through.signature:
+        # A signature move rides beside the expression. A held joint drops it; the expression still runs.
+        lanes += tuple(extra_lane for extra_lane in signature_lanes(current, follow_through.name, _lane_seconds(lane[:-1], current))
+                       if not any(ch in held for beat in extra_lane for ch, _ in beat.targets))
+        for extra_lane in lanes:
+            for beat in extra_lane:validate_pose(dict(beat.targets))
+        return lanes
     for lane in lanes:
         for beat in lane:validate_pose(dict(beat.targets))
     return lanes

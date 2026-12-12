@@ -79,6 +79,72 @@ class ConversationTests(test_memory_core.MemoryFixture):
         self.session.cancel()
         self.assertIsNone(self.state.embodiment.sample())
 
+    def sent(self, since, channel):
+        """Targets the board was sent for one channel since a packet count."""
+        out = []
+        for packet in self.port.packets[since:]:
+            if packet[0] == 0x84 and packet[1] == channel:
+                out.append(packet[2] + 128 * packet[3])
+            elif packet[0] == 0x9F and packet[2] <= channel < packet[2] + packet[1]:
+                i = channel - packet[2]
+                out.append(packet[3 + i*2] + 128 * packet[4 + i*2])
+        return out
+
+    def test_laugh_pride_and_sympathy_each_leave_their_own_posture(self):
+        self.setup_physical()
+        idle = self.robot.idle
+        idle.feeling = self.state.embodiment.sample
+        seen = {}
+        for primitive, name in (('laugh', 'amused'), ('proud', 'proud'), ('sympathetic', 'warm')):
+            reply = self.request(primitive)
+            self.assertEqual(reply.gestures[0]['status'], 'pulses_reached', primitive)
+            self.assertEqual(self.state.embodiment.sample().name, name)
+            idle._due.update(dict.fromkeys(('head', 'visor', 'hero', 'poker', 'throttle'), 0.))
+            phrase = idle._compose(self.state.trace.clock(), False)
+            seen[name] = (dict(phrase.head)[1], round(head_pose(dict(phrase.head))[1], 2), phrase.feeling_visor,
+                          set(dict(phrase.parts)))
+        self.assertGreater(seen['proud'][0], seen['amused'][0])          # Proud stands tallest.
+        self.assertLess(seen['warm'][0], HEAD_LIFT_NORMAL)               # Warm settles a little lower...
+        self.assertGreater(seen['warm'][1], .1)                          # ...leaning toward the person.
+        self.assertLess(seen['amused'][1], 0.)                           # Amused leans the other way.
+        self.assertEqual(seen['warm'][3], {'head', 'visor'})             # Arms rest for a warm moment.
+        self.assertEqual(len({row[:3] for row in seen.values()}), 3)
+
+    def test_offence_looks_away_and_checks_back_once_then_only_glares(self):
+        self.setup_physical()
+        neck = self.port.pose[0]
+        before = len(self.port.packets)
+        reply = self.request('angry')
+        self.assertEqual(reply.gestures[0]['status'], 'pulses_reached')
+        necks = self.sent(before, 0)
+        self.assertGreater(max(abs(value - neck) for value in necks), 1000)   # About 16 degrees aside...
+        self.assertEqual(self.port.pose[0], neck)                             # ...and back to the listener.
+        self.assertEqual(self.state.embodiment.sample().name, 'offended')
+        self.state.trace.at += 30
+        before = len(self.port.packets)
+        reply = self.request('angry')
+        self.assertEqual(reply.gestures[0]['status'], 'pulses_reached')
+        self.assertFalse([value for value in self.sent(before, 0) if abs(value - neck) > 500])
+        rows = [(row['name'], row['status']) for row in self.state.trace.rows if row['event'] == 'mannerism']
+        self.assertEqual(rows, [('offended', 'sent_with_gesture'), ('offended', 'too_soon')])
+
+    def test_pride_flourishes_the_hero_hand_unless_small_or_the_arm_is_held(self):
+        self.setup_physical()
+        wrist = self.port.pose[5]
+        before = len(self.port.packets)
+        self.assertEqual(self.request('proud', 'subtle').gestures[0]['status'], 'pulses_reached')
+        self.assertFalse(self.sent(before, 5))                                # A small passing pride: no flourish.
+        before = len(self.port.packets)
+        self.assertEqual(self.request('proud').gestures[0]['status'], 'pulses_reached')
+        self.assertIn(7600, self.sent(before, 5))
+        self.assertEqual(self.port.pose[5], wrist)
+        self.assertFalse(self.sent(before, 7))                                # Never the microphone shoulder.
+        self.state.trace.at += 400
+        self.robot.owner.held_channels.add(5)
+        before = len(self.port.packets)
+        self.assertEqual(self.request('proud').gestures[0]['status'], 'pulses_reached')   # The expression still runs.
+        self.assertFalse(self.sent(before, 5))
+
     def test_a_new_session_clears_recovery_even_if_the_core_is_reused(self):
         from r3x.session import Session
         self.setup_physical()

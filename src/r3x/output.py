@@ -424,7 +424,8 @@ class OutputOwner:
             motion_cancel = Cancellation(guard=gesture_allowed)
             if self.embodiment:
                 version = self.embodiment.begin_gesture(turn_id)
-                gesture = replace(gesture, follow_through=Feeling.for_gesture(gesture.primitive, gesture.intensity))
+                gesture = replace(gesture, follow_through=self.embodiment.signature(
+                    Feeling.for_gesture(gesture.primitive, gesture.intensity)))
             receipt = self.gestures.execute(gesture, motion_cancel)
             motion_cancel.check()
             cancel.check()

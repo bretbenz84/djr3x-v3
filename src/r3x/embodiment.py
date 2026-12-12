@@ -10,27 +10,32 @@ RECOVERY_SECONDS = 4.
 MAX_SECONDS = 45.  # A stalled output worker cannot keep a posture indefinitely.
 
 
+# The model's gesture and the feeling that stays on the body after it (the gesture itself is
+# servo_poses.HEAD_EXPRESSIONS). December 12 replay of 278 sessions: skeptical was 104 of 171
+# lasting postures and laugh, his second most used gesture, left nothing behind.
+FOLLOW_THROUGH = {'skeptical': 'skeptical', 'wiggle': 'delighted', 'deflated': 'deflated', 'laugh': 'amused',
+                  'proud': 'proud', 'sympathetic': 'warm', 'angry': 'offended'}
+RESTRAINED = frozenset({'skeptical', 'deflated', 'warm', 'offended'})   # The arms rest while it shows.
+# Signature moves ride on a gesture the model chose, at normal size only, and not again this soon:
+# offended looks away and checks back; proud adds one flourish of the hero hand.
+SIGNATURE_GAP = {'offended': 180., 'proud': 240.}
+
+
 @dataclass(frozen=True)
 class Feeling:
-    name: Literal['skeptical', 'delighted', 'deflated']
+    name: Literal['skeptical', 'delighted', 'deflated', 'amused', 'proud', 'warm', 'offended']
     strength: float
+    signature: bool = False
 
     @classmethod
     def for_gesture(cls, primitive: str, intensity: str) -> 'Feeling | None':
-        if intensity not in ('normal', 'subtle'):
+        if intensity not in ('normal', 'subtle') or primitive not in FOLLOW_THROUGH:
             return None
-        k = .5 if intensity == 'subtle' else 1.
-        if primitive == 'wiggle':
-            return cls('delighted', k)
-        if primitive == 'skeptical':
-            return cls('skeptical', k)
-        if primitive == 'deflated':
-            return cls('deflated', k)
-        return None
+        return cls(FOLLOW_THROUGH[primitive], .5 if intensity == 'subtle' else 1.)
 
     @property
     def restrained(self) -> bool:
-        return self.name != 'delighted'
+        return self.name in RESTRAINED
 
 
 class VocalCue(Enum):
@@ -71,6 +76,7 @@ class Embodiment:
         self._current: Expression | None = None
         self._pending: str | None = None
         self._readers: set[str] = set()
+        self._signed: dict[str, float] = {}   # Last delivered signature move, kept across replies.
 
     def _end(self, reason: str, rows: list) -> None:
         """Caller holds the lock."""
@@ -83,6 +89,16 @@ class Embodiment:
             for phase, e, extra in rows:
                 self.emit('posture', phase=phase, feeling=e.feeling.name, turn_id=e.turn_id,
                           request_id=e.request_id, **extra)
+
+    def signature(self, feeling: Feeling | None) -> Feeling | None:
+        """Mark a full-size feeling for its signature move unless one was delivered recently."""
+        if not feeling or feeling.strength < 1. or feeling.name not in SIGNATURE_GAP:
+            return feeling
+        with self._lock:
+            recent = self.clock() - self._signed.get(feeling.name, float('-inf')) < SIGNATURE_GAP[feeling.name]
+        if recent and self.emit:
+            self.emit('mannerism', name=feeling.name, status='too_soon')
+        return feeling if recent else replace(feeling, signature=True)
 
     def clear(self) -> None:
         rows = []
@@ -124,7 +140,11 @@ class Embodiment:
                 self._current = Expression(turn_id, request_id, self.clock(), feeling)
                 self._readers = set()
                 rows.append(('started', self._current, dict(strength=feeling.strength)))
+                if feeling.signature:
+                    self._signed[feeling.name] = self.clock()
         self._trace(rows)
+        if rows and feeling.signature and self.emit:
+            self.emit('mannerism', name=feeling.name, status='sent_with_gesture', turn_id=turn_id, request_id=request_id)
 
     def finish(self, turn_id: str, completed: bool) -> None:
         rows = []
