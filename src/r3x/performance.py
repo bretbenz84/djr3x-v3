@@ -23,6 +23,7 @@ class GestureReceipt:
     at: float
     medium: str = 'simulation'
     reason: str | None = None
+    signature_moved: bool = False
 
 
 @dataclass(frozen=True)

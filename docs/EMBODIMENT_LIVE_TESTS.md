@@ -53,7 +53,10 @@ One at a time, provoke each feeling and watch the seconds after the gesture.
   Insult him again within three minutes: the glare only, no look-away.
 - Praise him properly. With the proud chin-up, his hero hand sweeps out once.
   Praise him again within four minutes: no hand sweep.
-- **Log rows:** `mannerism` (`sent_with_gesture`, then `too_soon`).
+- If the wrist is already held, the proud posture can still run. Check for
+  `mannerism` with `no_motion`. Once the hold ends, the next full proud gesture
+  should be eligible immediately.
+- **Log rows:** `mannerism` (`sent_with_gesture`, then `too_soon` after a repeat).
 - **Tell me:** whether the look-away reads as offended or as distracted, and
   whether the hand sweep is too big or too small.
 
@@ -97,7 +100,12 @@ try it, add this line to `local/settings.toml` and restart him:
 social_turn_enabled = true
 ```
 
-Have him on open floor, off the charger. Sit well off to one side, where he has to
+Have him on open floor, off the charger. First step out of view for over four
+seconds during a conversation. Returning to the same side should start a fresh
+20-second wait. Speech from someone off-camera should not count toward the two
+required exchanges. Keep the floor clear throughout.
+
+Sit well off to one side, where he has to
 crane his neck, and keep a conversation going for half a minute. At a pause he should
 tuck his arms, turn in place to face you, and carry on. Say "stop" during a turn to
 confirm it halts.

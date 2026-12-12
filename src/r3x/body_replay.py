@@ -119,7 +119,7 @@ class Replay:
                     out['voice_tags'][cue.value] += 1
             elif event == 'playback_started':
                 turn_id = row.get('turn_id')
-                playing[turn_id] = now
+                playing.setdefault(turn_id, now)
                 self.embodiment.playback(turn_id)
                 if turn_id in human and turn_id not in played_turns:
                     played_turns.add(turn_id)
@@ -142,7 +142,8 @@ class Replay:
                     focus, focus_done = ReplyFocus(now, question, person, None), False
                     self.social.replied(now)
             elif event == 'camera_frame':
-                faces = self.names.fill([f for f in row.get('face_details') or [] if f.get('box')], now)
+                raw_faces = [f for f in row.get('face_details') or [] if f.get('box')]
+                faces = self.names.fill(raw_faces, now)
                 for face in faces:
                     if face.get('identity') and 0 <= now - face.get('at', now) <= VISIBLE_FACE_MAX_AGE:
                         seen_speaker_face[face['identity']] = now
@@ -176,7 +177,10 @@ class Replay:
                     self.turns(fresh, neck, speaker)   # Production forgets its dwell with one face in view.
                 # A wheel turn toward someone he keeps talking with far off to one side.
                 if out['neck_known'] and not moving:
-                    turn = self.social.consider(now, fresh, neck, speaking=bool(playing))
+                    # Name carry belongs to gaze alone. Wheel turns require current recognition.
+                    settled = [f for f in raw_faces if 'at' in f and f['at'] > moved_at + .1
+                               and 0 <= now - f['at'] <= VISIBLE_FACE_MAX_AGE]
+                    turn = self.social.consider(now, settled, neck, speaking=bool(playing))
                     if turn:
                         out['social_turns'][turn.reason] += 1
                         if len(out['social_turn_examples']) < 5:
@@ -223,10 +227,11 @@ class Replay:
             return
         choice = reply_choice(faces, neck, person, direction if isinstance(direction, dict) else None)
         out['reply_gaze'][choice.source] += 1
-        if person and choice.source != 'speaker_face':
+        if person and (choice.face is None or choice.face.get('identity') != person):
             if choice.face is not None:
-                # He knows who spoke, cannot see them, and looks at someone else.
-                out['reply_gaze_notes']['speaker_unseen_looked_at_another_face'] += 1
+                key = ('speaker_unseen_looked_at_another_face' if choice.face.get('identity')
+                       else 'speaker_unseen_looked_at_unidentified_face')
+                out['reply_gaze_notes'][key] += 1
             if now - seen.get(person, float('-inf')) <= 5.:
                 out['reply_gaze_notes']['speaker_face_seen_within_5s_but_not_at_onset'] += 1
         if choice.face is not None and not person:

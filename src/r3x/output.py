@@ -327,6 +327,7 @@ class OutputOwner:
         self._feeling = None
         self._feeling_guard = threading.Lock()
         self._driving = False
+        self._social_cancel = None
         self._saying = None        # The output item being said now.
         self.lines = deque(maxlen=8)   # [started, ended or None, words] of his recent lines.
         self.bed = None            # MusicBed under the room (Jeopardy), stopped before anything plays.
@@ -441,7 +442,8 @@ class OutputOwner:
                 raise ProviderFailure('InvalidGestureReceipt')
             performance.delivered()
             if self.embodiment:
-                self.embodiment.delivered(version, turn_id, gesture.request_id, gesture.follow_through)
+                self.embodiment.delivered(version, turn_id, gesture.request_id, gesture.follow_through,
+                                          signature_moved=receipt.signature_moved)
         except Cancelled:
             receipt = GestureReceipt(gesture.request_id, 'cancelled', self.trace.clock(), medium=getattr(self.gestures,'medium','simulation'), reason='TurnCancelled')
         except Exception as exc:
@@ -627,6 +629,9 @@ class OutputOwner:
     def cancel(self) -> None:
         if self.embodiment:
             self.embodiment.clear()
+        social = self._social_cancel
+        if social is not None:
+            social.event.set()
         if self.drive:
             self.drive.cancel()  # Stop the wheels first; speech cancellation follows.
         if self.speech_motion:
@@ -660,7 +665,19 @@ class OutputOwner:
         threading.Thread(target=self._drive, args=(action, cancel, turn_id, mark),
                          name='r3x-drive', daemon=True).start()
 
-    def _drive(self, action, cancel, turn_id, mark=None):
+    def social_drive(self, plan, ready):
+        """Run on the runtime worker. A spontaneous turn never waits for or displaces a performance."""
+        from .drive import DriveAction
+        action = DriveAction(plan)
+        cancel = Cancellation()
+        self._social_cancel = cancel
+        try:
+            self._drive(action, cancel, None, ready=ready)
+            return action.receipt
+        finally:
+            self._social_cancel = None
+
+    def _drive(self, action, cancel, turn_id, mark=None, *, ready=None):
         from .drive import DriveReceipt
         owned = False
         try:
@@ -671,7 +688,12 @@ class OutputOwner:
                 action.receipt = DriveReceipt(action.plan.request_id, 'failed', 'DriveUnavailable')
                 return
             with self._talk_guard:
-                if self._talk == 'full':
+                if ready is not None:
+                    if self._talk or self._expressions_due or not self._motion_lock.acquire(blocking=False):
+                        action.receipt = DriveReceipt(action.plan.request_id, 'refused', 'MotionResourceBusy')
+                        return
+                    owned = self._driving = True
+                elif self._talk == 'full':
                     # A line is playing with its full talking motion: the head and arms are the
                     # drive's now, the visor carries the rest of the line.
                     try:
@@ -688,6 +710,11 @@ class OutputOwner:
                     return
                 with self._talk_guard:
                     self._driving = True
+            if ready is not None:
+                if not ready():
+                    action.receipt = DriveReceipt(action.plan.request_id, 'cancelled', 'SocialTurnNoLongerCurrent')
+                    return
+                cancel.check()
             action.receipt = self.drive.execute(action.plan, cancel)
         except Cancelled:
             action.receipt = DriveReceipt(action.plan.request_id, 'cancelled', 'stop_requested')
@@ -696,8 +723,8 @@ class OutputOwner:
                                           str(exc) if isinstance(exc, ProviderFailure) else type(exc).__name__)
         finally:
             with self._talk_guard:
-                self._driving = False
                 if owned:
+                    self._driving = False
                     self._motion_lock.release()
             action.done.set()
 

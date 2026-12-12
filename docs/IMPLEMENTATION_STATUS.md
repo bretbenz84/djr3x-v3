@@ -27,7 +27,17 @@ watch, feature by feature.
 - **New trace rows:** `posture`, `mannerism`, `gaze_choice`, `head_settled`,
   `social_turn`, and two more `peripheral_glance` phases.
 
-Evidence: full blocked-I/O run passed (2,656 tests, 9 skipped). Synthetic faces, clocks and pulses.
+Review fixes verified with 325 focused blocked-I/O tests, including a simulated drive
+controller, servo pulses, clocks and synthetic camera frames. Conversation turns now
+require sustained views of the same group and speech from that group. They yield to
+other motion and cannot back up or curve forward if a turn is blocked. A suppressed
+flourish keeps its next opportunity. Replaying the same 278 logs separated 40
+recovered matches from 129 unidentified gaze targets. None of the latter can be
+scored for correctness.
+
+The final blocked-I/O run completed with 2,664 tests, 9 skipped and no failures.
+The startup stretch test now waits for the arm worker to schedule its first beat
+before advancing its fake clock. Production startup is unchanged.
 One paid probe on OpenAI with a fictional scene (six cases, about 690,000 input
 tokens, half cached) for the caught-his-eye note. Saved-session replay uses real
 logs and no models. Posture values, timings and every turn threshold are first

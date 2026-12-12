@@ -239,11 +239,25 @@ class RobotServoTests(unittest.TestCase):
         # standard poses".
         from r3x.servo_poses import DRIVE_HEAD,PARK,POKER,POKER_PARK,POKER_UP,REACHING_ARMS,REST,THROTTLE,WAKE_THROTTLE
         def waking(still_blocked):
+            from threading import Event
             port=PulsePort()
             robot=RobotServos('/dev/cu.synthetic',open_port=lambda:port,clock=self.clock,wait=self.clock.wait,arm_guard=True)
-            robot.owner.wait=self.clock.wait
             self.addCleanup(lambda: robot.closed or robot.close())
             began,asked,shoulder,traced=self.clock(),[],[],[]
+            # The fake wake clock can finish in one thread slice. After the sensor
+            # callback releases the bus, let the arm worker schedule its first beat
+            # before advancing the wake again.
+            scheduled = Event()
+            arm_wait = robot.owner._arm_wait
+            def wait_for_beat(seconds):
+                scheduled.set()
+                return arm_wait(seconds)
+            def advance(seconds):
+                if asked and not scheduled.is_set():
+                    self.assertTrue(scheduled.wait(2), 'arm worker did not begin during wake')
+                self.clock.wait(seconds)
+            robot.owner._arm_wait = wait_for_beat
+            robot.owner.wait = advance
             robot.trace=type('Trace',(),{'emit':lambda self,event,**row: traced.append((event,row))})()
             self.assertFalse(robot.extend_cleared_arms(frozenset()))   # Nothing is kept before the wake begins.
             def sensors():

@@ -12,6 +12,7 @@ from .drive_space import image_bearing
 
 COMFORT_DEG = 24.        # Beyond this the head is working near the end of its travel.
 SUSTAIN_SECONDS = 20.    # The people have stayed off to that side this long...
+MAX_VIEW_GAP = 4.        # Allow a brief recognition flicker or head movement.
 EXCHANGES = 2            # ...and this many of their turns were heard meanwhile.
 RECENT_SPEECH = 25.      # The conversation is still going.
 LULL_SECONDS = 2.5       # Never while someone is talking: wheels are loud and move the microphones.
@@ -28,23 +29,21 @@ class Turn:
 
 class SocialTurn:
     def __init__(self):
-        self._since = None       # When the people were first seen off to one side.
-        self._side = 0
-        self._heard = 0          # Identified turns since then.
-        self._spoke_at = float('-inf')
+        self.reset()
         self._sound_at = float('-inf')
         self._not_before = float('-inf')
 
     def reset(self):
         self._since, self._side, self._heard = None, 0, 0
+        self._people = frozenset()
+        self._last_view = self._spoke_at = float('-inf')
 
     def spoke(self, person, ended_at):
         """A person's turn ended. Only an identified speaker counts toward engagement."""
         self._sound_at = max(self._sound_at, ended_at)
-        if person:
+        if person in self._people and self._since <= ended_at <= self._last_view + MAX_VIEW_GAP:
             self._spoke_at = max(self._spoke_at, ended_at)
-            if self._since is not None:
-                self._heard += 1
+            self._heard += 1
 
     def replied(self, at):
         self._sound_at = max(self._sound_at, at)
@@ -55,10 +54,13 @@ class SocialTurn:
 
     def consider(self, now, faces, neck_deg, speaking=False) -> Turn | None:
         """faces: fresh boxes from a settled camera. Returns a turn, or None to stay put."""
-        known = [f for f in faces if f.get('identity')]
-        if not known:
-            # No recognized face: an empty frame or strangers alone never start a turn.
-            # A single missing frame does not restart the clock either.
+        if now - self._last_view > MAX_VIEW_GAP:
+            self.reset()
+        people = frozenset(f['identity'] for f in faces if f.get('identity'))
+        if not people or any(f.get('identity_carried') for f in faces):
+            return None
+        observed = min(f['at'] for f in faces if f.get('identity'))
+        if observed < self._last_view or not 0 <= now - observed <= MAX_VIEW_GAP:
             return None
         bearings = [image_bearing(f['box'], neck_deg) for f in faces]
         side = 1 if min(bearings) > COMFORT_DEG else -1 if max(bearings) < -COMFORT_DEG else 0
@@ -66,10 +68,13 @@ class SocialTurn:
             # Somebody is within comfortable reach: the body already faces the group well enough.
             self.reset()
             return None
-        if side != self._side or self._since is None:
-            self._since, self._side, self._heard = now, side, 0
+        if side != self._side or people != self._people:
+            self.reset()
+            self._since, self._side, self._people = observed, side, people
+            self._last_view = observed
             return None
-        if (speaking or now < self._not_before or now - self._since < SUSTAIN_SECONDS
+        self._last_view = observed
+        if (speaking or now < self._not_before or observed - self._since < SUSTAIN_SECONDS
                 or self._heard < EXCHANGES or now - self._spoke_at > RECENT_SPEECH
                 or now - self._sound_at < LULL_SECONDS):
             return None

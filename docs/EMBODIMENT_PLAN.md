@@ -240,13 +240,18 @@ Over 278 sessions (26.5 hours, 2,840 replies played):
 
 | Question | Result |
 | --- | --- |
-| Where a reply looks as it starts | The only face in view 33%. The speaker's recognized face 16%. Head stays put because the camera had not settled 20%. Nobody in view 18%. One of several faces 9%. Stays put because the voice was unclear 3%. |
-| The speaker is known but not in view, and he looks at another face | 169 replies (6%). Expected with one camera; watch for it in a group. |
+| Where a reply looks as it starts | The only face in view 33%. The speaker's recognized face 16%, plus 1% recovered on the same track. Head stays put because the camera had not settled 20%. Nobody in view 18%. One of several faces 9%. Stays put because the voice was unclear 3%. |
+| A known speaker has no matching face and a face is selected | 129 unidentified faces (4.5% of replies), zero different recognized people. The unidentified faces could include the speaker. |
 | Back to the listener after a line | Found in view 63% of the time, median 0.4 s after the line. |
-| Glances at the edge of his view | 72 in 4 quiet hours (18 an hour): 55 arriving faces, 11 dogs, 4 at a couch whose box shifted. On the second check the target was still there 31 times. |
+| Glances at the edge of his view | 69 in 4 quiet hours (17.3 an hour). 56 arriving faces, 11 arriving dogs, one moving face and one moving dog. On the second check the target was still there 31 times. |
 | Lasting postures, first three | Skeptical 104, delighted 63, deflated 4. |
 | Voice tags that cue movement | 46 in 6,173 phrases. |
 | Two or more recognized people in view | 0.7 minutes in all. Group gaze cannot be judged from these logs. |
+
+The original count of 169 included 40 successful same-track recoveries. Replay now
+separates those matches, unidentified faces, and different recognized people. The
+timing window for multi-phrase replies runs from first playback through delivery,
+including pauses. A face available to aim at does not establish physical eye contact.
 
 What changed because of it:
 
@@ -283,8 +288,10 @@ Two signature moves ride on a full-size gesture, never a subtle one:
 - **Proud flourish.** One sweep of the hero elbow and wrist to the far end of the
   talking reach and back. Never the microphone shoulder. At most once in four minutes.
 
-A held joint drops the extra move and keeps the expression. The trace writes a
-`mannerism` row: `sent_with_gesture`, or `too_soon` when the gap withheld it.
+A held joint drops the extra move and keeps the expression. Only a successful
+receipt with a change on a signature channel starts the cooldown (`sent_with_gesture`).
+The `mannerism` trace records `no_motion` when no change is reported, leaving the
+next full gesture eligible, and `too_soon` during cooldown.
 [`tests/test_embodiment.py`](../tests/test_embodiment.py) covers the postures, the
 gap, the subtle size and a held arm.
 
@@ -307,22 +314,29 @@ planner chooses to investigate a glimpse has not been probed.
 ## Turning his body toward the conversation — December 12, off by default
 
 `social_turn_enabled` (default false). [SocialTurn](../src/r3x/social_turn.py) decides;
-[the runtime](../src/r3x/runtime.py) hands a self-initiated turn in place to the drive
-owner, whose own checks apply (obstacles, a held pose, an errand, the charger).
+[the runtime](../src/r3x/runtime.py) asks the output owner for the motion resource.
+It yields immediately to another performance. Just before dispatch Rex checks the
+latest settled view, speech, pending work and cancellation again. The drive owner's
+checks still apply (obstacles, a held pose, an errand, the charger). A blocked social
+turn cannot bank forward or back up to make room. Shutdown cancels and joins the worker.
 
 It turns only when all of these hold:
 
 - A recognized face is in view and every face in view is more than 24° to one side
   of his body.
-- That has lasted 20 seconds and two turns by an identified speaker were heard meanwhile.
-- Someone identified spoke within 25 seconds, and nobody has spoken or been answered
+- The same recognized people have stayed on that side for 20 seconds, with
+  gaps of at most four seconds between settled observations. A change of group
+  starts a new clock. Gaze-only name carry cannot authorize a turn.
+- At least two speech turns came from members of that group during this interval.
+- Someone in that group spoke within 25 seconds, and nobody has spoken or been answered
   for 2.5 seconds.
 - No music, game, sentry mode, held look, calm or still idle setting, or drive under way.
 - None in the last three minutes, or ten after a stop or a refusal.
 
 He turns toward the middle of the faces in view, at the easy pace, and never
 approaches. A microphone bearing is never used. A spoken stop halts it like any drive.
-The turn is recorded among his recent acts with its reason. The trace writes
+His recent acts record the reported angle and requested side, or an attempt
+when no rotation was reported. The trace writes
 `social_turn` rows. Older sessions have no neck angle, so the replay cannot yet say
 how often this would fire.
 

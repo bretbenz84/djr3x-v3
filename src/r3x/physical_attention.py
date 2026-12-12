@@ -49,4 +49,12 @@ class PhysicalGesture(PhysicalAttention):
                                target=gesture.target,primitive=gesture.primitive,intensity=gesture.intensity,
                                follow_through=gesture.follow_through)
         receipt = self.robot.execute_expression(request,cancel)
-        return GestureReceipt(receipt.request_id,receipt.status,receipt.at,receipt.medium,receipt.reason)
+        # These channels belong exclusively to the optional lane in these two expressions.
+        feeling = gesture.follow_through
+        moved = False
+        if feeling and feeling.signature:
+            from .servo_poses import PROUD_FLOURISH
+            channels = {'proud': set(dict(PROUD_FLOURISH)), 'offended': {0}}
+            moved = bool(channels[feeling.name].intersection(receipt.changed_channels))
+        return GestureReceipt(receipt.request_id, receipt.status, receipt.at, receipt.medium, receipt.reason,
+                              signature_moved=moved)

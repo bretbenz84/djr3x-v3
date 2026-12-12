@@ -440,6 +440,17 @@ class DriveOwnerTests(unittest.TestCase):
         self.assertIn('turn_path_blocked', receipt.reason)
         self.assertFalse(any(c['cmd'] == 'turn' for c in self.fake.commands))
 
+    def test_social_turn_refuses_without_banking_or_backing_up_for_room(self):
+        from dataclasses import replace
+        self.start()
+        self.fake.tof['lb'] = 100
+        settle()
+        request = plan(DriveStep('turn', degrees=55., pace='easy'), origin='self_initiated')
+        receipt = self.drive.execute(replace(request, turn_in_place_only=True), Cancellation())
+        self.assertEqual(receipt.status, 'refused')
+        self.assertIn('turn_path_blocked', receipt.reason)
+        self.assertFalse(any(c['cmd'] in ('turn', 'move', 'drive') for c in self.fake.commands))
+
     def test_blocked_turn_backs_up_to_earn_room_then_turns(self):
         self.start()
         self.fake.tof['lb'] = 100

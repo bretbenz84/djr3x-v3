@@ -513,6 +513,7 @@ class DrivePlan:
     look_after: str | None = None
     allow_new_arrivals: bool = False
     park_arm: bool = True
+    turn_in_place_only: bool = False  # No banking or backing up to make room for a turn.
 
 
 @dataclass
@@ -4055,7 +4056,7 @@ class DriveBase:
                     receipt.steps.append({'action': step.action, 'status': 'refused', 'reason': reason})
                     break
                 if step.action == 'turn':
-                    row = self._turn(step.degrees, plan, cancel)
+                    row = self._turn(step.degrees, plan, cancel, escape=not plan.turn_in_place_only)
                 elif step.action == 'move':
                     row = self._legs(step.meters, plan, cancel)
                 elif step.action == 'face':

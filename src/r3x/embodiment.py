@@ -129,7 +129,8 @@ class Embodiment:
         self._trace(rows)
         return version
 
-    def delivered(self, version: int, turn_id: str, request_id: str, feeling: Feeling | None) -> None:
+    def delivered(self, version: int, turn_id: str, request_id: str, feeling: Feeling | None,
+                  *, signature_moved: bool = False) -> None:
         rows = []
         with self._lock:
             if version != self._version or self._pending != turn_id:
@@ -137,14 +138,16 @@ class Embodiment:
             self._pending = None
             self._version += 1
             if feeling:
-                self._current = Expression(turn_id, request_id, self.clock(), feeling)
+                posture = replace(feeling, signature=False) if feeling.signature and not signature_moved else feeling
+                self._current = Expression(turn_id, request_id, self.clock(), posture)
                 self._readers = set()
                 rows.append(('started', self._current, dict(strength=feeling.strength)))
-                if feeling.signature:
+                if feeling.signature and signature_moved:
                     self._signed[feeling.name] = self.clock()
         self._trace(rows)
         if rows and feeling.signature and self.emit:
-            self.emit('mannerism', name=feeling.name, status='sent_with_gesture', turn_id=turn_id, request_id=request_id)
+            self.emit('mannerism', name=feeling.name, status='sent_with_gesture' if signature_moved else 'no_motion',
+                      turn_id=turn_id, request_id=request_id)
 
     def finish(self, turn_id: str, completed: bool) -> None:
         rows = []

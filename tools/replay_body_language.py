@@ -65,7 +65,7 @@ def summary(total, sessions):
     speaking = total['speaking_seconds']
     for name, count in sorted(total['postures'].items(), key=lambda item: -item[1]):
         lines.append(f'  {name}: {count} times, {total["posture_seconds"][name] / 60:.1f} minutes in all')
-    lines.append(f'  he spoke for {speaking / 60:.1f} minutes; endings: {dict(total["posture_endings"])}')
+    lines.append(f'  first playback to delivery, including pauses: {speaking / 60:.1f} minutes; endings: {dict(total["posture_endings"])}')
     done = sum(count for (_, status), count in total['gestures'].items() if status in ('pulses_reached', 'simulated'))
     lines.append(f'  gestures that reached the motors: {share(done, sum(total["gestures"].values()))}')
     lines.append('\nVOICE TAGS THAT CUE MOVEMENT')

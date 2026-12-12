@@ -145,6 +145,14 @@ class ConversationTests(test_memory_core.MemoryFixture):
         self.assertEqual(self.request('proud').gestures[0]['status'], 'pulses_reached')   # The expression still runs.
         self.assertFalse(self.sent(before, 5))
 
+        self.assertEqual(self.state.embodiment.sample().name, 'proud')
+        self.robot.owner.held_channels.remove(5)
+        before = len(self.port.packets)
+        self.assertEqual(self.request('proud').gestures[0]['status'], 'pulses_reached')
+        self.assertIn(7600, self.sent(before, 5))
+        statuses = [row['status'] for row in self.state.trace.rows if row['event'] == 'mannerism']
+        self.assertEqual(statuses, ['sent_with_gesture', 'no_motion', 'sent_with_gesture'])
+
     def test_a_new_session_clears_recovery_even_if_the_core_is_reused(self):
         from r3x.session import Session
         self.setup_physical()

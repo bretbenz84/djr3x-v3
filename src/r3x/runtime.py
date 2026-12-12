@@ -720,41 +720,62 @@ class VoiceRuntime:
         from .drive import DrivePlan, DriveStep
         from .faces import VISIBLE_FACE_MAX_AGE
         social, state, owner, drive = self.social_turn, self.session.state, self.robot.owner, self.drive
+        if self._social_thread is not None and self._social_thread.is_alive():
+            return
+        session = self.session
+        revision = session.revision
         current = state.current
         if current and current[0] != self._social_heard:
             self._social_heard = current[0]
             social.spoke(current[4].speaker_id, current[1].ended_at)
-        social.replied(self.session.last_interaction_at)
-        if self._social_thread is not None and self._social_thread.is_alive():
+        social.replied(session.last_interaction_at)
+        if drive.motion_risk() or drive.moving.is_set() or self.guarding():
+            social.reset()
             return
-        echo_risk = getattr(self.session.output, 'echo_risk', None)
-        speaking = bool(echo_risk and echo_risk())
-        if (owner.camera_moving or drive.motion_risk() or drive.moving.is_set() or self.guarding()
-                or state.jeopardy.active or bool(self.music is not None and self.music.audible)
-                or state.initiative.motion_level(now) not in ('normal', 'lively')
-                or owner.holding_requested_look() or not self.speech_quiet(now)):
-            return
-        fresh = [f for f in faces if f.get('box') and 0 <= now - f['at'] <= VISIBLE_FACE_MAX_AGE
-                 and f['at'] > owner.head_moved_at + .1]
+
+        def settled(rows, at):
+            return [f for f in rows if not owner.camera_moving and f.get('box')
+                    and 0 <= at - f['at'] <= VISIBLE_FACE_MAX_AGE and f['at'] > owner.head_moved_at + .1]
+
         neck = owner.neck_degrees()
-        turn = social.consider(now, fresh, neck, speaking=speaking)
+
+        def available(at):
+            return (not self.stop.is_set() and session.revision == revision and not session._processing.locked()
+                    and not session.output.echo_risk() and self.speech_quiet(at)
+                    and not self.asr_busy.is_set() and self.captures.empty() and self.turns.empty()
+                    and not state.jeopardy.active and not (self.music is not None and self.music.audible)
+                    and state.initiative.motion_level(at) in ('normal', 'lively') and not owner.holding_requested_look())
+
+        # Keep observing through speech. A lull is required for dispatch only.
+        turn = social.consider(now, settled(faces, now), neck, speaking=not available(now))
         if turn is None:
             return
+
+        def ready():
+            at = self.trace.clock()
+            if not available(at) or self.guarding() or drive.motion_risk() or drive.moving.is_set():
+                return False
+            latest = settled(self.camera.latest(at), at)
+            # A newer frame may have replaced the group or changed the intended angle.
+            return social.consider(at, latest, owner.neck_degrees()) == turn
+
         plan = DrivePlan('social:' + uuid4().hex, (DriveStep('turn', degrees=turn.degrees, pace='easy'),), 'self_initiated',
-                         'turn my body to face the people I am talking with', {}, now + 8.)
+                         'turn my body to face the people I am talking with', {}, now + 8., turn_in_place_only=True)
         self.trace.emit('social_turn', status='starting', reason=turn.reason, degrees=turn.degrees,
                         faces=turn.faces, neck_deg=round(neck, 1), request_id=plan.request_id)
         def run():
-            receipt = drive.execute(plan, Cancellation())
+            receipt = session.output.social_drive(plan, ready)
             done = receipt.status == 'completed'
             # A refusal or a stop keeps it away for ten minutes: he does not keep trying.
             social.turned(self.trace.clock(), refused=not done)
             self.trace.emit('social_turn', status=receipt.status, reason=receipt.reason, request_id=plan.request_id,
                             turned_deg=receipt.turned_deg)
-            state.actions.note_own_move(
-                f"turned your body about {abs(round(turn.degrees))} degrees to your {'left' if turn.degrees > 0 else 'right'}",
-                'you had been craning your neck to talk with the people on that side, so you turned to face them',
-                self.trace.clock(), receipt.status, receipt.reason)
+            degrees = receipt.turned_deg  # The drive reports magnitude, the step supplies direction.
+            did = (f"turned your body about {abs(round(degrees))} degrees to your {'left' if turn.degrees > 0 else 'right'}"
+                   if degrees else 'tried to turn your body toward the conversation')
+            with session._lock:
+                state.actions.note_own_move(did, 'you had been craning your neck to talk with the people on that side',
+                                            self.trace.clock(), receipt.status, receipt.reason)
         self._social_thread = threading.Thread(target=run, name='r3x-social-turn', daemon=True)
         self._social_thread.start()
 
@@ -1282,9 +1303,13 @@ class VoiceRuntime:
         # Cooperative workers stop within this; a stuck one is left behind and the process
         # exits without it (the hardware still parks first).
         deadline = time.monotonic() + SHUTDOWN_WORKER_SECONDS
-        for worker in self.workers:
+        workers = list(self.workers)
+        social = getattr(self, '_social_thread', None)
+        if social is not None:
+            workers.append(social)
+        for worker in workers:
             worker.join(max(0, deadline - time.monotonic()))
-        stuck = [w.name for w in self.workers if w.is_alive()]
+        stuck = [w.name for w in workers if w.is_alive()]
         output_worker = self.session.output_worker
         if output_worker is not None and output_worker.is_alive():
             stuck.append(output_worker.name)
