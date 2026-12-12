@@ -300,6 +300,7 @@ class OutputOwner:
         self._expressing = []
         self._resume_guard = threading.Lock()
         self._line_playing = False
+        self._quiet_line = False
         self._talk_resumed = False
         # The feeling this reply's expression carries, shown on the lights too (owner, November 15):
         # a light pattern name while it lasts. The guard keeps a line starting its lights and an
@@ -683,7 +684,7 @@ class OutputOwner:
                 return False
             try:
                 cancel.check()
-                self.speech_motion.start(turn_id, cancel)
+                self.speech_motion.start(turn_id, cancel, quiet=self._quiet_line)
             except Exception as exc:
                 self._motion_lock.release()
                 self.trace.emit('talking_motion', turn_id=turn_id, status='failed', reason=type(exc).__name__)
@@ -871,6 +872,9 @@ class OutputOwner:
                     with talking_lock:
                         playing = True
                         with self._resume_guard:
+                            # Only a leading, filtered delivery tag describes this whole phrase.
+                            # Keep the cue across an explicit gesture interrupting the sway.
+                            self._quiet_line = text.lower().startswith(('[whispers]', '[sighs]', '[exhales]'))
                             self._line_playing = True
                         start_talking()
                 played_out = False   # The whole line played: talking motion winds down, not freezes.
@@ -895,7 +899,7 @@ class OutputOwner:
                     elif light and not light_attempted:
                         self._light_result(delivery,turn_id,light.request,'cancelled','PlaybackNotStarted')
                     with self._resume_guard:
-                        self._line_playing = False
+                        self._line_playing = self._quiet_line = False
                         resumed, self._talk_resumed = self._talk_resumed, False
                     if talking_started or resumed:   # Its own, or handed back after an expression.
                         self._stop_talking(turn_id, played_out)

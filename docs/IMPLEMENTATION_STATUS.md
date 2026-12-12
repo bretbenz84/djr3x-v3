@@ -1,10 +1,21 @@
 # Current implementation status
 
-Updated December 6, 2026. This is the consolidated
+Updated December 12, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Conversational gaze and quiet delivery — December 12
+
+The [embodiment groundwork](EMBODIMENT_PLAN.md) opens a speaking cycle on its
+gaze target, protects recent speaker attention from idle diversions and quiets
+decorative arm movement for whispers, sighs and exhales. The full blocked-I/O
+run completed successfully (2,581 tests, 9 skipped). The last gaze refinements
+landed during that run. All 126 focused checks passed on the final changes,
+including a gesture interrupting quiet playback and listening without a face.
+Synthetic playback, faces and pulse transport only. Physical readability,
+accuracy, acoustic impact and live timing remain unmeasured.
 
 ## Turning to face: what a person says, then the camera, never the microphones — December 6, run `9e1af4dc`
 

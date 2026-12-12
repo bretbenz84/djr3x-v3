@@ -134,7 +134,7 @@ class Motion:
     """Talking motion that records how each line moved him."""
     def __init__(self):
         self.calls = []
-    def start(self, turn_id, cancel, visor_only=False):
+    def start(self, turn_id, cancel, visor_only=False, *, quiet=False):
         self.calls.append('visor' if visor_only else 'full')
     def stop(self, finished=False):
         self.calls.append('stop')

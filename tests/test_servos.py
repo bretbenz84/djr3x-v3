@@ -595,6 +595,45 @@ class ServoTests(unittest.TestCase):
             self.assertLessEqual(abs(self.port.pose[0]-5472),7*NECK_PER_DEG+1)
             self.assertLessEqual(abs(self.port.pose[1]-HEAD_LIFT_NORMAL),160)
 
+    def test_quiet_delivery_keeps_arms_still_then_plain_speech_moves_them_again(self):
+        from r3x.servo_poses import HEAD
+        from r3x.trace import Trace
+        self.owner.start()
+        self.execute()
+        motion = TalkingMotion(self.owner)
+        motion.gaze = lambda: 4500
+        observed = []
+        port = self.port
+        class TTS:
+            def synthesize(self, text, cancel):
+                yield b'pcm'
+        class Sink:
+            def play(self, chunks, cancel, started):
+                list(chunks)
+                port.packets.clear()
+                ready = threading.Event()
+                def observe():
+                    if len(port.targets) >= 30:
+                        ready.set()
+                port.on_target = observe
+                started(1.)
+                if not ready.wait(2.):
+                    raise AssertionError('no motion during playback')
+                observed.append(list(port.targets))
+                return Playback(1, 1., 2., 0)
+        output = OutputOwner(TTS(), Sink(), Trace('quiet', display=lambda row: None), speech_motion=motion)
+        queue = Queue()
+        for phrase in ('[whispers] Come closer.', '[sighs] Oh dear.', '[exhales] Phew.', 'I can whisper.', None):
+            queue.put(phrase)
+        delivery = Delivery()
+        output.run(queue, Cancellation(), 'turn', delivery)
+        self.assertEqual(delivery.status, 'completed')
+        self.assertEqual(len(observed), 4)
+        for packets in observed[:3]:
+            self.assertTrue({p[1] for p in packets} <= {*HEAD, 3})
+            self.assertEqual({p[2] + 128*p[3] for p in packets if p[1] == 0}, {4500})
+        self.assertTrue({4, 5} <= {p[1] for p in observed[-1]})
+
     def test_production_output_drives_real_executor_with_synthetic_port(self):
         self.owner.start()
         self.execute()
@@ -852,7 +891,7 @@ class TalkingOutputTests(unittest.TestCase):
                         self_test.assertEqual(calls, [])
                         yield b'pcm'
                 class Motion:
-                    def start(self, turn, cancel): calls.append('start')
+                    def start(self, turn, cancel, *, quiet=False): calls.append('start')
                     def stop(self, finished=False): calls.append('stop'); ended.append(finished)
                     def cancel(self): calls.append('cancel')
                 class Sink:

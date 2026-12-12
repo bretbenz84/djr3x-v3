@@ -610,7 +610,7 @@ class App:
                         now = trace.clock()
                         faces = [f for f in camera.latest(now) if 0 <= now-f['at'] <= VISIBLE_FACE_MAX_AGE and f.get('box')]
                         current = state.current
-                        speaker = current[4].person_id if current else None
+                        speaker = current[4].speaker_id if current else None
                         direction = getattr(current[3], 'direction', None) if current else None
                         # In a game he talks to the player whose turn it is (V2's player gaze), when he knows their face.
                         player = state.jeopardy.gaze_person() if state.jeopardy.active else None
@@ -625,9 +625,7 @@ class App:
                         speaker = ((current[4].speaker_id, current[1].ended_at)
                                    if current and current[4].speaker_id else None)
                         player = state.jeopardy.gaze_person() if state.jeopardy.active else None
-                        if player:
-                            speaker = (player, now)   # The player whose turn it is draws his eyes (V2).
-                        return turns(faces, self.robot.owner.neck_degrees(), speaker)
+                        return turns(faces, self.robot.owner.neck_degrees(), speaker, player=player)
                     self.robot.idle.face = idle_face
                     # How much he fidgets between lines, as a person set it (conversation_settings); a read only.
                     self.robot.idle.pace = lambda: state.initiative.motion_level(trace.clock())

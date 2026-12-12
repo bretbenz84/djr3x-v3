@@ -822,7 +822,7 @@ FLAIR_THROTTLE_WRIST = 2254 * 4
 
 def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = None, held=frozenset(),
                   neck: int | None = None, pitch: float | None = None, rng=None,
-                  flair: bool = False) -> tuple[tuple[Beat, ...], ...]:
+                  flair: bool = False, quiet: bool = False) -> tuple[tuple[Beat, ...], ...]:
     """Speech lanes around stable head anchors, not interrupted poses.
 
     pitch is where the gaze had the head pitched when the reply began (looking down at a
@@ -834,7 +834,12 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
     idle; the hero elbow and wrist move together on a curve; the visor, arm and throttle
     start a moment after the head instead of all at once. Channel 7 (microphone) stays fixed.
     flair: pride mode's bigger, quicker hero arm and curled throttle wrist.
+    quiet: leave the arms alone and keep the neck on its anchor through the phrase.
     """
+    if quiet:
+        held = set(held).union(ARM_HOLD)
+        if neck is None:
+            neck = current[0]
     rng = rng or random.Random()
     targets = ()
     talk = (tuple(tuple((ch, FLAIR_THROTTLE_WRIST if ch == 10 else value) for ch, value in pose) for pose in THROTTLE_TALK)
@@ -858,12 +863,18 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
     # nod and a slight cock toward the side; offsets always from the anchor, never ratcheting.
     home = ((0, origin[0]), (1, origin[1]), *head_pulses(pitch0, tilt0).items())
     at, side, head, planned = {ch: current[ch] for ch in HEAD}, rng.choice((-1, 1)), [], 0.
+    if neck is not None:
+        # Land on the listener before adding emphasis, even on a short reply.
+        opening = eased_head_beat(at, home, dwell=.55, pace=TALK_EASE)
+        head.append(opening)
+        at.update(home)
+        planned += opening.seconds + opening.dwell
     while planned < TALK_HEAD_SECONDS:
         if head and rng.random() < .25:
             aim = home
         else:
             side = -side if not head or rng.random() < .75 else side
-            aim = ((0, offset(0, side*rng.uniform(*TALK_NECK_DEG)*NECK_PER_DEG)), (1, offset(1, side*rng.randint(60, 160))),
+            aim = ((0, offset(0, 0 if quiet else side*rng.uniform(*TALK_NECK_DEG)*NECK_PER_DEG)), (1, offset(1, side*rng.randint(60, 160))),
                    *head_pulses(pitch0 + rng.uniform(-.06, .06), tilt0 + side*rng.uniform(.03, .1)).items())
         beat = eased_head_beat(at, aim, dwell=rng.uniform(.1, .35), pace=TALK_EASE)
         head.append(beat)

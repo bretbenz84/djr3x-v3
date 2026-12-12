@@ -513,6 +513,32 @@ class IdleTests(unittest.TestCase):
         self.assertEqual(events,[])
         self.assertFalse(any(7 in channels for _,channels in phrases))
 
+    def test_listening_without_a_face_keeps_the_voice_direction_instead_of_scanning(self):
+        self.execute('startup')
+        self.clock.wait(.5)
+        self.owner.commanded[0] = 4100
+        self.assertEqual(self.idle.listen(), 'started')
+        targets, _ = self.idle._head(self.clock(), False)
+        self.assertEqual(dict(targets)[0], 4100)
+        self.assertNotEqual(self.idle.activity[0], 'looking_around_the_room')
+
+    def test_engagement_ends_a_glance_and_defers_the_next_one(self):
+        self.execute('startup')
+        self.clock.wait(.5)
+        neck = self.owner.commanded[0]
+        face = {'neck': neck, 'y': .4, 'engaged': True}
+        self.idle.face = lambda: {**face, 'at': self.clock()}
+        self.idle._glance_at = self.clock() - 1
+        self.idle._glance_until = self.clock() + 2
+        for engaged in (True, True, False):
+            face['engaged'] = engaged
+            targets, _ = self.idle._head(self.clock(), False)
+            if engaged:
+                self.assertEqual(dict(targets)[0], neck)
+            self.assertEqual(self.idle.activity[0], 'following_people')
+            self.clock.wait(.1)
+        self.assertGreater(self.idle._glance_at, self.clock())
+
     def test_follows_a_face_part_of_the_way_keeps_it_high_in_frame_and_glances_away(self):
         self.execute('startup');self.clock.wait(.5)
         face={'neck':4000,'y':.72}

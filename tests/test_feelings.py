@@ -98,7 +98,9 @@ class Sway:
     """A line's talking motion: counts its starts and stops."""
     def __init__(self):
         self.events = []
-    def start(self, turn_id, cancel, visor_only=False):
+        self.quiet = []
+    def start(self, turn_id, cancel, visor_only=False, *, quiet=False):
+        self.quiet.append(quiet)
         self.events.append('start')
     def stop(self, finished=False):
         self.events.append('stop')
@@ -128,7 +130,7 @@ class BesideTheLineTests(unittest.TestCase):
         phrases, cancel, delivery = Queue(), Cancellation(), Delivery()
         worker = threading.Thread(target=output.run, args=(phrases, cancel, 'turn', delivery), daemon=True)
         worker.start()
-        phrases.put('Two million? That buys a very nice used shuttle.')   # Its words streamed ahead.
+        phrases.put('[whispers] Two million? That buys a very nice used shuttle.')   # Its words streamed ahead.
         self.assertTrue(sink.playing.wait(5))
         self.assertEqual(sway.events, ['start'])
         # The rest of the tool call arrives while the line is still being said.
@@ -142,6 +144,7 @@ class BesideTheLineTests(unittest.TestCase):
         while sway.events != ['start', 'stop', 'start'] and time.monotonic() < deadline:
             time.sleep(.005)
         self.assertEqual(sway.events, ['start', 'stop', 'start'])           # It gave way, then took over again.
+        self.assertEqual(sway.quiet, [True, True])
         sink.end.set()
         phrases.put(None)
         worker.join(5)

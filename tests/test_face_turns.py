@@ -59,6 +59,24 @@ class FaceTurnsTests(unittest.TestCase):
         seen = self.watched(people, SPOKE_SECONDS + DWELL_SECONDS[1] + 2, spoke)
         self.assertNotEqual(set(seen), {.5})                           # Then the others get their turn.
 
+    def test_a_new_utterance_outlasts_the_old_seating_dwell(self):
+        people = [face(.1, 'one'), face(.8, 'two')]
+        self.turns(people, 0., ('one', self.clock()))
+        self.clock.now += DWELL_SECONDS[1] + 1
+        speaker = ('one', self.clock())
+        for _ in range(int(SPOKE_SECONDS) + 1):
+            aim = self.turns(people, 0., speaker)
+            self.assertTrue(aim['engaged'])
+            self.assertEqual(aim['neck'], face_aim(people[:1], 0.)['neck'])
+            self.clock.now += 1
+        self.assertEqual(self.turns(people, 0., speaker), face_aim(people[1:], 0.))
+
+    def test_player_preference_does_not_permanently_suppress_glances(self):
+        faces = [face(.1, 'one'), face(.8, 'two')]
+        for _ in range(3):
+            self.assertEqual(self.turns(faces, 0., player='two'), face_aim(faces[1:], 0.))
+            self.clock.now += DWELL_SECONDS[1] + 1
+
     def test_nobody_in_view_means_no_face_to_follow(self):
         self.assertIsNone(self.turns([], 0.))
 

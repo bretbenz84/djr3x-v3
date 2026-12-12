@@ -48,6 +48,15 @@ LINK_HICCUPS = frozenset({'SerialTimeoutException', 'MaestroShortRead'})
 
 
 @dataclass(frozen=True)
+class SpeechPosture:
+    """One playback's immutable gaze and body cues, shared by all its talking cycles."""
+    neck: int | None = None
+    pitch: float | None = None
+    flair: bool = False
+    quiet: bool = False
+
+
+@dataclass(frozen=True)
 class ServoRequest:
     request_id: str
     version: int
@@ -65,6 +74,7 @@ class ServoRequest:
     look: bool = False            # Operator head moves at a person's look pace (telepresence aiming).
     arms_home: bool = False       # Park/shutdown: the poker arm's swing comes home too (a telepresence call).
     keep_arms: frozenset[str] = frozenset()   # Startup: reaching arms left in until their space reads clear.
+    speech: SpeechPosture = SpeechPosture()
     dance: object | None = None   # Dance: one phrase (dance.DancePhrase).
 
 
@@ -132,10 +142,7 @@ class ServoOwner:
         self.on_camera_motion = lambda moving, request_id, kind: None
         self.camera_moving = False
         self.commanded: dict[int, int] = {}   # Last pulses sent or read back; camera bearings use the neck.
-        self.talking_neck: int | None = None  # Gaze anchor for the current reply's talking lanes.
-        self.talking_pitch: float | None = None  # Head pitch (-1 down .. 1 up) the talking sway centres on this reply.
         self.gaze_pitch: float | None = None     # Pitch the idle gaze last chose (a face, a held look); None is level.
-        self.talking_flair = False   # Pride mode: this reply talks with bigger hands (servo_poses.talking_lanes).
         self.microphone_moved_until = 0.       # Channel 7 carries the microphone array.
         self.microphone_still_since = float('-inf')  # When the array arm last stopped moving.
         self.head_moved_at = float('-inf')     # When the head last finished a view-changing move.
@@ -407,8 +414,8 @@ class ServoOwner:
             cancel.check()
             current = self._bus.positions(LIMITS)
             validate_pose(current)
-            lanes = (talking_lanes(current, self._talking_head_origin, self.held_channels, self.talking_neck,
-                                   self.talking_pitch, self.rng, self.talking_flair) if request.kind == 'talking' else
+            lanes = (talking_lanes(current, self._talking_head_origin, self.held_channels, request.speech.neck,
+                                   request.speech.pitch, self.rng, request.speech.flair, request.speech.quiet) if request.kind == 'talking' else
                      idle_lanes(current,self.rng,self.held_channels,request.idle) if request.kind == 'idle' else
                      expressive_lanes(current,request.kind,request.target,request.primitive,request.intensity,
                                       request.hold_seconds,self.held_channels) if request.kind in {'attention','gesture'} else
@@ -888,7 +895,7 @@ class TalkingMotion:
         self.visor_only = False   # Beside a drive: only the visor moves (ServoOwner.talk_visor).
         self._finished = False
 
-    def start(self, turn_id: str, cancel: Cancellation, visor_only: bool = False) -> None:
+    def start(self, turn_id: str, cancel: Cancellation, visor_only: bool = False, *, quiet: bool = False) -> None:
         self.before_start()
         if self._thread is not None:
             raise ProviderFailure('TalkingMotionAlreadyActive')
@@ -907,18 +914,17 @@ class TalkingMotion:
             return
         try:
             # Look toward the person being answered; talking sway centres there.
-            self.owner.talking_neck = self.gaze() if self.gaze else None
+            neck = self.gaze() if self.gaze else None
         except Exception:
-            self.owner.talking_neck = None
-        self.owner.talking_pitch = self.owner.gaze_pitch   # Not wherever the last sway stopped.
-        self.owner.talking_flair = bool(self.flair and self.flair())
+            neck = None
+        posture = SpeechPosture(neck, self.owner.gaze_pitch, bool(self.flair and self.flair()), quiet)
         def run():
             index = 0
             while not self._token.event.is_set():
                 self.result = self.owner.execute(ServoRequest(
                     f'{turn_id}:talk:{index}', self.owner.version, 'talking',
-                    self.owner.clock() + 30.), self._token)
-                if self.result.status != 'pulses_reached':
+                    self.owner.clock() + 30., speech=posture), self._token)
+                if self.result.status != 'pulses_reached' or not self.result.completed_lanes:
                     break
                 index += 1
         self._thread = threading.Thread(target=run, name='r3x-talking-motion', daemon=True)

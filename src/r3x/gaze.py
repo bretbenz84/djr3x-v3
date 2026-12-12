@@ -63,20 +63,29 @@ class FaceTurns:
             return identity == other_identity
         return abs(bearing - other_bearing) <= SAME_PERSON_DEG
 
-    def __call__(self, faces, neck_deg, speaker=None):
+    def __call__(self, faces, neck_deg, speaker=None, *, player=None):
         """faces: fresh boxes; speaker: (person_id, spoke_at) of the latest identified speaker."""
         if not faces:
             return None
+        now = self.clock()
+        keyed = [(face, *self._key(face, neck_deg)) for face in faces]
+        recent = speaker[0] if speaker and 0 <= now - speaker[1] <= SPOKE_SECONDS else None
+        # A game can prefer a player for a whole turn. Only actual speech defers glances.
+        focus = player or recent
+        if focus:
+            talker = next((row for row in keyed if row[2] == focus), None)
+            if talker is not None:
+                # A dwell expiring mid-answer must not turn the head away. Keep the
+                # original dwell clock so the others still get a turn afterwards.
+                if self.current and self.current['identity'] == talker[2]:
+                    self.current['bearing'] = talker[1]
+                    aim = aim_at(talker[0], neck_deg)
+                else:
+                    aim = self._look(talker, now, neck_deg)
+                return {**aim, 'engaged': True} if focus == recent else aim
         if len(faces) == 1:
             self.current = None
             return aim_at(faces[0], neck_deg)
-        now = self.clock()
-        keyed = [(face, *self._key(face, neck_deg)) for face in faces]
-        if speaker and speaker[0] and now - speaker[1] <= SPOKE_SECONDS:
-            talker = next((row for row in keyed if row[2] == speaker[0]), None)
-            if talker is not None and not (self.current and self._same(
-                    talker[1], talker[2], self.current['bearing'], self.current['identity'])):
-                return self._look(talker, now, neck_deg)
         if self.current is not None:
             here = [row for row in keyed if self._same(row[1], row[2], self.current['bearing'], self.current['identity'])]
             if here and now < self.current['until']:

@@ -74,11 +74,22 @@ class GazeTests(unittest.TestCase):
         neck = addressee_neck([face(.5, .1)], 20.)
         self.assertAlmostEqual((NECK_CENTER - neck)/NECK_PULSES_PER_DEG, 20., delta=.5)
 
+    def test_quiet_phrase_without_a_target_keeps_the_current_direction_and_respects_holds(self):
+        from r3x.servo_poses import HEAD, UNPOWERED_REST
+        current = {**dict(UNPOWERED_REST), 0: 4200}
+        lanes = talking_lanes(current, dict(UNPOWERED_REST), quiet=True, rng=random.Random(2))
+        self.assertEqual({dict(beat.targets)[0] for beat in lanes[0]}, {4200})
+        held = set(HEAD) | {3}
+        self.assertEqual(talking_lanes(current, held=held, quiet=True, neck=5100), ())
+        self.assertEqual(held, set(HEAD) | {3})
+
     def test_talking_sway_centres_on_the_gaze_anchor(self):
         current = {ch: (lo+hi)//2 for ch, (lo, hi) in LIMITS.items()}
         current.update({8: 4200, 9: 7720, 10: 5120})
         lanes = talking_lanes(current, held=frozenset({8, 9, 10}), neck=4500, rng=random.Random(3))
         necks = [dict(b.targets)[0] for b in lanes[0]]
+        self.assertEqual(necks[0], 4500)
+        self.assertGreaterEqual(lanes[0][0].dwell, .5)
         # Emphasis to either side of the addressee (October 21: varied, eased), ending on them.
         self.assertTrue(all(abs(neck - 4500) <= 7 * NECK_PER_DEG + 1 for neck in necks))
         self.assertTrue(any(neck < 4500 for neck in necks) and any(neck > 4500 for neck in necks))

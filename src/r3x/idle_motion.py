@@ -245,14 +245,18 @@ class IdleMotion:
                 aim = None   # Looking around needs no face.
         pace = self._pace()
         stretch, still = PACE_STRETCH[pace], pace == 'still'
+        engaged = self.listening(now) or (aim is not None and aim.get('engaged', False))
         if aim is not None:
             self._face_at = now
-            if self._glance_at is None:
-                self._glance_at = now + rng.uniform(*GLANCE_EVERY) * stretch
+        if engaged:
+            # Drop a pending or in-flight diversion. A fresh interval starts after engagement.
+            self._glance_at, self._glance_until = None, float('-inf')
+        elif aim is not None and self._glance_at is None:
+            self._glance_at = now + rng.uniform(*GLANCE_EVERY) * stretch
         if now < self._glance_until:
             return (), 0.          # Still looking away; drift there.
         if aim is not None and aim.get('at', now) > self.owner.head_moved_at + .1:
-            if now >= self._glance_at and not calm and not still:
+            if not engaged and now >= self._glance_at and not calm and not still:
                 # Break eye contact like V2's gaze engine: 15-30 degrees aside, level or a
                 # little down, never up, with a slight cock of the head, then back.
                 self._glance_until = now + rng.uniform(1.4, 2.8)
@@ -263,7 +267,11 @@ class IdleMotion:
                 return look(neck, current[1], glance_pitch, tilt + rng.choice((-1, 1)) * rng.uniform(.1, .25)), 0.
             self._doing('following_people', now)
             error = aim['neck'] - current[0]
-            neck = current[0] + (FACE_GAIN * error if abs(error) > NECK_DEAD_DEG * NECK_PER_DEG else rng.randint(-300, 300))
+            neck = current[0]
+            if abs(error) > NECK_DEAD_DEG * NECK_PER_DEG:
+                neck += FACE_GAIN * error
+            elif not engaged:
+                neck += rng.randint(-300, 300)
             off = aim['y'] - FACE_Y
             if abs(off) > Y_DEAD:
                 # A face low in the frame needs the head pitched lower. The travel is
@@ -280,7 +288,7 @@ class IdleMotion:
             tilt = (self._cock if now < self._cock_until else 0.) + rng.uniform(-.05, .05)
             pitch += rng.uniform(-.04, .04)   # A living nod and lean around the framing, never a fixed stare.
             return look(neck, level[1] + rng.randint(-110, 110), pitch, tilt), 0.
-        if aim is not None or now - max(self._face_at, self._watching_since) <= FACE_LOST_SECONDS:
+        if engaged or aim is not None or now - max(self._face_at, self._watching_since) <= FACE_LOST_SECONDS:
             return (), 0.          # Waiting for a fresh look at them.
         # Nobody in view: look around the room now and then (V2's scan leaned downward,
         # where seated people are), drifting in place between looks.
