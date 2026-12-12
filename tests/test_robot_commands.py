@@ -422,7 +422,7 @@ class ThrottleSpaceTests(unittest.TestCase):
     """Owner, November 20: the throttle arm is on his right and reaches straight ahead."""
     # Read-only reading on the charger, November 20: open at the front left, 0.46 m at the front right.
     NOV20 = {'front_m': .472, 'front_left_m': 1.088, 'front_center_m': .62, 'front_right_m': .472,
-             'front_radial_right_m': .456, 'left_m': .421, 'right_m': .701}
+             'front_radial_right_m': .456, 'left_m': .421, 'right_m': .701, 'rear_left_m': 2.}
 
     def test_only_the_front_right_keeps_the_throttle_in_and_under_a_third_of_a_metre(self):
         from r3x.drive_space import arms_blocked
@@ -430,7 +430,10 @@ class ThrottleSpaceTests(unittest.TestCase):
         self.assertNotIn('throttle', arms_blocked({**self.NOV20, 'right_m': .05}))   # Flush side sensors.
         self.assertIn('throttle', arms_blocked({**self.NOV20, 'front_radial_right_m': .25}))
         self.assertIn('throttle', arms_blocked({**self.NOV20, 'front_right_m': None, 'front_radial_right_m': None}))
-        self.assertIn('poker', arms_blocked(self.NOV20))   # Its left side reads 0.42 m.
+        self.assertNotIn('poker', arms_blocked(self.NOV20))   # Owner, December 11: its left side (0.42 m) no longer counts...
+        self.assertIn('poker', arms_blocked({**self.NOV20, 'rear_left_m': .45}))   # ...the rear-left beam within 0.5 m does.
+        self.assertNotIn('poker', arms_blocked({**self.NOV20, 'rear_left_m': .55}))
+        self.assertIn('poker', arms_blocked({**self.NOV20, 'rear_left_m': None}))   # No reading keeps it in.
 
     # Run 3010103e (owner, November 27): after the kitchen look-around, a cabinet 12-15 cm ahead of his left and
     # middle, the front-right beam reading nothing and the depth matrix's right band 3.5 m. The arm came out.

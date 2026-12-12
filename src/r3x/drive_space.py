@@ -464,6 +464,9 @@ def clearance(telemetry, matrix, now, *, rear_matrix=None, telemetry_age=.5, mat
         'left_m': least([ring.get('lf'), ring.get('lb')]),
         'right_m': least([ring.get('rf'), ring.get('rb')]),
         'rear_m': rear,
+        # The rear-left beam alone (the rear depth grid folded into rl looks straight back, not
+        # where the poker arm reaches): the poker arm's sensor since December 11.
+        'rear_left_m': least([ring.get('rl_radial') if 'rl_radial' in ring else ring.get('rl')]),
         'front_radial_left_m': least([ring.get('fl_radial') or ring.get('fl')]),
         'front_radial_right_m': least([ring.get('fr_radial') or ring.get('fr')]),
         'front_band_left_m': sectors['left'] if sectors else None,
@@ -483,8 +486,11 @@ def clearance(telemetry, matrix, now, *, rear_matrix=None, telemetry_age=.5, mat
 # there keeps it parked, and nearer than 0.5 m rules out a fully extended throttle pose. The
 # whole-front reading used before kept it in for something ahead of his left side.
 # Owner, November 21: 1.07 m kept it in for all but 3 of 25 starts (the left pair are short-range
-# sensors, reliable to about 1.2 m), with room enough on his left; anything within 0.7 m now.
-POKER_KEEP_CLEAR_M = .70
+# sensors, reliable to about 1.2 m), with room enough on his left; anything within 0.7 m then.
+# Owner, December 11: a new, shorter poker arm points back-left and reaches only about 1.5 ft
+# (0.46 m), nearest the rear-left sensor: only that beam keeps it in now (the left side pair no
+# longer counts), and only for something within 0.5 m.
+POKER_KEEP_CLEAR_M = .50
 THROTTLE_KEEP_CLEAR_M = .30
 THROTTLE_EXTEND_CLEAR_M = .50
 
@@ -518,9 +524,9 @@ def throttle_room_m(space: dict) -> float | None:
 
 
 def arm_readings(space: dict) -> dict:
-    """What the reaching arms' sensors read, for the trace: the left side (poker), the front right
-    and straight ahead (throttle)."""
-    return {'left_m': space.get('left_m'), 'front_right_m': throttle_front_m(space),
+    """What the reaching arms' sensors read, for the trace: the rear-left beam (poker), the front
+    right and straight ahead (throttle)."""
+    return {'rear_left_m': space.get('rear_left_m'), 'front_right_m': throttle_front_m(space),
             'ahead_m': space.get('front_center_m')}
 
 
@@ -528,7 +534,7 @@ def arms_blocked(space: dict) -> frozenset[str]:
     """The reaching arms that must stay tucked: an obstacle within their keep-clear distance,
     or no reading to show there is none (unknown sensing keeps the arm in)."""
     blocked = set()
-    if space.get('left_m') is None or space['left_m'] < POKER_KEEP_CLEAR_M:
+    if space.get('rear_left_m') is None or space['rear_left_m'] < POKER_KEEP_CLEAR_M:
         blocked.add('poker')
     ahead = throttle_room_m(space)
     if ahead is None or ahead < THROTTLE_KEEP_CLEAR_M:

@@ -229,6 +229,13 @@ stopped short. Idle and talking still leave a kept arm alone, a drive still park
 the side reads clear for two seconds it comes out to its awake pose. Synthetic checks; not yet run on
 the robot.
 
+**December 11 (owner):** the newly printed poker arm points back-left and reaches only about 1.5 ft
+(0.46 m), nearest the rear-left sensor. Only that sensor's own beam (`rl_radial`, not the rear depth
+grid the firmware folds into `rl`, which looks straight back) now keeps the arm in, as the space's
+`rear_left_m`; the left side pair no longer counts. `POKER_KEEP_CLEAR_M` is 0.5 m. The trace reads
+`rear_left_m` and Rex says something is close "behind me on my left". This is Mac-side
+(`drive_space.arms_blocked`), not firmware. Synthetic checks; not yet run on the robot.
+
 ## November 21: new throttle hand mids and finger range
 
 Owner: the wrist (channel 14) keeps 560–1856 µs but its mid, where the hand is level, is 1451 µs; the
@@ -861,7 +868,7 @@ Owner: the poker arm reaches about 2 ft out from the left side sensors and the t
 about 2 ft ahead of the front sensors; after a drive, neither should come out into something.
 When the wheels stop, the drive owner reads the ring (`drive_space.arms_blocked`): the poker
 arm (swing 6, elbow/wrist 12/13) stays at its drive stance (8000, `POKER_PARK`) while the
-nearer left side sensor reads under 1.07 m (3.5 ft; 0.7 m since November 21), and the throttle stays at `PARK` while
+nearer left side sensor reads under 1.07 m (3.5 ft; 0.7 m since November 21; since December 11 the rear-left beam alone, under 0.5 m), and the throttle stays at `PARK` while
 the nearest front reading (ring radials and depth matrix) is under 0.61 m (2 ft). No reading
 counts as blocked. `return_arm(keep=...)` walks only the other arms back; the kept arms'
 channels stay held (`kept_arms`), so idle and talking skip them, an aged hold or

@@ -59,6 +59,7 @@ hallway no-reverse rule. No firmware was changed.
     poses in the background (throttle to rest, hero elbow and poker arm to their mid
     points, poker elbow/wrist to the 45-degree pose; October 10 evening). Since October 11
     the poker arm stays raised while anything is within 3.5 ft of the left side sensors
+    (since December 11, within 0.5 m of the rear-left beam alone)
     and the throttle stays parked while anything is within 2 ft in front, until the space
     reads clear for 2 s ([servos](SERVO_INTEGRATION.md#october-11-arms-stay-tucked-beside-obstacles)).
     Since November 17 the wake leaves both arms in the same way until these sensors read

@@ -10,7 +10,7 @@ import unittest
 from r3x.contracts import Cancellation, Capture, ToolCall, Transcript
 from r3x.drive import (DriveBase, DrivePlan, DriveStep, Flinch, Radar, LIMITS, CONFIG, PERSON_SLOW_WITHIN_M, PERSON_SPEED,
                        SENSOR_GRACE_S, SENSOR_WAIT_S, BLIND_SPEED, charger_turn)
-from r3x.drive_space import (allowed_turn, clearance, face_range, image_bearing, matrix_sectors,
+from r3x.drive_space import (allowed_turn, arms_blocked, clearance, face_range, image_bearing, matrix_sectors,
                              move_allowance, open_directions, radar_bodies, FACE_WIDTH, HALF_FOV)
 from r3x.adapters.esp32 import seam_merge
 
@@ -951,9 +951,9 @@ class ArmClearanceTests(unittest.TestCase):
         self.assertEqual(receipt.status, 'completed')
         self.robot._arm_return.join(5)
 
-    def test_a_wall_on_the_left_keeps_the_poker_arm_raised_until_it_is_clear(self):
+    def test_something_behind_on_the_left_keeps_the_poker_arm_raised_until_it_is_clear(self):
         from r3x.servo_poses import AWAKE_ARMS, DRIVE_ARMS, POKER, POKER_DRIVE, POKER_NEAR_OBSTACLE, POKER_UP, REST, THROTTLE
-        self.fake.tof.update(lf=600, lb=1300)   # 2 ft from the left side: inside the 0.7 m keep-clear.
+        self.fake.tof.update(rl=400)   # Owner, December 11: 0.4 m at the rear-left sensor, inside the 0.5 m keep-clear.
         settle()
         self.drive_and_return()
         self.assertEqual(self.pose((6, *POKER)), {6: dict(DRIVE_ARMS)[6], **dict(POKER_DRIVE)})
@@ -971,7 +971,7 @@ class ArmClearanceTests(unittest.TestCase):
         self.drive_and_return()   # A drive still parks it all the way, and it stays there after.
         self.assertEqual(self.pose((6, *POKER)), {6: dict(DRIVE_ARMS)[6], **dict(POKER_DRIVE)})
         self.assertEqual(self.robot.kept_arms, {'poker'})
-        self.fake.tof.update(lf=1500, lb=1500)
+        self.fake.tof.update(rl=2000)
         settle()
         self.assertIsNone(self.drive.tick_arm_clearance())            # Clear, but not yet for long enough.
         self.clock.now += 2.
@@ -1036,7 +1036,7 @@ class ArmClearanceTests(unittest.TestCase):
         out = robot.owner.execute(ServoRequestFor(robot, 'throttle_high_five'), Cancellation())
         self.assertEqual(out.status, 'rejected')
         self.drive.servos = robot
-        self.fake.tof.update(lf=600, lb=1300)   # Something 2 ft to his left; the front is open.
+        self.fake.tof.update(rl=400)   # Something 0.4 m behind his left; the front is open.
         settle()
         self.assertIsNone(self.drive.tick_arm_clearance())
         self.clock.now += 2.
@@ -1046,7 +1046,7 @@ class ArmClearanceTests(unittest.TestCase):
         self.assertEqual(pose(THROTTLE), dict(REST))                   # The wake's throttle route, a moment later.
         self.assertEqual(pose(POKER), dict(POKER_PARK))                # The poker arm stays in.
         self.assertEqual(robot.kept_arms, {'poker'})
-        self.fake.tof.update(lf=1500, lb=1500)
+        self.fake.tof.update(rl=2000)
         settle()
         self.assertIsNone(self.drive.tick_arm_clearance())
         self.clock.now += 2.
@@ -1066,7 +1066,7 @@ class ArmClearanceTests(unittest.TestCase):
         robot.start()
         self.addCleanup(robot.close)
         self.drive.servos = robot
-        self.fake.tof.update(lf=-1, lb=-1)   # The left sensors report nothing.
+        self.fake.tof.update(rl=-1)   # The rear-left sensor reports nothing.
         self.fake.front = lambda: .25
         settle()
         for _ in range(3):
@@ -1087,18 +1087,18 @@ class ArmClearanceTests(unittest.TestCase):
         self.drive.servos = robot
         rows = []
         self.drive.trace = type('Trace', (), {'emit': lambda _, event, **row: rows.append((event, row))})()
-        self.fake.tof.update(lf=600, lb=1300)
+        self.fake.tof.update(rl=400)
         settle()
         for _ in range(3):              # Said once while it stays the same, not every second.
             self.drive.tick_arm_clearance()
         kept = [row for event, row in rows if event == 'arm_clearance' and row['status'] == 'kept_blocked']
         self.assertEqual(len(kept), 1)
         self.assertEqual(kept[0]['arms'], ['poker'])
-        self.assertAlmostEqual(kept[0]['left_m'], .6, places=2)
+        self.assertAlmostEqual(kept[0]['rear_left_m'], .4, places=2)
 
     def test_beyond_reach_both_arms_come_out_as_before(self):
         from r3x.servo_poses import REST, THROTTLE
-        self.fake.tof.update(lf=750, lb=900)   # Owner, November 21: 0.75 m kept it in before; now beyond 0.7 m.
+        self.fake.tof.update(rl=550)   # Owner, December 11: beyond the 0.5 m keep-clear behind his left.
         self.fake.front = lambda: .8     # Beyond 2 ft in front.
         settle()
         self.drive_and_return()
@@ -1186,6 +1186,19 @@ class GeometryTests(unittest.TestCase):
         self.assertIn('front_right_radial_unavailable', space['health'])
         self.assertEqual(space['front_m'], 1.8)
         self.assertEqual((space['left_m'], space['right_m'], space['rear_m']), (.5, .4, .9))
+        self.assertEqual(space['rear_left_m'], .9)
+
+    def test_the_poker_arm_reads_the_rear_left_beam_not_what_the_rear_grid_sees_behind(self):
+        # Owner, December 11: the new poker arm reaches back-left, nearest the rear-left sensor. Firmware folds the rear
+        # depth grid (straight back) into rl; something right behind him must not keep the arm in.
+        tof = {'fl': 3000, 'fr': 3000, 'fl_radial': 3000, 'fr_radial': 3000, 'rl': 300, 'rr': 300,
+               'rl_radial': 1800, 'rr_radial': 1800, 'lf': 200, 'lb': 200, 'rf': 1500, 'rb': 1500}
+        space = clearance({'received_at': 1., 'tof_mm': tof}, {'grid': [3500]*64, 'rej': [4095]*8, 'received_at': 1.}, 1.)
+        self.assertEqual(space['rear_left_m'], 1.8)
+        self.assertNotIn('poker', arms_blocked(space))     # A wall beside his left no longer counts either.
+        space = clearance({'received_at': 1., 'tof_mm': {**tof, 'rl_radial': 450}},
+                          {'grid': [3500]*64, 'rej': [4095]*8, 'received_at': 1.}, 1.)
+        self.assertIn('poker', arms_blocked(space))
 
     # Owner, October 19: an identical 8x8 matrix facing straight back, so he cannot back
     # into bookshelf or chair legs the two narrow rear beams miss. Its grid arrives in its
