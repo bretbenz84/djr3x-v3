@@ -298,6 +298,14 @@ class CoreState:
             named += [k for k, t in self.pets_rex_named.items() if now - t <= PET_REX_NAMED_SECONDS and k not in named]
         return tuple(k for k in named if k in entities and not named_now - {k})
 
+    def pet_just_talked_about(self, within):
+        """A saved pet's name was said in the last `within` seconds, by a person or in a heard line of
+        Rex's. Then that animal coming into view is no news (December 12: "Toby." got "That's Toby...",
+        and ten seconds later the dog on a lap got "Ooh, hang on. Oh, Toby!"). Says nothing about which
+        animal the camera sees."""
+        now = self.trace.clock()
+        return any(now - t <= within for t in (*self.named_pets.values(), *self.pets_rex_named.values()))
+
     def rex_said_pet_names(self, heard):
         """Saved pets named in a line of Rex's that people heard (recently_named_pets, for notes)."""
         if self.photo_memory is None or not heard:

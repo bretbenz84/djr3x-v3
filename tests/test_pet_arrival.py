@@ -51,7 +51,7 @@ class PetArrivalRules(unittest.TestCase):
 
 
 class PetArrivalTurn(MemoryFixture):
-    def greet_max(self, provider=None):
+    def greet_max(self, provider=None, named_at=None):
         album = PhotoMemory(Path(self.temp.name).resolve() / 'photos'); album.start()
         self.state.photo_memory = album
         album.data['entities']['max-id'] = {'name': 'Max', 'kind': 'pet', 'notes': 'Dark coat, white blaze.',
@@ -87,6 +87,11 @@ class PetArrivalTurn(MemoryFixture):
             runtime.session.state.present.saw_things(rows, at)
         runtime.arrivals.seen['bret']['used'] = True   # Bret was already greeted.
         trace.at = runtime.audio_seen_at = 200
+        if named_at is not None:
+            self.state.named_pets['max-id'] = named_at
+            before = len(seen)
+            runtime.proactive_tick()
+            return [s for s in seen[before:] if s.context.get('trigger') == 'pet_arrival']
         result = runtime.proactive_tick()
         self.assertEqual(result.completed_text, ["Oh look, it's Max, back to inspect the premises."])
         self.assertEqual(seen[0].context['pet_arrival']['saved_pets'], [{'entity_id': 'max-id', 'name': 'Max'}])
@@ -96,6 +101,16 @@ class PetArrivalTurn(MemoryFixture):
     def test_max_coming_into_view_gets_looked_at_and_greeted_by_name(self):
         notes = self.greet_max()
         self.assertTrue(any(n.startswith('This look is at an animal that just came into view') for n in notes))
+
+    def test_a_pet_just_talked_about_is_not_announced_when_it_walks_in(self):
+        # December 12 (3fb3f1e5): "Toby." got "That's Toby...", and ten seconds later the dog on a lap got
+        # "Ooh, hang on. Oh, Toby!" as if he had just been discovered.
+        self.assertEqual(self.greet_max(named_at=190), [])
+        skipped = [r for r in self.state.trace.rows if r['event'] == 'arrival_skipped']
+        self.assertEqual(skipped[-1]['reason'], 'pet_just_talked_about')
+
+    def test_a_pet_named_minutes_ago_is_still_greeted(self):
+        self.assertTrue(self.greet_max(named_at=100))   # The look and the greeting after it.
 
     def test_claude_reads_its_own_note_that_keeps_the_comparison_unsaid(self):
         # November 18 (run afb21eba): after the look Claude said "The scene shows two dogs... The callout

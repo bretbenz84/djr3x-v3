@@ -862,11 +862,18 @@ class OpenAIBrain(HTTPProvider):
             lines = json.dumps([{'premise': i['premise'], 'line': i['line']} for i in material], ensure_ascii=False)
             about = json.dumps(written_for.get('their_words') or '', ensure_ascii=False)
             if written_for.get('they_have_spoken_since', True):
+                # December 12 (c7af5057): "So lately, I've been getting into MeshCore LoRa radios" was answered
+                # with a line written about his previous remark, word for word. The new words were not in the note.
+                now_said = written_for.get('their_words_now')
+                since = (f' They have now said {json.dumps(now_said, ensure_ascii=False)}, which your writers never '
+                         'heard. First decide what these new words are about.' if now_said else '')
                 voice += self._prompt('writers_material_reply', (
-                    f' YOUR WRITERS handed you these, written about their earlier words {about}: {lines}. If what '
+                    f' YOUR WRITERS handed you these, written about their EARLIER words {about}: {lines}.{since} If what '
                     'they just said is still on that subject and is talk, not a request, one of these is your reply '
                     '(one piece, tightened to how you talk, its premise in used_material): prefer it to a line of '
-                    'your own. If they asked for something or moved on, ignore them completely.'))
+                    'your own and to a bare react. If they brought up something new, told you news of their own, asked a question or '
+                    'asked for something, the lines are dead: use none of them, in any wording, and answer what '
+                    'they just said.'))
             else:
                 voice += self._prompt('writers_material_beat', (
                     f' YOUR WRITERS handed you these, written about the last thing they said, {about}, while you '

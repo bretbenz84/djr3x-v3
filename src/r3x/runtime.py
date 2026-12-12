@@ -52,6 +52,7 @@ SHUTDOWN_COMMANDS = frozenset({'shut down', 'shutdown', 'shut down rex'} | {
 # endpoint. Nothing else is acted on early: the full capture still becomes the turn.
 STOP_PEEK_SILENCE = .2         # Pause after a short burst before it is checked for "stop".
 STOP_PEEK_MAX_VOICED = 1.5     # Longer speech is a sentence, not a stop: normal endpointing.
+PET_TALK_SECONDS = 60.         # A pet named this recently is not announced again when it comes into view.
 # His own line said a stop word this recently: a stop-word detection may be his voice heard back.
 STOP_WORD_OWN_SECONDS = 1.5
 # After "Hey Rex" cuts his line (owner, October 25), sound from this long after the word is the
@@ -866,6 +867,11 @@ class VoiceRuntime:
             if event is None and not spacing and present.someone_around(now, self.started_at):
                 # Then an animal coming into view: Max in someone's arms is worth a remark.
                 event = present.pet_arrival(self.session.session_id, now, self.session._latest_speech, audience)
+                state = getattr(self.session, 'state', None)
+                if event is not None and state is not None and state.pet_just_talked_about(PET_TALK_SECONDS):
+                    # The pet was just being talked about: its walking in is not announced a second time.
+                    self.trace.emit('arrival_skipped', pet=event.target_track, reason='pet_just_talked_about')
+                    event = None
             # A person's words whose reply was dropped unheard (not for more speech) come next, before
             # his own goal (October 23: the marionette line went unanswered while a goal beat ran).
             if event is None and getattr(self.session, '_unanswered_turn', None) is None:

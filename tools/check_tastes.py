@@ -53,7 +53,7 @@ CASES = (
 )
 
 
-def run(said, tastes, index, key, folder):
+def run(said, tastes, index, key, folder, prepare=None):
     trace = Trace(folder / f'{index}-{"with" if tastes else "without"}-{uuid4().hex[:6]}.jsonl')
     with TemporaryDirectory() as tmp:
         store = Memory(Path(tmp).resolve() / 'core.sqlite3'); store.start()
@@ -91,6 +91,8 @@ def run(said, tastes, index, key, folder):
                          'box': [.7, .4, .1, .12], 'face_width_px': 192, 'learning_quality': False,
                          'needs_closer_look': False, 'position': 'right', 'evidence': 'face_match'}]
             trace.at += 3; session.note_speech(trace.at)
+            if prepare:
+                prepare(session, sam, trace)
             session.process_turn(capture(), Transcript(said, -.01, True), session.revision, observation(),
                                  faces=faces(trace.at), latest_faces=faces)
             session.close()
@@ -99,7 +101,8 @@ def run(said, tastes, index, key, folder):
             store.close()
     calls = [{'name': r['name'], **({'expression': r['arguments'].get('expression') or r['arguments'].get('gesture')}
                                      if r['name'] == 'respond_with_gesture' else {}),
-              **({'phrase': r['arguments'].get('phrase')} if r['name'] == 'react' else {})}
+              **({'phrase': r['arguments'].get('phrase')} if r['name'] == 'react' else {}),
+              **({'used_material': r['arguments']['used_material']} if r['arguments'].get('used_material') else {})}
              for r in trace.rows if r['event'] == 'tool_proposed']
     lines = []
     for row in trace.rows:

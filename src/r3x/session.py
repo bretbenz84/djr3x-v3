@@ -2163,7 +2163,10 @@ class Session:
                     # while the talk is still there; his own beat in the quiet after is where it fits best.
                     about, spoken_since = self.joke_room.about(self.human_turns)
                     context['joke_material_for'] = {'their_words': about,
-                                                    'they_have_spoken_since': bool(spoken_since or not opportunity)}
+                                                    'they_have_spoken_since': bool(spoken_since or not opportunity),
+                                                    # What they have said now, to set beside it (December 12).
+                                                    'their_words_now': transcript.text[:200] if transcript is not None
+                                                    and transcript.trusted and not opportunity else None}
                 if not game_on and not arriving and not context.get('sentry') and not self.state.frozen:
                     offered_back = jokes.callbacks(self.state.store, self.session_id, humor_person, humor_audience,
                                                    self.state.wall_clock())

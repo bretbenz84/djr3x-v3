@@ -30,6 +30,18 @@ Documentation does not authorize new hardware operation or feature expansion.
   three of six. OpenAI's note now says a question or request is never answered with `react`; six of six
   answered in words or with a look afterward. `hold_this` and `grab_this` fail before and after (he says
   "On it." or "Okay, ready." with the pose): unchanged here. The rest of the 50 action cases passed.
+- **The dog was announced twice** (same run). "Toby." got "That's Toby...", and ten seconds later the pet
+  arrival said "Ooh, hang on. Oh, Toby!". An animal coming into view is no longer announced when a saved
+  pet's name was said in the last 60 seconds, by a person or in a heard line of his (`arrival_skipped`,
+  `pet_just_talked_about`). It does not know which animal the camera sees: with two saved pets, naming one
+  also quiets the other's arrival for that minute. Synthetic check only.
+- **A writers' line answered a new subject** (second run, `c7af5057`). The joke writer's lines about one
+  remark arrive after its reply and are offered on the next turn; "So lately, I've been getting into MeshCore
+  LoRa radios" was answered with one, word for word. OpenAI's note now sets the new words beside the earlier
+  ones. Paid probe (`tools/check_writer_lines.py`, fictional, no writer call): the radio news was answered as
+  radio news in seven of seven, "What time is it?" got the time in seven of seven, and when Sam stayed on
+  the subject a writers' line was used in three of four. Seen in that run and unchanged: he opened with
+  "You're right" when called on it, and twice repeated back what he had just been told.
 - **Quiet between lines.** The goal's next beat was planned to wait 35 seconds of quiet and other sounds
   kept restarting that wait. Unchanged.
 

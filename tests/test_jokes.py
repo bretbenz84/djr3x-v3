@@ -394,6 +394,12 @@ class WriterSummary(unittest.TestCase):
             self.assertIn('I bought a kayak.', note)
         self.assertIn('still on that subject', reply)
         self.assertIn('topper', beat)
+        # December 12: their new words sit beside the earlier ones, so a new subject is answered as one.
+        moved_on = brain._humor_notes({'joke_material': material, 'joke_material_for': {
+            'their_words': 'I bought a kayak.', 'they_have_spoken_since': True,
+            'their_words_now': 'Lately I have been getting into radios.'}})
+        self.assertIn('They have now said "Lately I have been getting into radios."', moved_on)
+        self.assertNotIn('They have now said', reply + beat)
         self.assertEqual(brain._humor_notes({}), '')
         self.assertIn('rhymes', brain._humor_notes({'callbacks': {'earlier_tonight': ['x']}}))
         self.assertIn('Not again', brain._humor_notes({'humor': {'spent_shapes': jokes.spent_shapes(
