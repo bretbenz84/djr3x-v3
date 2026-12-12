@@ -60,7 +60,8 @@ check that `signature_line_heard` records `bad_feeling` only after playback.
 
 Check `tool_proposed` for `react`, then compare `speech_generated` with `delivery`.
 For `[laughs]`, check for an audible laugh, a small head bounce and a return to
-listening. Record silence or a spoken tag separately from a natural laugh. An audio
+listening. Compare “Wow!” with a gasp and a dramatic gasp. Listen for distinct
+sighs, snorts and groans. Record silence or a spoken tag separately. An audio
 receipt alone cannot tell these apart.
 
 ## 3. Signature moves (5 minutes)

@@ -299,7 +299,7 @@ may actually use; Jeopardy's tools, for example, only work during a game. The pr
 request before carrying it out.
 
 **Talking and taking turns**
-- `react` gives a short utterance, a laugh or his signature “I've got a very bad feeling about this!”
+- `react` gives a short utterance, a wordless sound or his signature “I've got a very bad feeling about this!”
   as the whole reply.
 - `respond_with_gesture`: say a line with a matching feeling shown on his body (a head tilt, a wink, a gesture, lights).
 - `respond_with_intent`: reply, and set or change what this conversation is about.

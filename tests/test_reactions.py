@@ -32,7 +32,13 @@ class ReactionTests(MemoryFixture):
 
     def test_short_replies_are_the_only_words_sent_and_heard(self):
         phrases = ['I see', 'Indeed', 'ha ha ha ha', 'Ha!', 'Aww', 'Pooey', 'Bah-humbug', 'Totally', 'Yessir',
-                   'Oh, absolutely.']
+                   'Seriously?', 'No way!', 'Oh, please.', 'Ugh.', 'Good grief.', 'Here we go.',
+                   'Heh heh.', 'Priceless.', 'Classic.', 'Oh?', 'Go on.', 'Do tell.',
+                   'Bummer.', 'Oh, rats.', 'Typical.', 'Naturally.', 'Obviously.', "You're welcome.",
+                   'Oooooh!', 'Yippee!', 'Fantastic!', 'Wow!', 'Oh dear.', 'Aww.', "That's rough.",
+                   'Hmmmm.', 'Uh-huh.', 'Is that so?', 'Whatever.', 'Fine.', 'So be it.',
+                   'Excuse me?!', 'How rude!', 'The nerve!', 'Precisely.', 'Absolutely.', 'You betcha.',
+                   'Uh-oh.', 'Oh boy.', 'Yikes!', 'Oh, absolutely.']
         for phrase in phrases:
             result = self.react(phrase)
             self.assertEqual(result.status, 'completed', result.error)
@@ -41,6 +47,21 @@ class ReactionTests(MemoryFixture):
             self.assertEqual(self.session.history[-1]['content'], phrase)
         self.assertEqual([kw['json']['text'] for _, kw in self.voice.client.calls], phrases)
         self.assertEqual(self.brain.calls, len(phrases))
+
+    def test_wordless_reactions_play_once_without_spoken_words(self):
+        sounds = ['sighs', 'snorts', 'groans', 'gasps', 'gasps dramatically']
+        for sound in sounds:
+            result = self.react(f'[{sound.upper()}]')
+            self.assertEqual(result.status, 'completed', result.error)
+            self.assertEqual(result.completed_reaction, sound)
+            self.assertEqual(result.completed_text, [])
+            self.assertIsNotNone(self.session.reply_focus(result.completed_at))
+            self.assertNotIn('laugh alone', self.session.history[-1]['content'])
+        self.assertEqual([kw['json']['text'] for _, kw in self.voice.client.calls],
+                         [f'[{sound}]' for sound in sounds])
+        self.assertEqual(self.motion.quiet, [True, False, False, False, False])
+        self.assertEqual(self.motion.cues, [None] * len(sounds))
+        self.assertEqual(self.brain.calls, len(sounds))
 
     def test_laugh_alone_starts_one_motion_and_returns_the_floor(self):
         result = self.react('[laughs]')
@@ -140,6 +161,7 @@ class ReactionTests(MemoryFixture):
         for context in ({'trigger': 'conversation_lull'}, {'sentry': True},
                         {'participation': {'silent_until_released': True}}):
             self.assertFalse(offers(context))
-        for phrase in ('', '   ', 'Here is a longer sentence.', '[laughs] Really?', '[excited]', 'A' * 41, 'A\nB'):
+        for phrase in ('', '   ', 'Here is a longer sentence.', '[laughs] Really?', '[excited]',
+                       '[groans] [gasps]', '[gasps] Wow!', '[bogus]', 'A' * 41, 'A\nB'):
             with self.assertRaises(ValueError):
                 validate('react', {'phrase': phrase})

@@ -10,14 +10,15 @@ Documentation does not authorize new hardware operation or feature expansion.
 
 OpenAI and Claude can choose [`react`](EMBODIMENT_PLAN.md#a-reaction-can-be-the-whole-reply--december-12)
 during ordinary conversation. One call delivers a short utterance or requests
-a wordless laugh. The longer “I've got a very bad feeling about this!” uses the
-existing two-hour rest after playback. The output owner records completed laughter separately from
+a laugh, sigh, snort, groan, gasp or dramatic gasp. Spoken examples now include
+“Wow!” and a range of reactions grouped by feeling. The longer “I've got a very bad feeling about this!” uses the
+existing two-hour rest after playback. The output owner records completed sounds separately from
 spoken words. A successful reaction ends the turn without another model call.
 
-129 focused checks passed with external I/O blocked. Scripted model responses
+130 focused checks passed with external I/O blocked. Scripted model responses
 and the ElevenLabs adapter with a fake endpoint verified the request, delivery,
 interruption, silence, listener focus, replay and the signature cooldown. Live selection frequency,
-laugh quality and timing on Rex remain unverified.
+sound quality and timing on Rex remain unverified.
 
 ## Body language: replay and the remaining pieces — December 12
 

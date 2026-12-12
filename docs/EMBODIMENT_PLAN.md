@@ -114,8 +114,10 @@ ElevenLabs and mechanical travel remain unmeasured.
 
 When a person makes a remark that needs only a reaction, the reply model can
 call `react` with one field, `phrase`. It can choose one to four words (up to
-40 characters) such as “I see”, “Aww”, “Ha!” or “ha ha ha ha”, or send exactly
-`[laughs]` for a wordless laugh. The examples leave room for Rex's own wording.
+40 characters) such as “Wow!”, “I see”, “How rude!”, “Aww”, “Ha!” or “ha ha ha ha”.
+The tool groups examples by feeling and leaves room for Rex's own wording.
+For a wordless reply it can choose one of `[laughs]`, `[sighs]`, `[snorts]`,
+`[groans]`, `[gasps]` or `[gasps dramatically]`.
 The one longer exception is “I've got a very bad feeling about this!” when a
 harmless scheme sounds doomed. The existing signature-line record makes it
 available again two hours after playback, even across restarts. A failed
@@ -124,18 +126,18 @@ attempt leaves it available.
 OpenAI and Claude each get their own instructions. No extra generation, follow-up
 sentence or automatic response to a keyword is involved.
 
-Ordinary words go through speech as written. The wordless option asks ElevenLabs
-for the tag alone and uses the existing laugh cue at playback onset, subject to
-the same motion holds as other speech. It has no separate gesture call. Completed
-audio records `completed_reaction=laughs` in the delivery trace and returns gaze
-to the listener when available. No words are added to the transcript. The next
-turn gets a note that the laugh played. Failure or interruption before completion
+Ordinary words go through speech as written. A wordless reply sends the tag
+alone to ElevenLabs. Laughter uses the existing head cue and sighs keep movement
+quiet. The other sounds use ordinary speech motion. No separate gesture is
+requested. Completed audio records the tag name in `completed_reaction` and
+returns gaze to the listener when available. The next turn gets a note about
+the sound without adding words to the transcript. Failure or interruption before completion
 gets no such note.
 
 [Automated checks](../tests/test_reactions.py) use scripted provider responses,
 synthetic playback and a motion stand-in. The earlier 278-session replay predates
 this tool. Live checks still need to establish how often each model chooses it,
-whether a tag alone sounds like a laugh in Rex's voice and how the head motion
+how each standalone sound comes through in Rex's voice and how the head motion
 lines up with it.
 
 ## Camera and microphone agreement — December 12

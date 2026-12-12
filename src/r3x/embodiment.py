@@ -38,6 +38,20 @@ class Feeling:
         return self.name in RESTRAINED
 
 
+# A tag can stand alone only when it names a sound. Delivery styles need words.
+REACTION_SOUNDS = {
+    'laughs': 'laugh', 'sighs': 'sigh', 'snorts': 'snort', 'groans': 'groan',
+    'gasps': 'gasp', 'gasps dramatically': 'dramatic gasp',
+}
+
+
+def reaction_sound(text: str) -> str | None:
+    tag = text.strip().lower()
+    if tag.startswith('[') and tag.endswith(']') and tag[1:-1] in REACTION_SOUNDS:
+        return tag[1:-1]
+    return None
+
+
 class VocalCue(Enum):
     """Local performance hints from explicit delivery tags, scoped to one phrase."""
     LAUGH = 'laughs'

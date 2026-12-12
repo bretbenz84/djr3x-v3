@@ -9,7 +9,7 @@ changes followed, at the owner's request. **Not yet run on the robot.**
 
 The earlier fifteen-word target below is historical. Claude can now use
 [`react`](EMBODIMENT_PLAN.md#a-reaction-can-be-the-whole-reply--december-12) for
-a wordless laugh, a brief utterance or the rested “bad feeling” signature line. Its own character, voice reminder and
+a wordless sound, a brief utterance or the rested “bad feeling” signature line. Its own character, voice reminder and
 `brief_reaction` note are in `adapters/claude_prompt.py`.
 
 ## What changed

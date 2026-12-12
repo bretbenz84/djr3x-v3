@@ -1302,6 +1302,7 @@ class CoreState:
                     raise ValueError('StaleStateRevision')
                 if self.initiative.silent or not reaction_allowed(context or {}):
                     raise ValueError('ReactionUnavailable')
+                from .embodiment import reaction_sound
                 from .signature_lines import BAD_FEELING, is_bad_feeling_reaction
                 phrase = call.arguments['phrase'].strip()
                 if is_bad_feeling_reaction(phrase):
@@ -1309,8 +1310,8 @@ class CoreState:
                             or 'bad_feeling' not in self._signature_lines()):
                         raise ValueError('SignatureLineUnavailable')
                     phrase = BAD_FEELING
-                elif phrase.lower() == '[laughs]':
-                    phrase = '[laughs]'
+                elif sound := reaction_sound(phrase):
+                    phrase = f'[{sound}]'
                 return ToolResult(request_id, 'ok', 'validated', revision, {'text': phrase})
             if call.name == 'respond_with_intent':
                 cancel.check()

@@ -9,12 +9,12 @@ import time
 
 from .contracts import Cancellation, Cancelled, ProviderFailure, Sink, TTS
 from .performance import Performance
-from .embodiment import Feeling, VocalCue
+from .embodiment import Feeling, VocalCue, REACTION_SOUNDS, reaction_sound
 from .leds import FEELING_LIGHTS, LightPerformance
 
 
 QUIET_TAGS = frozenset({'whispers', 'sighs', 'exhales'})
-TAGS = QUIET_TAGS.union(('curious', 'snorts'), (item.value for item in VocalCue))
+TAGS = QUIET_TAGS.union(REACTION_SOUNDS, ('curious',), (item.value for item in VocalCue))
 
 
 def speech_text(text: str) -> str:
@@ -95,8 +95,8 @@ class Delivery:
         words = plain_text(text)
         if words:
             self.completed_text.append(words)
-        elif text.strip().lower() == '[laughs]':
-            self.completed_reaction = 'laughs'
+        elif sound := reaction_sound(text):
+            self.completed_reaction = sound
         return words
 
     @property

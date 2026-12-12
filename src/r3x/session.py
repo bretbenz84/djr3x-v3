@@ -3764,11 +3764,13 @@ class Session:
                         self.history.append({"role": "developer", "content":
                             "Rex said the line above on his own initiative. Nobody asked for it or suggested it; "
                             "any request or offer in it is Rex's own, and the next human words are their first response."})
-                elif delivery.completed_reaction == 'laughs' and delivery.status == 'completed':
+                elif delivery.completed_reaction and delivery.status == 'completed':
                     # Keep the exchange intelligible without creating words for memory or a tool receipt.
+                    from .embodiment import REACTION_SOUNDS
+                    sound = REACTION_SOUNDS[delivery.completed_reaction]
                     self.history.append({'role': 'developer', 'content':
-                        'Rex answered with a laugh alone. The audio played to completion.' if delivery.medium == 'audio'
-                        else 'Rex chose a laugh alone in text simulation. No audio played.'})
+                        f'Rex answered with a {sound} alone. The audio played to completion.' if delivery.medium == 'audio'
+                        else f'Rex chose a {sound} alone in text simulation. No audio played.'})
                 if delivery.status not in {"completed","suppressed"}:
                     self.history.append({"role": "developer", "content":
                         "The last reply was interrupted or failed. Only completed phrases above are known delivered; any partial phrase is unknown."})
