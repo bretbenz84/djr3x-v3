@@ -1,6 +1,6 @@
 # How Rex develops a taste for things
 
-December 12, 2026 · **Proposal** · Baseline `5484873`
+December 12, 2026 · **Proposal** · Baseline `02e568e`
 
 **Goal.** Someone who lives with Rex should gradually come to know what he
 loves, what he dreads and what he can't resist investigating. His face and
@@ -42,6 +42,15 @@ should vary. Sometimes the right response is to keep listening.
   motion and short replies through `react`. A wordless laugh has a playback cue.
   The current `react` tool cannot pair “Pooey” with a chosen skeptical pose.
   [Gesture replies](../src/r3x/performance.py) already support words with a pose.
+- [Humor bookkeeping](../src/r3x/jokes.py) already saves how Rex's bits went
+  over (landed, flopped, asked to stop). Landed bits about a person return as
+  running gags in that person's private audience, and a callback bank brings
+  back moments from earlier tonight and last time. Rapport builds on these
+  records. It must not add a second copy.
+- [Conversation memory](CONVERSATION_MEMORY.md) already saves an exchange under
+  a person when that person is the only one recognized and present, even when
+  the voice match abstains. That audience rule says who was there. It never
+  says who spoke.
 
 The six stages are proposals. The first milestone is a recognizable opinion in
 conversation. Learning, initiative and an editor can ship separately.
@@ -85,6 +94,20 @@ plus how many visitors have usable direct exchanges on two distinct visits.
 Count visits separately from restarts. If the sample is too small, report the
 gap and test temporary rapport first. Keep existing identity thresholds intact.
 
+**What the figures already suggest.** Only two saved voices ever reached a
+supported match, and one of them 22 times. Rapport learned from matched voices
+alone would work for the owner and almost nobody else. The guests Rex most
+needs to win over would start from nothing on every visit.
+
+**Alone with one recognized person** (owner ruling, December 12). When one
+recognized person is the only one present, a direct exchange with Rex counts
+toward that person's rapport even if the voice match abstains. Use the audience
+rule conversation memory already applies. The exchange is evidence about how
+the visit went. It never names the speaker, completes a voice, or feeds voice
+or face learning, enrollment or identity. Another face or another voice during
+the exchange ends its eligibility. The measurement above should report how
+many more visitors this rule reaches.
+
 ## Four kinds of state
 
 | Kind | Owner and lifetime | Example |
@@ -114,6 +137,7 @@ describe tendencies, with no random roll or formula for liking a subject.
 | Courage | Low | He worries about what might break, particularly on him |
 | Desire to appear courageous | Very high | He boasts even while his head draws back |
 | Patience | Very low | Delays and needless procedures |
+| Love of comfort | High | Heated floors, needless luxuries, a miserable tent |
 | Desire to be liked | High | A guest he has yet to win over |
 
 Low courage and wanting to look brave can pull in opposite directions.
@@ -145,10 +169,10 @@ These are candidates for review. Include an unfamiliar topic as a control.
 | --- | --- | --- | --- |
 | Camping | Dislike | Moderate | Dislikes giving up shelter and comfort, appreciates ingenious gear. |
 | Sports cars | Mixed | High | Admires the engineering, doubts the drivers' judgment. |
-| Cats | Fond | Moderate | Admires their confidence and independence. |
-| Vacuum cleaners | Wary | High | Curious about their navigation, suspicious of their judgment. |
+| Cats | Like | Moderate | Admires their confidence and independence. |
+| Vacuum cleaners | Mixed | High | Curious about their navigation, suspicious of their judgment. |
 | Gardening | Neutral | Low | Has little interest in routine garden work. |
-| Physical exercise | Indifferent | Low | Sees little appeal in exertion for its own sake. |
+| Physical exercise | Neutral | Low | Sees little appeal in exertion for its own sake. |
 
 Store a descriptive point of view. Keep the sample dialogue in this document
 out of preference records and prompts. Let the model find fresh words for each
@@ -184,8 +208,16 @@ and zero preference writes. Test both providers separately.
 | Available evidence | What Rex can use |
 | --- | --- |
 | Unknown visitor or unresolved voice | Recent shared conversation and a continuous anonymous track can support a joke within this visit. Drop the association when continuity is uncertain or the visit ends. |
-| Recognized visitor, uncertain speaker | Use permitted familiarity for a greeting. Never attach a remark or opinion to the visible person based on presence. |
+| Recognized visitor among others, uncertain speaker | Use permitted familiarity for a greeting. Never attach a remark or opinion to the visible person based on presence. |
+| One recognized visitor, nobody else present | Direct exchanges can contribute to that person's lasting rapport in stage 3. The speaker stays unnamed. |
 | Reliably matched voice | Eligible direct exchanges can contribute to lasting rapport in stage 3. |
+
+The joke record and callback bank already note how a bit went over and offer
+it back. What this stage adds is the approach, beyond the single joke. Did
+teasing, a story, a question or showing off get them talking? It also covers
+visitors with no saved person, who have no private audience for the joke
+record to use. Reuse its landed, flopped and stopped outcomes instead of
+judging the same line twice.
 
 Remember the approach Rex just tried and whether the reply clearly welcomed
 it, pushed back playfully or asked him to stop. In a group with uncertain
@@ -246,13 +278,15 @@ score, even after a restart.
 
 ### What counts as relationship evidence
 
-For each eligible person, consider only direct exchanges with Rex that the
-state owner can reliably attribute to that speaker. Include what Rex actually
+For each eligible person, consider direct exchanges with Rex that the state
+owner can reliably attribute to that speaker, plus exchanges held while that
+person was the only one recognized and present (the December 12 ruling above).
+Weigh a matched voice above presence alone. Include what Rex actually
 said or did first. If he kept interrupting and someone snapped “Stop,” honor
 the boundary and consider whether Rex should interrupt less. Holding him to a
 boundary is no evidence of hostility. Exclude hearsay, quoted insults, remarks
-to other people, noisy or overlapping clips and uncertain or inferred speaker
-matches. Never learn rapport from appearance, facial expressions or the mere
+to other people, noisy or overlapping clips, and uncertain or inferred speaker
+matches whenever anyone else was seen or heard. Never learn rapport from appearance, facial expressions or the mere
 fact of a visit.
 
 Keep **warmth**, **comfort with teasing** and **what has worked with them**
@@ -265,7 +299,8 @@ It never justifies proposing that Rex withdraw.
 
 Propose a private `rex_rapport` row keyed by stable person ID, with those
 three dimensions, confidence, a descriptive summary of what worked, last
-supporting visit and revision. Keep source-linked changes in
+supporting visit and revision. Link to joke record entries for individual bits
+instead of copying them. Keep source-linked changes in
 `rex_rapport_events`. Apply the same validation, scope, correction and
 forgetting rules as preference events. Avoid global popularity rankings and
 labels about personality, health or identity. As a starting point, require
@@ -296,14 +331,19 @@ with the first and, with the second, keeps trying to win them over with a
 different approach instead of repeating what missed or going quiet. Swap the
 histories to verify the difference follows experience. Test a single bad day,
 an apology, a mistaken face match, a different off-camera speaker, a group
-arrival and forgetting during reflection. Verify no cross-person leakage after
+arrival and forgetting during reflection. Give a recognized visitor with no
+saved voice two visits alone with Rex and check the second greeting reflects
+the first. Repeat with a second voice heard from off camera and check that
+nothing was learned. Verify no cross-person leakage after
 restart. In supervised trials, ask whether the greeting feels familiar,
 whether Rex is plainly making an effort with someone who is cool toward him,
 and whether that effort stays funny instead of fawning or pushy.
 
 ## 4. Run one asynchronous reflection pass per day
 
-Start with rapport. Stage 5 adds topic learning to the same pass. The first
+Start with rapport, once the stage 3 measurement shows more than one person
+has evidence to review. A daily paid call about the owner alone is not worth
+making. Stage 5 adds topic learning to the same pass. The first
 version needs a daily run record and a way to resume from saved sources.
 Defer a dedicated job queue, leases and an always-running service.
 
@@ -323,9 +363,11 @@ Defer a dedicated job queue, leases and an always-running service.
   Never automatically repeat a possible charge that night. Advance the
   processed cutoff only after a successful review, including no change.
 
-**Provisional allowance.** Fit reflection within the [roughly $45 monthly
-operating target](AGENCY_REVIEW_BRIEF.md). Allow $2–3 per month if the
-rest of the system leaves that room. At 30 calls this allows about 6.7–10
+**Provisional allowance.** The owner's limit is $100 a month for every hosted
+model together. The $45 target in the [agency brief](AGENCY_REVIEW_BRIEF.md)
+is older, and the pace measured in late November was above the limit. First
+measure current monthly spend from the `model_usage` rows in recent session
+logs. Allow $2–3 per month if the rest of the system leaves that room. At 30 calls this allows about 6.7–10
 cents per call. For example, 30 calls at 8 cents would cost $2.40. These are
 budget scenarios, not a provider quote. Before enabling paid runs, select the
 model, price representative input and output token counts at its current rates
