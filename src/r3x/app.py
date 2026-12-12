@@ -59,7 +59,8 @@ class App:
         joke_writer = None
         if self.settings.joke_writer_enabled and self.settings.llm_provider == 'openai':
             from .adapters.hosted import OpenAIJokeWriter
-            joke_writer = OpenAIJokeWriter(secrets.openai_api_key, self.settings.agency_planner_model)
+            joke_writer = OpenAIJokeWriter(secrets.openai_api_key, self.settings.agency_planner_model,
+                                          self.settings.reply_service_tier)
         from .voice_modes import MODELS, REX_VOICE, VOICES
         tts = ElevenLabsTTS(secrets.elevenlabs_api_key, REX_VOICE, VOICES, MODELS)
         from .speech_level import PCMLeveler

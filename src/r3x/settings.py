@@ -44,7 +44,8 @@ class Settings:
     record_evaluation: bool = False
     agency_planner_model: str = "gpt-5.6-terra"   # The planner with llm_provider "openai" only.
     # OpenAI service tier for the reply model (owner, October 22): "fast" (Fast mode, formerly priority
-    # processing) at twice the Standard token price, or "default" (Standard). Planner and writer stay Standard.
+    # processing) at twice the Standard token price, or "default" (Standard). An asked roast, which the reply
+    # waits for, uses it too (December 11); the planner and background joke material stay Standard.
     reply_service_tier: str = "fast"
     # Whose hosted models Rex uses (owner, November 10): "openai" or "claude", for replies, the goal planner,
     # the picture locator and the news search alike. docs/CLAUDE_REPLIES.md.

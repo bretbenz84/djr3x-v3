@@ -153,6 +153,7 @@ agency_planner_model = "gpt-5.6-terra"
 # Reply model service tier (owner choice, October 22): "fast" is OpenAI Fast mode (formerly priority
 # processing), up to 2.5x faster by OpenAI's claim at twice the Standard token price; "default" is
 # Standard. Fast traffic can be served at Standard when it ramps; model_usage records served_tier.
+# An asked roast, which the reply waits for, uses the same tier; background joke material stays Standard.
 reply_service_tier = "fast"
 
 # Whose hosted models Rex uses (owner, November 10): "openai" or "claude", for replies, the goal planner,

@@ -1754,8 +1754,11 @@ class OpenAIJokeWriter(OpenAIBrain):
     """The writer's room: optional joke material between turns, never in front of a reply."""
     reasoning_effort = "low"
 
-    def __init__(self, key, model):
-        super().__init__(key)
+    def __init__(self, key, model, service_tier="default"):
+        # service_tier is the reply's (settings.reply_service_tier): only an asked roast, which the reply
+        # waits for, uses it; background material stays Standard (owner, December 11: Fast cut the
+        # roast wait from a 3.5 s to a 2.8 s median, 10 calls each).
+        super().__init__(key, service_tier)
         self.capability = Capability('joke_writer', 'OpenAI Responses',
             'optional joke material written beside the conversation', model,
             ('httpx',), ('network; at most every 25 s after a human turn, 40 an hour',), required=False)
@@ -1793,6 +1796,8 @@ class OpenAIJokeWriter(OpenAIBrain):
             'tool_choice':{'type':'function','name':'write_roast'},
             'parallel_tool_calls':False, 'reasoning':{'effort':self.reasoning_effort},
             'max_output_tokens':1200, 'stream':True, 'store':False}
+        if self.service_tier != 'default':
+            payload['service_tier'] = self.service_tier
         calls = list(self._stream_response(payload,snapshot,cancel))
         if len(calls)!=1 or not isinstance(calls[0],ToolCall) or calls[0].name!='write_roast':
             raise ProviderFailure('RoastMissing')

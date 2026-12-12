@@ -398,3 +398,28 @@ class WriterSummary(unittest.TestCase):
         self.assertIn('rhymes', brain._humor_notes({'callbacks': {'earlier_tonight': ['x']}}))
         self.assertIn('Not again', brain._humor_notes({'humor': {'spent_shapes': jokes.spent_shapes(
             [{'role': 'assistant', 'content': 'My steering instincts remain a menace.'}])}}))
+
+
+class WriterServiceTier(unittest.TestCase):
+    """December 11: an asked roast, which the reply waits for, goes in the reply's tier; background material stays Standard."""
+
+    def sent(self, tier):
+        from r3x.adapters.hosted import OpenAIJokeWriter
+        from r3x.contracts import Cancellation
+        writer, payloads = OpenAIJokeWriter('test-key', 'gpt-5.6-terra', tier), []
+        writer.client = object()   # Started; nothing reaches the network.
+        def stream(payload, snapshot, cancel, offered=None):
+            payloads.append(payload)
+            name = payload['tool_choice']['name']
+            arguments = ({'items': [{'premise': 'p', 'line': 'l'}]} if name == 'write_roast' else
+                         {'items': [], 'last_line': 'unclear', 'last_line_premise': '', 'moment': ''})
+            return [ToolCall('call', name, arguments)]
+        writer._stream_response = stream
+        writer.roast('{}', Cancellation()); writer.write('{}', Cancellation())
+        return {p['tool_choice']['name']: p.get('service_tier') for p in payloads}
+
+    def test_fast_reply_tier_speeds_the_roast_only(self):
+        self.assertEqual(self.sent('fast'), {'write_roast': 'fast', 'write_material': None})
+
+    def test_standard_reply_tier_sends_no_tier(self):
+        self.assertEqual(self.sent('default'), {'write_roast': None, 'write_material': None})
