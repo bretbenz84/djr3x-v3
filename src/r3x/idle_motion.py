@@ -32,7 +32,7 @@ import threading
 from .contracts import Cancellation, ProviderFailure
 from .servo_poses import (DRIVE_HEAD, HEAD, HEAD_PAIR, HEAD_SMALL, IDLE_CHANNELS, LISTEN_DIP, LISTEN_HOLD_SECONDS,
                           LISTEN_TILT, LOOK_NECK_DEG, NECK_CENTER, THROTTLE, NECK_PER_DEG, PITCH_SMALL, TILT_SMALL,
-                          IdlePhrase, degrees_from_pitch, head_pose, head_pulses, pitch_from_degrees)
+                          IdlePhrase, feeling_targets, degrees_from_pitch, head_pose, head_pulses, pitch_from_degrees)
 from .servos import ServoRequest
 
 # Seconds between one part's moves. An arm moves all of its joints together (owner,
@@ -90,6 +90,7 @@ class IdleMotion:
         self.trace = None
         self.face = None           # () -> {'neck': pulse centring the face, 'y': 0..1, 'at': seen} or None
         self.busy = lambda: False  # True while talking motion owns the servos: idle never competes with it.
+        self.feeling = lambda: None  # Read-only view of the last delivered expression.
         self.pace = lambda: 'normal'   # The level a person set (PACE_STRETCH), read from the state owner.
         self._lock = threading.Lock()
         self._thread = None
@@ -211,7 +212,7 @@ class IdleMotion:
         cocked = head_pulses(pitch + self.rng.uniform(-.015, .015), tilt + self.rng.uniform(-.03, .03))
         return ((0, aimed[0]), (1, aimed[1]), *cocked.items()), dwell
 
-    def _gaze(self, now, calm):
+    def _gaze(self, now, calm, focused=False):
         """Head targets for this phrase, or () for a small drift where it already points.
 
         The head is a neck pulse, a lift pulse, and a pitch and side tilt for the two head
@@ -245,7 +246,7 @@ class IdleMotion:
                 aim = None   # Looking around needs no face.
         pace = self._pace()
         stretch, still = PACE_STRETCH[pace], pace == 'still'
-        engaged = self.listening(now) or (aim is not None and aim.get('engaged', False))
+        engaged = focused or self.listening(now) or (aim is not None and aim.get('engaged', False))
         if aim is not None:
             self._face_at = now
         if engaged:
@@ -272,6 +273,9 @@ class IdleMotion:
                 neck += FACE_GAIN * error
             elif not engaged:
                 neck += rng.randint(-300, 300)
+            if focused:
+                # A posture's pitch offset must never become the next framing baseline.
+                pitch = self.owner.gaze_pitch or 0.
             off = aim['y'] - FACE_Y
             if abs(off) > Y_DEAD:
                 # A face low in the frame needs the head pitched lower. The travel is
@@ -339,6 +343,8 @@ class IdleMotion:
             self._spoke_at, self._allowed, self._resume = now, True, now
             self._listen_until = float('-inf')   # He has answered: the cock is over.
             self._resumed(now)
+            if self.feeling():
+                self._due['head'] = now
             # The throttle finishes the talking move it is on, then goes straight on (October 21:
             # waiting for it to arrive first still read as stopping the moment he stopped).
             for part, after in (('hero', 0.), ('throttle', 0.), ('poker', .1), ('visor', .3)):
@@ -353,6 +359,18 @@ class IdleMotion:
         pace = self._pace()
         stretch = PACE_STRETCH[pace]
         energy = self.energy(now)
+        # A deliberate look, listening cue or settled camera wins over body language.
+        expressive = not calm and pace != 'still' and not self.listening(now) and self.mode(now) == 'people'
+        feeling = self.feeling() if expressive else None
+        if feeling:
+            # The arm run-on belongs to ordinary talking motion. Sample recovery
+            # often enough that a slow idle rhythm cannot hide the whole fade.
+            self._run_on = False
+            self._due.setdefault('head', now)
+            if feeling.restrained:
+                energy = 0.
+            else:
+                energy = max(energy, feeling.strength)
         for part, span in PART_SECONDS.items():
             # First times are spread out so startup is not one synchronized move.
             self._due.setdefault(part, now + self.rng.uniform(0., span[1] if part != 'head' else .5))
@@ -360,6 +378,7 @@ class IdleMotion:
             self._swing_at = now + self.rng.uniform(0., SWING_SECONDS[1])
         due = sorted((at, part) for part, at in self._due.items()
                      if at <= now and now >= self._rest.get(part, float('-inf'))
+                     and (not feeling or part in ('head', 'visor') or (part == 'poker' and not feeling.restrained))
                      and not held.intersection(IDLE_CHANNELS[part]) and (pace != 'still' or part == 'head'))
         if not due:
             return None
@@ -369,6 +388,9 @@ class IdleMotion:
                  and not getattr(self.owner, 'hold_until_released', False))
         if swing:
             self._swing_at = now + self.rng.uniform(*SWING_SECONDS)
+        if (feeling and 'head' in chosen and 'visor' not in chosen
+                and 3 not in held and now >= self._rest.get('visor', 0.)):
+            chosen.append('visor')
         if 'head' in chosen:
             chosen.insert(0, chosen.pop(chosen.index('head')))   # The gaze answers first.
         wait, parts = 0., []
@@ -377,6 +399,8 @@ class IdleMotion:
             wait += self.rng.uniform(.2, .8) * (1 - .6 * energy)
             self._due[part] = now + self.rng.uniform(*PART_SECONDS[part]) * (1 - .7 * energy) * (
                 1. if part == 'head' else stretch)   # The head keeps following people at its own pace.
+        if feeling and 'head' in chosen:
+            self._due['head'] = min(self._due['head'], now + 1.)
         settle = False
         if 'poker' in chosen:
             if self._tail_until is None:
@@ -399,9 +423,17 @@ class IdleMotion:
                 self._due['throttle'] = now + self.rng.uniform(*THROTTLE_REST_SECONDS) * stretch
             else:
                 self._throttle_left -= 1
-        head, dwell = self._head(now, calm) if 'head' in chosen else ((), 0.)
+        visor = None
+        if feeling:
+            # Reuse fresh face centring. A missing face holds the current bearing.
+            aim, dwell = self._gaze(now, calm, focused=True) if 'head' in chosen else ((), 0.)
+            targets, visor = feeling_targets(feeling, self.owner.gaze_pitch or 0.)
+            neck = dict(aim).get(0, self.owner.commanded.get(0, NECK_CENTER))
+            head = ((0, neck), *targets.items()) if 'head' in chosen else ()
+        else:
+            head, dwell = self._head(now, calm) if 'head' in chosen else ((), 0.)
         return IdlePhrase(tuple(parts), tuple((ch, round(value)) for ch, value in head), dwell, swing, settle,
-                          throttle_rest=lower, throttle_run_on=run_on, energy=round(energy, 3),
+                          throttle_rest=lower, throttle_run_on=run_on, energy=round(energy, 3), feeling_visor=visor,
                           listening='head' in chosen and self.listening(now))
 
     # Scheduling -----------------------------------------------------------

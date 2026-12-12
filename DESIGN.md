@@ -450,9 +450,9 @@ or face can override them. Exact gates and saved-audio evidence are documented i
 
 ## Intentional attention and action groundwork
 
-December 12: the [embodiment plan](docs/EMBODIMENT_PLAN.md) records the first
-playback-scoped posture and speaker gaze changes. It separates these from proposed
-longer-lived emotion, peripheral attention and deliberate social orientation.
+December 12: the [embodiment plan](docs/EMBODIMENT_PLAN.md) records speaker gaze, quiet
+delivery and the first three expressions that persist across phrases and fade
+into idle. Peripheral attention and deliberate social orientation remain proposals.
 
 October 2: [goal-based initiative](docs/AGENCY_IMPLEMENTATION_PLAN.md) replaces the
 October 1 step scripts. Terra plans a goal with six beat kinds (contribute, inspect, look,

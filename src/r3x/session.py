@@ -350,6 +350,9 @@ class Session:
         self.state = state
         if state is not None:
             state.agency.new_session()
+            state.embodiment.clear()
+            if isinstance(output, OutputOwner):
+                output.embodiment = state.embodiment
             state.attention.scene.session_id = session_id
             state.conversation_intent.clear("new_session")
         self._latest_speech = float("-inf")

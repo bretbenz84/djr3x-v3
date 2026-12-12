@@ -19,7 +19,8 @@ running.
 
 ### Talk with people
 - Just talk to him. He waits until you've finished your sentence, answers in his own voice, and
-  his mouth lights and head move as he speaks.
+  his mouth lights and head move as he speaks. When he shows skepticism, delight or
+  disappointment, his posture can carry through the reply and relax afterward.
 - He keeps talking until he's finished his line. To cut him off, say "stop", "shut up", "be quiet"
   or "whoa", or say "Hey Rex" to get his attention.
 - "Be quiet" or "shut up" also stops him from chatting or wandering off on his own until you invite

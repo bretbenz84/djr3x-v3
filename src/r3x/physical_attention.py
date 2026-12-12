@@ -46,6 +46,7 @@ class PhysicalGesture(PhysicalAttention):
         if not self.started:raise ProviderFailure('PhysicalGestureNotStarted')
         if gesture.anchor is not None:raise ProviderFailure('PhysicalTargetGeometryUnavailable')
         request = ServoRequest(gesture.request_id,self.robot.owner.version,'gesture',gesture.expires_at,
-                               target=gesture.target,primitive=gesture.primitive,intensity=gesture.intensity)
+                               target=gesture.target,primitive=gesture.primitive,intensity=gesture.intensity,
+                               follow_through=gesture.follow_through)
         receipt = self.robot.execute_expression(request,cancel)
         return GestureReceipt(receipt.request_id,receipt.status,receipt.at,receipt.medium,receipt.reason)

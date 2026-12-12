@@ -15,6 +15,8 @@ import math
 import random
 from types import MappingProxyType
 
+from .embodiment import Feeling
+
 
 # Calibrated limits per channel. The October 10 servo-console readings (Maestro
 # microseconds x 4) are the limits of the two head servos and the poker elbow/wrist.
@@ -820,9 +822,46 @@ FLAIR_SWING_SECONDS = (.45, .6)
 FLAIR_THROTTLE_WRIST = 2254 * 4
 
 
+def feeling_targets(feeling: Feeling, pitch: float) -> tuple[dict[int, int], int]:
+    """Residual posture, anchored to normal height and the framing pitch, never accumulated.
+    The visor stays inside its speaking range after the finite expression clears the camera.
+    """
+    lift, dip, tilt, visor = {
+        'skeptical': (0, -.04, .22, VISOR_SPEECH[1]),
+        'delighted': (380, .08, 0., VISOR_SPEECH[0]),
+        'deflated': (-320, -.19, 0., 6032),
+    }[feeling.name]
+    k = feeling.strength
+    head = {1: HEAD_LIFT_NORMAL + round(lift*k), **head_pulses(pitch + dip*k, tilt*k)}
+    return head, VISOR_OPEN + round((visor - VISOR_OPEN)*k)
+
+
+def _feeling_lanes(current, held, neck, pitch, feeling, quiet):
+    """Give the expression room. Delight gets a small hero-hand beat between rests."""
+    head, visor = feeling_targets(feeling, pitch)
+    aim = {0: neck, **head}
+    lanes = []
+    if not set(HEAD).intersection(held):
+        # Short holds let the next cycle re-sample the state without hammering the board.
+        lanes.append((eased_head_beat(current, aim.items(), dwell=1.2),))
+    if 3 not in held:
+        lanes.append((Beat(((3, visor),), speed=12, acceleration=3, dwell=1.2),))
+    if not quiet and not feeling.restrained and not {4, 5}.intersection(held):
+        # Inside the normal talking reach. Never swing the microphone shoulder.
+        top = ((4, 6720 + round(300*feeling.strength)), (5, HERO_WRIST_MID + round(1250*feeling.strength)))
+        rest = ((4, 6720), (5, HERO_WRIST_MID))
+        lanes.append((replace(eased_beat(current, top, .95, .25), wait=.25),
+                      eased_beat(dict(top), rest, 1.1, 1.5)))
+    for lane in lanes:
+        for beat in lane:
+            validate_pose(dict(beat.targets))
+    return tuple(lanes)
+
+
 def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = None, held=frozenset(),
                   neck: int | None = None, pitch: float | None = None, rng=None,
-                  flair: bool = False, quiet: bool = False) -> tuple[tuple[Beat, ...], ...]:
+                  flair: bool = False, quiet: bool = False,
+                  feeling: Feeling | None = None) -> tuple[tuple[Beat, ...], ...]:
     """Speech lanes around stable head anchors, not interrupted poses.
 
     pitch is where the gaze had the head pitched when the reply began (looking down at a
@@ -836,6 +875,9 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
     flair: pride mode's bigger, quicker hero arm and curled throttle wrist.
     quiet: leave the arms alone and keep the neck on its anchor through the phrase.
     """
+    if feeling:
+        return _feeling_lanes(current, held, current[0] if neck is None else neck,
+                              pitch if pitch is not None else 0., feeling, quiet)
     if quiet:
         held = set(held).union(ARM_HOLD)
         if neck is None:
@@ -960,6 +1002,7 @@ class IdlePhrase:
     throttle_rest: bool = False   # The throttle arm's bout ends: it lowers to rest (THROTTLE_RELAXED).
     throttle_run_on: tuple[tuple[int, int, int, int], ...] = ()   # (channel, target, speed, acceleration) still under way.
     energy: float = 0.   # 1 just after speech, fading to 0: livelier, quicker arm moves (idle_motion).
+    feeling_visor: int | None = None
     listening: bool = False   # The head is cocked to show he heard: it moves on the cue's gentler curve.
 
 
@@ -1133,7 +1176,7 @@ def _elsewhere(rng, low, high, here, least, most=None):
     return max(low, min(high, here + (1 if here < middle else -1) * rng.randint(least, most)))
 
 
-def expressive_lanes(current, kind, target, primitive, intensity, hold_seconds, held):
+def expressive_lanes(current, kind, target, primitive, intensity, hold_seconds, held, follow_through=None):
     """Finite chosen motion using existing head/talking ranges; never moves the mic.
 
     Direction is robot-relative, not a promise to fixate a detected image object.
@@ -1171,6 +1214,11 @@ def expressive_lanes(current, kind, target, primitive, intensity, hold_seconds, 
             pitch0, tilt0 = head_pose(current)
             side = (-1. if tilt0 > .2 else 1.) if spec.get('side') else 1.
             start = tuple((ch, current[ch]) for ch in HEAD_PAIR)
+            # During a conversational performance soften directly into the residual posture.
+            # Standalone demonstrations still return to the exact starting pose.
+            if follow_through:
+                rest, rest_visor = feeling_targets(follow_through, pitch0)
+                start = tuple((ch, rest[ch]) for ch in HEAD_PAIR)
             aims = [tuple(head_pulses(pitch0+dp*scale, tilt0+side*dt*scale).items()) for dp,dt,_ in spec['moves']]
             if 'ease' in spec:
                 at, lane = dict(current), ()
@@ -1189,7 +1237,8 @@ def expressive_lanes(current, kind, target, primitive, intensity, hold_seconds, 
                 there = Beat(((ch, target),), speed=speed, acceleration=acceleration)
                 stay = max(.1, held_for - (board_seconds(abs(target - current[ch]), speed, acceleration)
                                            if acceleration else _lane_seconds((there,), current)))
-                return (replace(there, dwell=stay), Beat(((ch, current[ch]),), speed=back[0], acceleration=back[1]))
+                end = (rest_visor if ch == 3 else rest[ch]) if follow_through else current[ch]
+                return (replace(there, dwell=stay), Beat(((ch, end),), speed=back[0], acceleration=back[1]))
             if 'visor' in spec:
                 # Acceleration 0 moves it at once (unlimited); every way back is gentle.
                 target, speed, acceleration = spec['visor']
@@ -1327,6 +1376,8 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
                                         **({'pace': LISTEN_EASE} if phrase.listening else {})),)
             else:
                 lane = (drift(current),)
+        elif part == 'visor' and phrase.feeling_visor is not None:
+            lane = (Beat(((3, phrase.feeling_visor),), speed=12, acceleration=3),)
         elif part == 'visor':
             first = _elsewhere(rng, *VISOR_IDLE, current[3], 200, 600)
             lane = (Beat(((3, first),), speed=rng.randint(8, 14) + round(10 * phrase.energy), acceleration=3),)
@@ -1427,7 +1478,7 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
             validate_pose(dict(more.targets))
             lane += (more,)
         lanes[tail] = lane
-    if head_at is not None and len(lanes) > 1:
+    if head_at is not None and len(lanes) > 1 and phrase.feeling_visor is None:
         # Owner, October 12: the head stopped and waited while an arm finished, which read as
         # frozen; October 21: still too little motion. It keeps wandering until the rest ends.
         longest = max(_lane_seconds(lane, current) for i, lane in enumerate(lanes) if i != head_at)

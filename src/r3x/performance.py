@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from typing import Callable
 from .contracts import Cancellation, ProviderFailure
+from .embodiment import Feeling
 
 
 @dataclass(frozen=True)
@@ -12,6 +13,7 @@ class Gesture:
     intensity: str
     expires_at: float
     anchor: dict | None = None
+    follow_through: Feeling | None = None
 
 
 @dataclass(frozen=True)

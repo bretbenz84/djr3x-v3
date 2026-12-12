@@ -14,12 +14,11 @@ stage to itself.
 | Someone just spoke | [FaceTurns](../src/r3x/gaze.py) keeps their matching visible face through the existing six-second window, even if the group seating timer expires. The next speaker can take over immediately. The old dwell clock keeps running so the others get their turn. |
 | Rex is listening | [IdleMotion](../src/r3x/idle_motion.py) drops a scheduled or lingering glance on the next gaze update during the listening cue or recent speaker focus. A centered neck stays centered. Without a face the listening cue defers room scans. Pitch, tilt, lift and hands can still move. After engagement, a fresh glance interval begins. A requested look retains priority. |
 | Rex begins a speaking cycle | [Talking motion](../src/r3x/servo_poses.py) first aims at the available gaze anchor and allows 0.55 seconds of dwell after pulse arrival. Ordinary emphasis follows. Playback never waits for a motor. A short line can end before the head arrives. |
-| A phrase starts with `[whispers]`, `[sighs]` or `[exhales]` | [OutputOwner](../src/r3x/output.py) uses the leading filtered tag at playback. Talking motion sends no decorative arm, wrist or finger targets and keeps a steady neck bearing. Without a bearing it uses the current neck position. The visor and small head accents continue. An explicit performance can still take over. The next ordinary phrase gets ordinary motion. |
+| A phrase starts with `[whispers]`, `[sighs]` or `[exhales]` | [OutputOwner](../src/r3x/output.py) uses the leading filtered tag at playback. Talking motion sends no decorative arm, wrist or finger targets and keeps a steady neck bearing. Without a bearing it uses the current neck position. The visor and small head accents continue. An explicit performance can still take over. The next ordinary phrase loses the quiet cue. A delivered expression can still shape it. |
 
 [SpeechPosture](../src/r3x/servos.py) packages the neck aim, pitch, existing pride
-flair and quiet cue in an immutable snapshot carried by each versioned talking
-request. This replaces mutable talking fields on the executor. It lasts for that
-talking worker. A gesture can interrupt it and playback can resume with the same
+flair, quiet cue and sampled feeling in an immutable snapshot carried by each
+versioned talking request. Each cycle can sample the feeling again. A gesture can interrupt it and playback can resume with the same
 quiet cue. No new thread, model, prompt, setting or firmware is required.
 
 [Live wiring](../src/r3x/app.py) uses the state owner's conversational speaker ID
@@ -28,11 +27,46 @@ resetting the glance timer. The existing direction and largest-face fallbacks ar
 still estimates. An inferred speaker remains inferred. No gaze decision writes
 speaker evidence or confers permission to learn.
 
-**Limits.** The snapshot covers a phrase, not a persistent mood. The dwell and
+**Limits.** The dwell and
 choice of quiet tags are first tuning choices. Quiet suppresses new decorative
 commands and cannot guarantee a previous move has physically stopped. Natural
 glances and unguided room looks still exist outside engagement. No new camera
 analysis, radar reaction, automatic wheel turn or editor ships in this slice.
+
+## Emotional posture implemented December 12
+
+The existing conversational gesture or spoken-result expression selects the
+feeling. Its last movement eases toward a less pronounced pose. A successful,
+validated gesture receipt lets [CoreState's embodiment state](../src/r3x/embodiment.py)
+carry the feeling through the rest of the reply and into idle. A direct
+`set_robot_pose` demonstration still returns to its starting position.
+
+| Model expression | Speaking posture | Idle recovery |
+| --- | --- | --- |
+| `skeptical` | Small head tilt and lowered chin, visor at the narrow end of its speaking range. Arms rest. | The tilt and visor relax while gaze stays available. |
+| `wiggle` (delighted) | After the playful wiggle, Rex stands taller with a more open visor. A free hero elbow and wrist get at most one accent during ordinary speech. | Poker movement can continue while height and visor ease toward normal. |
+| `deflated` | Lift and chin stay lowered, visor droops and arms rest. | The head gradually comes up. Decorative arm movement resumes after recovery. |
+
+The existing `subtle` intensity halves the offsets. There are no additional
+model requests. Neither speech keywords nor facial observations set a feeling.
+The finite squint can obscure the camera briefly. The sustained visor targets
+stay within the existing speech range. A short line may end before the hand
+accent can run. Quiet delivery suppresses that accent.
+
+The first tuning uses a two-second hold after the output worker finishes,
+then four seconds of decreasing strength, with a 45-second ceiling from gesture
+delivery. Motion samples this on existing cycles. Delays, missing frames, held
+channels or a long movement can skip part of the fade. The next gesture
+supersedes the previous one. A different reply's playback, cancellation, a
+failed delivery or a new session clears the associated state. A stale receipt
+cannot bring it back. Listening, a deliberate look, still mode and camera
+settling take priority over expressive idle. No recovery motion runs on a
+timer of its own.
+
+[Blocked-I/O checks](../tests/test_embodiment.py) cover simulated pulses, a
+multi-phrase reply, subtle intensity, recovery, supersession, failed playback,
+held joints, stop and restart. Live timing, visibility of each emotion,
+camera framing and microphone interference still need supervised evaluation.
 
 ## Who decides what
 
@@ -51,7 +85,7 @@ analysis, radar reaction, automatic wheel turn or editor ships in this slice.
   displaced random behavior where it is scheduled. Avoid a second motion loop.
   Pulse readback cannot establish eye contact or physical joint arrival.
 
-## Next increments, in order
+## Remaining work
 
 ### 1. Finish conversational focus
 
@@ -66,25 +100,7 @@ requested table inspection and an interruption. Record the intended target,
 source, age, chosen bearing, competing hold and result. Count wrong targets,
 unnecessary switches and missed opportunities separately.
 
-### 2. Make a feeling outlast its gesture
-
-Start with three highly distinguishable postures. Reuse the existing finite
-expression as the onset. Reduce unrelated motion through the hold, then ease
-toward neutral. Do not snap back between streamed phrases.
-
-| Feeling | Onset | Hold and recovery |
-| --- | --- | --- |
-| Skeptical | Turn to the person, narrow the visor, tilt once | Hands pause, poker arm settles, visor relaxes after the line |
-| Delighted | Rise, open the visor, add one buoyant hand accent where clear | Stay a little taller, then soften the poker sway |
-| Deflated | Lower the lift and chin, let the visor droop | Sparse hand movement, slow recovery unless a new turn changes it |
-
-Use the existing explicit expression and intensity first. A compatible delivery
-cue can fill in missing detail. Keep timing on the session clock. Test rejected
-and interrupted gestures, failed playback, a change of feeling mid-reply, stop,
-restart and stale completions. Never revive a cancelled performance. Check how
-visor movement affects the camera before relying on a view during a squint.
-
-### 3. Coordinate performance with the voice
+### 2. Coordinate performance with the voice
 
 Extend only after the first three postures read clearly. Try a conspiratorial
 pause for mischief, two light head accents for a laugh and a quiet hold after
@@ -94,7 +110,7 @@ Use phrase boundaries and actual playback events first. Add word timing only
 if measured synchronization warrants it. The existing model can choose a
 silent reaction. A missing smile alone says nothing about whether a joke failed.
 
-### 4. Notice, investigate and return
+### 3. Notice, investigate and return
 
 Use existing fresh face and object observations first. Track source, bearing,
 time, persistence, novelty and the previous focus in session memory. Suppress
@@ -113,7 +129,7 @@ Radar can later suggest unseen activity. It never identifies anyone. Keep room
 sounds logging-only until false alarms are measured and reactions separately
 authorized. A sound class alone supplies no direction.
 
-### 5. Social orientation and signature mannerisms
+### 4. Social orientation and signature mannerisms
 
 Consider a deliberate turn in place only after sustained engagement outside
 comfortable neck travel. Preserve the [drive rules](DRIVE_BASE_INTEGRATION.md)

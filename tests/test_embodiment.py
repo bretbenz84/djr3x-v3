@@ -1,0 +1,211 @@
+"""Synthetic conversation, playback and pulse transport. No live model or robot."""
+import unittest
+from queue import Queue
+from threading import Event
+
+from r3x.contracts import Cancellation, ProviderFailure
+from r3x.embodiment import Embodiment, Feeling, MAX_SECONDS
+from r3x.output import Delivery, OutputOwner
+from r3x.performance import Gesture, Performance, SimulatedGesture
+from r3x.scenario import SyntheticSink, SyntheticTTS
+from r3x.servo_poses import HEAD, HEAD_LIFT_NORMAL, VISOR_OPEN, VISOR_SPEECH, head_pose, talking_lanes
+from tests import test_memory_core, test_performance, test_physical_attention, test_servos, test_voice_core
+
+
+class ConversationTests(test_memory_core.MemoryFixture):
+    setup_physical = test_physical_attention.PhysicalSessionTests.setup_physical
+    turn = test_physical_attention.PhysicalSessionTests.turn
+
+    def request(self, primitive, intensity='normal'):
+        call = test_performance.choice('after_speech')
+        call.arguments.update(target='unfocused', primitive=primitive, intensity=intensity)
+        self.brain.text = call
+        return self.turn()
+
+    def test_deflated_settles_below_neutral_and_fades_then_resumes_ordinary_idle(self):
+        self.setup_physical()
+        idle = self.robot.idle
+        idle.feeling = self.state.embodiment.sample
+        reply = self.request('deflated')
+        self.assertEqual(reply.gestures[0]['status'], 'pulses_reached')
+        self.assertEqual(self.brain.calls, 1)
+        self.assertLess(self.port.pose[1], HEAD_LIFT_NORMAL)
+        self.assertGreater(self.port.pose[3], VISOR_OPEN)
+        self.assertLessEqual(self.port.pose[3], VISOR_SPEECH[1])
+        def next_idle():
+            idle._due.update(dict.fromkeys(('head', 'visor', 'hero', 'poker', 'throttle'), 0.))
+            return idle._compose(self.state.trace.clock(), False)
+        strongest = next_idle()
+        self.assertEqual(set(dict(strongest.parts)), {'head', 'visor'})
+        self.assertEqual(dict(strongest.head)[1], self.port.pose[1])
+        self.state.trace.at += 4
+        recovery = next_idle()
+        self.assertLess(dict(strongest.head)[1], dict(recovery.head)[1])
+        self.assertLess(dict(recovery.head)[1], HEAD_LIFT_NORMAL)
+        self.assertLess(recovery.feeling_visor, strongest.feeling_visor)
+        self.state.trace.at += 3
+        self.assertIsNone(self.state.embodiment.sample())
+        self.assertIn('hero', dict(next_idle().parts))
+
+    def test_recent_speaker_keeps_gaze_without_accumulating_the_dip(self):
+        self.setup_physical()
+        self.request('deflated')
+        idle = self.robot.idle
+        idle.feeling = self.state.embodiment.sample
+        idle.face = lambda: {'neck': 4100, 'at': self.state.trace.clock(), 'y': .4}
+        self.state.trace.at += .2
+        pitches = []
+        for _ in range(4):
+            idle._due['head'] = 0.
+            phrase = idle._compose(self.state.trace.clock(), False)
+            targets = dict(phrase.head)
+            self.robot.owner.commanded.update(targets)
+            pitches.append(head_pose(targets)[0])
+        self.assertLess(abs(targets[0] - 4100), 400)
+        self.assertAlmostEqual(max(pitches), min(pitches), delta=.01)
+
+    def test_skepticism_gives_way_to_delight_and_stop_clears_it(self):
+        self.setup_physical()
+        self.request('skeptical', 'subtle')
+        self.assertEqual(self.state.embodiment.sample(), Feeling('skeptical', .5))
+        self.assertGreater(head_pose(self.port.pose)[1], .05)
+        self.request('wiggle')
+        self.assertEqual(self.state.embodiment.sample(), Feeling('delighted', 1.))
+        self.session.cancel()
+        self.assertIsNone(self.state.embodiment.sample())
+
+    def test_a_new_session_clears_recovery_even_if_the_core_is_reused(self):
+        from r3x.session import Session
+        self.setup_physical()
+        self.request('skeptical')
+        self.assertIsNotNone(self.state.embodiment.sample())
+        restarted = Session('next', self.brain, self.output, self.state.trace, self.state)
+        self.addCleanup(restarted.close)
+        self.assertIsNone(self.state.embodiment.sample())
+
+    def test_idle_defers_to_a_chosen_look_a_listening_cue_and_still_mode(self):
+        self.setup_physical()
+        self.request('deflated')
+        idle = self.robot.idle
+        idle.feeling = self.state.embodiment.sample
+        def compose():
+            idle._due['head'] = 0.
+            return idle._compose(self.state.trace.clock(), False)
+        idle.hold_direction()
+        self.assertIsNone(compose().feeling_visor)
+        idle.look_at_people()
+        idle.pace = lambda: 'still'
+        self.assertIsNone(compose().feeling_visor)
+        idle.pace = lambda: 'normal'
+        idle.listen()
+        self.assertTrue(compose().listening)
+        self.assertIsNone(compose().feeling_visor)
+
+    def test_rejected_gesture_adds_no_posture_even_when_speech_succeeded(self):
+        self.setup_physical()
+        self.robot.owner.held_channels.add(3)
+        reply = self.request('skeptical')
+        self.assertEqual(reply.status, 'completed')
+        self.assertEqual(reply.gestures[0]['status'], 'failed')
+        self.assertIsNone(self.state.embodiment.sample())
+
+
+class EmbodimentTests(unittest.TestCase):
+    def setUp(self):
+        self.trace = test_voice_core.Trace()
+        self.state = Embodiment(self.trace.clock)
+
+    def test_stale_receipts_cannot_revive_or_supersede_a_new_feeling(self):
+        old = self.state.begin_gesture('old')
+        self.state.clear()
+        self.state.delivered(old, 'old', 'one', Feeling('deflated', 1.))
+        self.assertIsNone(self.state.sample())
+        old = self.state.begin_gesture('old')
+        new = self.state.begin_gesture('now')
+        self.state.delivered(new, 'now', 'two', Feeling('delighted', 1.))
+        self.state.delivered(old, 'old', 'one', Feeling('skeptical', 1.))
+        self.state.finish('old', False)
+        self.assertEqual(self.state.sample().name, 'delighted')
+        self.assertIsNone(self.state.sample('different'))
+        self.trace.at += MAX_SECONDS
+        self.assertIsNone(self.state.sample())
+
+    def test_new_playback_expires_both_delivered_and_pending_expressions(self):
+        for pending in (True, False):
+            token = self.state.begin_gesture('previous')
+            def commit():
+                self.state.delivered(token, 'previous', 'gesture', Feeling('skeptical', 1.))
+            if not pending:
+                commit()
+                self.assertIsNotNone(self.state.sample())
+            self.state.playback('next')
+            if pending:
+                commit()
+            self.assertIsNone(self.state.sample())
+
+    def test_one_gesture_carries_through_streamed_phrases_and_clears_on_audio_failure(self):
+        for fail in (False, True):
+            gestures = SimulatedGesture(self.trace.clock)
+            gestures.start()
+            seen = []
+            state = self.state
+            class TTS(SyntheticTTS):
+                def synthesize(self, text, cancel):
+                    seen.append(state.sample('reply'))
+                    if fail and len(seen) == 2:
+                        raise ProviderFailure('NoAudio')
+                    yield from super().synthesize(text, cancel)
+            output = OutputOwner(TTS(), SyntheticSink(), self.trace, gestures=gestures)
+            output.embodiment = state
+            queue = Queue()
+            queue.put(Performance('', Gesture('g', 'skeptical', 'unfocused', 'normal', self.trace.clock()+30),
+                                  'with_speech', lambda: True, lambda: None))
+            queue.put('Really?')
+            queue.put('You think so?')
+            queue.put(None)
+            delivery = Delivery()
+            output.run(queue, Cancellation(), 'reply', delivery)
+            self.assertEqual(seen, [Feeling('skeptical', 1.)] * 2)
+            self.assertEqual(delivery.status, 'failed' if fail else 'completed')
+            self.assertEqual(state.sample(), None if fail else seen[-1])
+
+    def test_delight_has_one_hand_accent_across_phrases_on_the_pulse_transport(self):
+        clock = test_servos.Clock()
+        robot, port = test_physical_attention.robot_fixture(clock, clock.wait)
+        self.addCleanup(robot.owner.close)
+        self.addCleanup(robot.talking.stop)
+        robot.talking.feeling = lambda turn: Feeling('delighted', 1.)
+        for first in (True, False):
+            port.packets.clear()
+            ready = Event()
+            def observe():
+                if len(port.targets) >= 25:
+                    ready.set()
+            port.on_target = observe
+            robot.talking.start('one-reply', Cancellation())
+            self.assertTrue(ready.wait(2.))
+            robot.talking.stop()
+            channels = {packet[1] for packet in port.targets if packet[0] == 0x84}
+            self.assertEqual({4, 5}.intersection(channels), {4, 5} if first else set())
+            self.assertNotIn(7, channels)
+
+    def test_speaking_profiles_keep_aim_and_respect_quiet_and_held_channels(self):
+        clock = test_servos.Clock()
+        robot, port = test_physical_attention.robot_fixture(clock, clock.wait)
+        self.addCleanup(robot.owner.close)
+        for name in ('skeptical', 'delighted', 'deflated'):
+            def targets(held=(), quiet=False):
+                lanes = talking_lanes(port.pose, neck=4610, held=held, quiet=quiet, feeling=Feeling(name, 1.))
+                return {ch: value for lane in lanes for beat in lane for ch, value in beat.targets}
+            pose = targets()
+            self.assertEqual(pose[0], 4610)
+            self.assertEqual(set(pose) - {*HEAD, 3}, {4, 5} if name == 'delighted' else set())
+            self.assertEqual(targets((*HEAD, 3, 4)), {})
+            self.assertEqual(set(targets(quiet=True)), {*HEAD, 3})
+            if name == 'delighted':
+                self.assertGreater(pose[1], HEAD_LIFT_NORMAL)
+                self.assertLess(pose[3], VISOR_OPEN)
+            elif name == 'skeptical':
+                self.assertGreater(head_pose(pose)[1], .1)
+            else:
+                self.assertLess(head_pose(pose)[0], -.1)

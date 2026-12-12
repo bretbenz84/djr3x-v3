@@ -6,6 +6,16 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Emotional posture — December 12
+
+Skepticism, delight and disappointment now [carry across a reply and fade into idle](EMBODIMENT_PLAN.md#emotional-posture-implemented-december-12).
+All 174 focused checks passed. The first full run reported
+`RuntimeWorkersDidNotStop` in the wake-word test while driving. That module
+passed in isolation (17 checks) and the fresh full run passed (2,595 run,
+9 skipped). No shutdown limits were changed. Synthetic speech, clocks and
+servo transport only. Live expression frequency, gesture readability, noise
+and timing remain unmeasured.
+
 ## Conversational gaze and quiet delivery — December 12
 
 The [embodiment groundwork](EMBODIMENT_PLAN.md) opens a speaking cycle on its

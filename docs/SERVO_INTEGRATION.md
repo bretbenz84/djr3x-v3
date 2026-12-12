@@ -6,6 +6,14 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 12: emotional posture across a reply
+
+[Embodiment](EMBODIMENT_PLAN.md#emotional-posture-implemented-december-12) adds
+follow-through to conversational `skeptical`, `wiggle` and `deflated`. Ordinary
+pose demonstrations retain their original return. The output owner checks the
+gesture receipt before speech and idle can share the state. The servo owner
+keeps existing holds and clearance rules. Simulated pulses only.
+
 ## December 11: the poker elbow parks at 629.5 µs
 
 Owner request: the poker elbow's park is 629.5 µs (2518), was fully up at 548 µs. The park is also

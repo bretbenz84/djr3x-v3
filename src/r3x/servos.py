@@ -14,6 +14,7 @@ from .adapters.maestro import Maestro, Port
 from .contracts import Cancellation, Cancelled, ProviderFailure
 from .providers import Capability
 from .dance import dance_lanes
+from .embodiment import Feeling
 from .servo_poses import (throttle_parks_nowhere, POKER_TWIST, HERO_FINGERS, FINGERS_CLOSED, HAND_STEPS, LIMITS, THROTTLE, THROTTLE_HAND, HEAD, PAIRS, POKER, lifecycle_lanes, motion_profiles, base_lanes,
                           talking_lanes, idle_lanes, throttle_clear, validate_pose, pose_lanes, reflex_lanes, NAMED_POSES,
                           sentry_lanes, telepresence_wake_lanes,
@@ -54,6 +55,7 @@ class SpeechPosture:
     pitch: float | None = None
     flair: bool = False
     quiet: bool = False
+    feeling: Feeling | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,7 @@ class ServoRequest:
     arms_home: bool = False       # Park/shutdown: the poker arm's swing comes home too (a telepresence call).
     keep_arms: frozenset[str] = frozenset()   # Startup: reaching arms left in until their space reads clear.
     speech: SpeechPosture = SpeechPosture()
+    follow_through: Feeling | None = None
     dance: object | None = None   # Dance: one phrase (dance.DancePhrase).
 
 
@@ -415,10 +418,11 @@ class ServoOwner:
             current = self._bus.positions(LIMITS)
             validate_pose(current)
             lanes = (talking_lanes(current, self._talking_head_origin, self.held_channels, request.speech.neck,
-                                   request.speech.pitch, self.rng, request.speech.flair, request.speech.quiet) if request.kind == 'talking' else
+                                   request.speech.pitch, self.rng, request.speech.flair, request.speech.quiet,
+                                   request.speech.feeling) if request.kind == 'talking' else
                      idle_lanes(current,self.rng,self.held_channels,request.idle) if request.kind == 'idle' else
                      expressive_lanes(current,request.kind,request.target,request.primitive,request.intensity,
-                                      request.hold_seconds,self.held_channels) if request.kind in {'attention','gesture'} else
+                                      request.hold_seconds,self.held_channels,request.follow_through) if request.kind in {'attention','gesture'} else
                      pose_lanes(request.pose,current,further=request.hold_pose) if request.kind == 'pose' else
                      pose_lanes(dict(request.pose),current,further=request.look) if request.kind == 'operator' else
                      reflex_lanes(request.pose) if request.kind == 'reflex' else
@@ -891,6 +895,8 @@ class TalkingMotion:
         self.before_start = lambda: None
         self.after_speech = lambda: None   # A line played to its end (RobotServos: idle carries on).
         self.gaze = None   # callable -> neck pulse toward the addressee, or None
+        self.feeling = lambda turn_id: None
+        self._delight_beat = None   # One hero-hand accent per turn, even across streamed phrases.
         self.flair = None  # callable -> True while pride mode is on (the state owner's voice modes)
         self.visor_only = False   # Beside a drive: only the visor moves (ServoOwner.talk_visor).
         self._finished = False
@@ -921,9 +927,16 @@ class TalkingMotion:
         def run():
             index = 0
             while not self._token.event.is_set():
+                feeling = self.feeling(turn_id)
+                speech = replace(posture, feeling=feeling)
+                if feeling and feeling.name == 'delighted':
+                    if self._delight_beat == turn_id:
+                        speech = replace(speech, quiet=True)
+                    elif not quiet:
+                        self._delight_beat = turn_id
                 self.result = self.owner.execute(ServoRequest(
                     f'{turn_id}:talk:{index}', self.owner.version, 'talking',
-                    self.owner.clock() + 30., speech=posture), self._token)
+                    self.owner.clock() + 30., speech=speech), self._token)
                 if self.result.status != 'pulses_reached' or not self.result.completed_lanes:
                     break
                 index += 1

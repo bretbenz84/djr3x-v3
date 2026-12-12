@@ -9,6 +9,7 @@ import time
 
 from .contracts import Cancellation, Cancelled, ProviderFailure, Sink, TTS
 from .performance import Performance
+from .embodiment import Feeling
 from .leds import FEELING_LIGHTS, LightPerformance
 
 
@@ -281,6 +282,7 @@ class OutputOwner:
         self.voice_clones = None # ElevenLabs clones for "impersonate me" (November 19); set at composition.
         self.attention = attention
         self.gestures = gestures
+        self.embodiment = None   # Session binds the state owner when present.
         self.inspection = inspection
         self.robot = robot
         self.speech_motion = speech_motion
@@ -381,7 +383,7 @@ class OutputOwner:
             self._motion_lock.release()
 
     def _gesture(self, performance, cancel, turn_id, delivery):
-        from dataclasses import asdict
+        from dataclasses import asdict, replace
         from .performance import GestureReceipt
         gesture = performance.gesture
         started = self.trace.clock()
@@ -403,6 +405,9 @@ class OutputOwner:
                 cancel.check()
                 return performance.valid()
             motion_cancel = Cancellation(guard=gesture_allowed)
+            if self.embodiment:
+                version = self.embodiment.begin_gesture(turn_id)
+                gesture = replace(gesture, follow_through=Feeling.for_gesture(gesture.primitive, gesture.intensity))
             receipt = self.gestures.execute(gesture, motion_cancel)
             motion_cancel.check()
             cancel.check()
@@ -414,6 +419,8 @@ class OutputOwner:
                 not started <= receipt.at <= self.trace.clock() or receipt.at >= gesture.expires_at):
                 raise ProviderFailure('InvalidGestureReceipt')
             performance.delivered()
+            if self.embodiment:
+                self.embodiment.delivered(version, turn_id, gesture.request_id, gesture.follow_through)
         except Cancelled:
             receipt = GestureReceipt(gesture.request_id, 'cancelled', self.trace.clock(), medium=getattr(self.gestures,'medium','simulation'), reason='TurnCancelled')
         except Exception as exc:
@@ -586,6 +593,8 @@ class OutputOwner:
         return True
 
     def cancel(self) -> None:
+        if self.embodiment:
+            self.embodiment.clear()
         if self.drive:
             self.drive.cancel()  # Stop the wheels first; speech cancellation follows.
         if self.speech_motion:
@@ -856,6 +865,8 @@ class OutputOwner:
                             close()
                 def started(at):
                     nonlocal light_token, light_attempted, playing, line_feeling
+                    if self.embodiment:
+                        self.embodiment.playback(turn_id)
                     delivery.first_audio_at = delivery.first_audio_at or at
                     delivery.status = "started"
                     self.trace.emit("playback_started", turn_id=turn_id, at_device=at,
@@ -947,6 +958,8 @@ class OutputOwner:
             workers, self._expressing = self._expressing, []
             for worker in workers:
                 worker.join()   # An expression started beside the line: its receipt belongs to this delivery.
+            if self.embodiment:
+                self.embodiment.finish(turn_id, delivery.status == 'completed' and not cancel.event.is_set())
             with self._feeling_guard:
                 felt, self._feeling = self._feeling, None   # The feeling lasts the reply, no longer...
             if felt and self.leds:

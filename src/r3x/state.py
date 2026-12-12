@@ -10,6 +10,7 @@ from .speakers import Track, centroid, cosine, unit
 from uuid import uuid4
 
 from .contracts import ToolResult
+from .embodiment import Embodiment
 from .enrollment import Enrollment
 from .memory import CLAIM_INSERT, label, name_key, name_words
 from .semantics import GAME_TOOLS, validate
@@ -135,6 +136,7 @@ class CoreState:
         self.performances = deque(maxlen=8)
         from .attention import AttentionState
         self.attention = AttentionState(trace.clock)
+        self.embodiment = Embodiment(trace.clock)
         self.observations = None
         self.weather = None          # weather.Weather: on-request lookups.
         self.web_search = None       # web_search.WebSearch: a web search when someone asks.
@@ -689,6 +691,7 @@ class CoreState:
         return self.attention.propose(source + ':' + call.call_id, call.arguments, anchor)
 
     def cancel(self):
+        self.embodiment.clear()
         self.initiative.invitations.invalidate('explicit_stop')
         self.attention.clear()
         self.attention.scene.invalidate(self.trace.clock())
