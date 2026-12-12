@@ -35,12 +35,15 @@ class AttentionState:
         self.medium = "simulation"
         from .attention_scene import AttentionScene
         self.scene = AttentionScene(clock)
+        from .peripheral import PeripheralAttention
+        self.peripheral = PeripheralAttention()
         self.version = 0
         self.pending: AttentionIntent | None = None
         self.active: AttentionIntent | None = None
         self.recent = deque(maxlen=8)
 
     def clear(self):
+        self.peripheral.reset()
         self.version += 1
         self.pending = self.active = None
 

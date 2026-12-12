@@ -124,6 +124,7 @@ class VoiceRuntime:
         self.asr_busy = threading.Event()
         from .proactive import Arrivals
         self.arrivals = Arrivals()
+        self.peripheral = None   # Wired only with camera and idle head motion.
         self.camera = getattr(perception,'camera',None)
         self.started_at = self.trace.clock()
         self.audio_seen_at = float('-inf')
@@ -689,7 +690,18 @@ class VoiceRuntime:
 
     def observe_visual(self, now):
         if self.camera:
-            self.arrivals.observe(self.camera.latest(now) if self.camera else (),now)
+            faces = self.camera.latest(now)
+            self.arrivals.observe(faces, now)
+            if self.peripheral is not None:
+                try:
+                    owner = self.robot.owner
+                    objects = self.session.state.objects
+                    moving = owner.camera_moving or bool(self.drive and self.drive.motion_risk())
+                    rows = objects.snapshot(min_samples=1) if objects and not moving else ()
+                    self.peripheral.observe(now, faces, rows, owner.neck_degrees(), owner.head_moved_at, moving)
+                except Exception as exc:
+                    self.peripheral.reset()
+                    self.trace.emit('peripheral_observation_failed', error_type=type(exc).__name__)
             self.session.check_opportunity()
 
     def initiative_gate(self, reason):

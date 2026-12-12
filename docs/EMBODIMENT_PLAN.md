@@ -100,6 +100,49 @@ then restrained talking motion. [Synthetic tests](../tests/test_vocal_motion.py)
 exercise the production speech and servo paths. The perceived alignment with
 ElevenLabs and mechanical travel remain unmeasured.
 
+## Peripheral attention implemented December 12
+
+For example, a dog appears on Rex’s left while the room is quiet. If the
+detector sees it again, Rex can tip his head and glance left. After the
+camera settles, he checks once and turns back. Someone speaking can take
+over at any point. Rex can explain what caught his eye without volunteering
+a comment or claiming he recognized the dog.
+
+**4A. Choosing a target.** [PeripheralAttention](../src/r3x/peripheral.py)
+compares anonymous boxes from the existing camera and object workers.
+It needs two distinct frames. A newly appearing face or pet can qualify
+after the view has stabilized. Other objects need a consistent track and
+at least 9° of horizontal displacement. The target must be at least 21°
+off center. Faces take priority over pets, then other objects. Movement
+wins over arrival within a group. Recalled pets, TV and laptop boxes,
+stale observations and frames during camera motion are excluded. The
+first half second after a reframe is ignored. Repeated polls of one frame
+cannot strengthen a cue.
+
+The normal interval between distractions is at least 12 seconds, scaled
+by the selected idle pace. A similar target in the same part of the room
+waits a minute even if the detector renumbers it. No image, name or
+speaker evidence is saved by this feature. It adds no model call.
+
+**4B. Glance and return.** [IdleMotion](../src/r3x/idle_motion.py) can
+use its next free phrase for a head turn of up to 22°. Listening, recent
+speech, requested looks, held head poses, expressive recovery, stillness,
+a game or driving take priority. Only a completed neck command schedules
+a return. After 0.85 seconds a fresh detection near the target can end
+the glance. Otherwise Rex waits up to 1.3 seconds for faces or 2.1 seconds
+for objects, then restores the earlier pose. If a face was near center
+beforehand and exactly one face is now near that bearing, he can adjust
+the return toward it. This establishes no identity. A newer command or
+interruption cancels the return. It expires after three seconds.
+
+The trace records `peripheral_glance` with the cue, bearing, age and
+controller receipt for each attempted phase. `peripheral_recheck` records
+whether a nearby detection and a return face were available. The
+[synthetic tests](../tests/test_peripheral.py) exercise these decisions.
+The thresholds need room testing. Detector boxes can miss small movements,
+confuse similar targets or pick up faces on a screen. Rex cannot detect
+activity beyond the camera frame this way.
+
 ## Who decides what
 
 - The conversation model chooses meaning, addressee, deliberate gestures,
@@ -139,20 +182,15 @@ for a laugh landing late or a glance cut short. Check whether quiet hands
 make a sarcastic reply clearer and whether excitement needs less lift. Add
 word timing only if measured synchronization warrants it.
 
-### 3. Notice, investigate and return
+### 3. Evaluate glances and plan sustained investigation (4C)
 
-Use existing fresh face and object observations first. Track source, bearing,
-time, persistence, novelty and the previous focus in session memory. Suppress
-self-motion, stale frames and repeated distractions. A brief head glance may
-borrow attention at a natural pause. Recheck after settling and return to the
-previous person if still relevant. A sustained investigation belongs to the
-agency planner. Avoid narration by default.
-
-Example — a dog enters at the edge of the image. Rex pauses his hand, looks
-toward the movement, follows briefly and returns to the listener. If the dog
-leaves, abandon the track. If the listener speaks again, yield immediately.
-Test this against a television, track churn, head motion and an empty room.
+Test the brief glance against a dog entering, television footage, track
+churn, head motion and an empty room. Check whether the return finds the
+listener and how often ordinary idle scans still look unexplained.
 Calibrate image-to-head aiming before claiming object-directed gaze.
+A sustained investigation would belong to the agency planner. Following
+a moving target, narrating a discovery and turning the base are outside
+the brief glance.
 
 Radar can later suggest unseen activity. It never identifies anyone. Keep room
 sounds logging-only until false alarms are measured and reactions separately

@@ -6,6 +6,17 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Peripheral attention — December 12
+
+[Stages 4A and 4B](EMBODIMENT_PLAN.md#peripheral-attention-implemented-december-12)
+let fresh face, pet and object detections prompt a brief head glance and
+a conditional return. The full blocked-I/O run passed (2,619 tests, 9 skipped).
+Synthetic camera boxes, fake clocks and simulated servo pulses verified
+priority, cooldown, interruption, disappearance and return aiming. No live
+camera or hardware evaluation. Missed arrivals, false glances, mechanical
+aiming and how natural the timing feels still need room testing. Radar and
+autonomous investigation remain future work.
+
 ## Voice and body timing — December 12
 
 [Leading delivery tags](EMBODIMENT_PLAN.md#voice-and-body-timing-implemented-december-12)

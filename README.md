@@ -431,7 +431,7 @@ spell, pays full price to fill the cache.
 | [DESIGN.md](DESIGN.md) | How the program is designed: who decides what, and how identity and memory work. |
 | [Drive base](docs/DRIVE_BASE_INTEGRATION.md) | Wheels, radar and driving safety. |
 | [Servos](docs/SERVO_INTEGRATION.md) | Head and arm movement. |
-| [Embodiment plan](docs/EMBODIMENT_PLAN.md) | Conversational gaze, body language and planned reactions to the room. |
+| [Embodiment plan](docs/EMBODIMENT_PLAN.md) | Conversational gaze, body language and brief glances toward peripheral activity. |
 | [Lights](docs/LED_INTEGRATION.md) | Head and chest lights. |
 | [Dashboard](docs/GUI.md) | The `--gui` window. |
 | [Conversation memory](docs/CONVERSATION_MEMORY.md) | What Rex remembers and how. |

@@ -351,6 +351,7 @@ class Session:
         if state is not None:
             state.agency.new_session()
             state.embodiment.clear()
+            state.attention.peripheral.reset(new_session=True)
             if isinstance(output, OutputOwner):
                 output.embodiment = state.embodiment
             state.attention.scene.session_id = session_id
@@ -701,6 +702,9 @@ class Session:
             look, chosen, since = {'why': 'where you were asked to look (' + requested['why'] + ')'}, True, requested['at']
         elif moved_by == 'reflex' and moved_at >= since:
             kind, since = 'turned_to_a_voice', moved_at
+        elif kind in {'peripheral_movement', 'peripheral_arrival', 'returning_from_glance'} and (
+                now - since > 5. or moved_at > since and moved_by != 'idle'):
+            kind, since = 'looking_around_the_room', float('-inf')
         def where(x):
             return ('at the left edge of his view' if x < .15 else 'on the left of his view' if x < .38 else
                     'in the middle of his view' if x < .62 else 'on the right of his view' if x < .85 else
@@ -717,6 +721,9 @@ class Session:
         why = (look['why'] if chosen and look['why'] else
                'his head turned toward the voice of whoever spoke' if kind == 'turned_to_a_voice' else
                'a look he chose' if kind == 'holding_chosen_direction' else
+               'something seemed to move at the edge of his view' if kind == 'peripheral_movement' else
+               'something appeared at the edge of his view' if kind == 'peripheral_arrival' else
+               'turning back after a brief distraction' if kind == 'returning_from_glance' else
                f'nothing in particular: his eyes wandered off {nearest if boxed else "them"} for a moment' if kind == 'glancing_away' else
                'just looking around the room' + ('' if boxed else '; nobody is in view') if kind == 'looking_around_the_room' else
                f'looking at {nearest}')

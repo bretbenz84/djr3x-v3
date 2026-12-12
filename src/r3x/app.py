@@ -675,6 +675,19 @@ class App:
                 runtime = VoiceRuntime(mic, vad, asr, session, trace, self.settings.end_silence_seconds,perception,recorder,
                                        lull_seconds=self.settings.proactive_lull_seconds,observations=public,scene_observer=scene,robot=self.robot,
                                        drive=output.drive,keywords=keywords,turn=turn,voice_check=voice_check)
+                if output.robot and camera:
+                    from .gaze import SPOKE_SECONDS
+                    runtime.peripheral = output.robot.idle.peripheral = state.attention.peripheral
+                    def may_glance(now):
+                        active = state.attention.active
+                        current = state.current
+                        return (not state.jeopardy.active and not state.attention.pending
+                                and not (active and now < active.expires_at)
+                                and not (current and current[4].speaker_id and now - current[1].ended_at <= SPOKE_SECONDS)
+                                and now - session.last_trusted_speech_at > SPOKE_SECONDS
+                                and now - session.last_interaction_at > 2.
+                                and not (output.drive and output.drive.motion_risk()))
+                    output.robot.idle.may_glance = may_glance
                 runtime.music = output.music   # Wake words pause it; quiet talk lets it play again.
                 if room_sounds is not None and 'room_sounds' in active:
                     runtime.room_sounds = room_sounds   # Logged only: nothing it hears reaches the conversation.

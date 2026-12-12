@@ -276,6 +276,12 @@ class LookingAwareness(memory_tests.MemoryFixture):
         self.assertEqual(looking['in_the_middle_of_his_view'], ['clock'])
         self.assertIn('stretching my neck', looking['if_asked'])
 
+    def test_a_peripheral_cue_explains_only_a_recent_look(self):
+        session = self.session_with_head('peripheral_movement')
+        self.assertIn('seemed to move', session._right_now(())['rex']['looking']['why'])
+        self.state.trace.at += 2.
+        self.assertNotIn('seemed to move', session._right_now(())['rex']['looking']['why'])
+
     def test_a_look_he_chose_carries_its_reason(self):
         session = self.session_with_head('holding_chosen_direction', neck=0.)
         self.state.present.rex_looked('up', 'Briefly look upward while letting the astronomy detour go.', self.state.trace.at)

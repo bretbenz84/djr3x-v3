@@ -11,6 +11,8 @@ between phrases. The head belongs to the gaze:
   in the upper part of the picture so the camera sees the person and not only their face,
   and breaks eye contact with a side glance every 4-10 s (V2's gaze engine). The owner
   found V2's constant tracking creepy.
+- a fresh peripheral cue can borrow the head for one brief look between exchanges.
+  A completed glance returns toward the previous heading unless higher priority work intervenes.
 - holding a direction: after the conversation model chose where to look (look_left,
   look_down, a silent look), the head stays there with small living movement until the
   model looks back at people, someone speaks, or DIRECTION_SECONDS pass. A look a person
@@ -30,6 +32,8 @@ import random
 import threading
 
 from .contracts import Cancellation, ProviderFailure
+from .drive_space import neck_pulse
+from .peripheral import GLANCE_DEG as PERIPHERAL_DEG
 from .servo_poses import (DRIVE_HEAD, HEAD, HEAD_PAIR, HEAD_SMALL, IDLE_CHANNELS, LISTEN_DIP, LISTEN_HOLD_SECONDS,
                           LISTEN_TILT, LOOK_NECK_DEG, NECK_CENTER, THROTTLE, NECK_PER_DEG, PITCH_SMALL, TILT_SMALL,
                           IdlePhrase, feeling_targets, degrees_from_pitch, head_pose, head_pulses, pitch_from_degrees)
@@ -92,6 +96,9 @@ class IdleMotion:
         self.busy = lambda: False  # True while talking motion owns the servos: idle never competes with it.
         self.feeling = lambda: None  # Read-only view of the last delivered expression.
         self.pace = lambda: 'normal'   # The level a person set (PACE_STRETCH), read from the state owner.
+        self.peripheral = None
+        self.may_glance = lambda now: True
+        self._return_look = None
         self._lock = threading.Lock()
         self._thread = None
         self._cancel = None
@@ -445,6 +452,7 @@ class IdleMotion:
             if self._thread.is_alive():
                 raise ProviderFailure('IdleMotionStillActive')
             self._thread = None
+        self._return_look = None
         if self._allowed:
             self._paused_at = self.owner.clock()
         self._allowed = False
@@ -512,6 +520,50 @@ class IdleMotion:
                 self._resumed(now)
             self._start(now, calm)
 
+    def _peripheral_phrase(self, now, calm):
+        """A head-only phrase. The return is conditional on the first request's receipt."""
+        if self.peripheral is None:
+            return None
+        owner = self.owner
+        pace = self._pace()
+        if (calm or pace == 'still' or self.listening(now) or self.feeling() or self.mode(now) != 'people'
+                or owner.holding_requested_look() or owner.held_channels.intersection(HEAD)
+                or now < self._rest.get('head', 0.) or now < self._wake_until
+                or not self.may_glance(now)):
+            self._return_look = None
+            return None
+        if self._return_look:
+            version, at, home, cue = self._return_look
+            if version != owner.version or now - at > 3.:
+                self._return_look = None
+                return None
+            if now - at < .85:
+                return None
+            seen, anchor = self.peripheral.recheck(cue, now, at)
+            if not seen and now - at < (1.3 if cue.label == 'face' else 2.1):
+                return None   # The slower object pass gets one chance. Never chase a lost cue.
+            self._return_look = None
+            if anchor is not None:
+                home = tuple((ch, neck_pulse(anchor) if ch == 0 else value) for ch, value in home)
+            if self.trace:
+                self.trace.emit('peripheral_recheck', nearby_detection=seen, fresh_return_face=anchor is not None)
+            self._glance_at = now + self.rng.uniform(*GLANCE_EVERY) * PACE_STRETCH[pace]
+            self._scan_at = now + self.rng.uniform(*SCAN_EVERY) * PACE_STRETCH[pace]
+            return IdlePhrase((('head', 0.),), home), cue, None
+        if now < self._glance_until or not set(HEAD).issubset(owner.commanded):
+            return None
+        neck = owner.neck_degrees()
+        cue = self.peripheral.take(now, neck, owner.head_moved_at, PACE_STRETCH[pace])
+        if cue is None:
+            return None
+        home = tuple((ch, owner.commanded[ch]) for ch in HEAD)
+        turn = max(-PERIPHERAL_DEG, min(PERIPHERAL_DEG, cue.bearing-neck))
+        pitch, _ = head_pose(owner.commanded)
+        dip = max(-.22, min(.15, (.5-cue.y)*.7))
+        targets = ((0, neck_pulse(neck+turn)), (1, owner.commanded[1]),
+                   *head_pulses(pitch+dip, .09 if turn > 0 else -.09).items())
+        return IdlePhrase((('head', 0.),), targets), cue, home
+
     def _start(self, now, calm):
         """Begin the next phrase if the owner is free and a part is due (the lock is held)."""
         if self._thread is not None and self._thread.is_alive():
@@ -519,7 +571,13 @@ class IdleMotion:
         if (now < self._resume or self.owner.state != 'active' or self.owner.busy or self.busy()
                 or getattr(self.owner, '_base_held', False)):
             return
-        phrase = self._compose(now, calm)
+        glance = self._peripheral_phrase(now, calm)
+        if glance:
+            phrase, cue, home = glance
+        elif self._return_look:
+            return   # Let the camera settle without an intervening idle phrase.
+        else:
+            phrase = self._compose(now, calm)
         if phrase is None:
             return
         self._index += 1
@@ -527,6 +585,18 @@ class IdleMotion:
         token = self._cancel = Cancellation()
         def run():
             result = self.owner.execute(request, token)
+            if glance:
+                if (result.status == 'pulses_reached' and result.completed_lanes
+                        and 0 in result.changed_channels and not token.event.is_set()):
+                    if home:
+                        self._return_look = (result.version, result.at, home, cue)
+                        self._doing('peripheral_' + cue.reason, result.at)
+                    else:
+                        self._doing('returning_from_glance', result.at)
+                if self.trace:
+                    self.trace.emit('peripheral_glance', phase='notice' if home else 'return',
+                                    cue_reason=cue.reason, source=cue.label, bearing_deg=round(cue.bearing, 1),
+                                    observation_age=round(now-cue.at, 2), **asdict(result))
             key = result.status if result.status != 'rejected' else 'rejected:' + str(result.reason)
             self._counts[key] = self._counts.get(key, 0) + 1
             if self.trace and result.status == 'failed':
