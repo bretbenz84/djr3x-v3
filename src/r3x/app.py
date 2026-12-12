@@ -432,6 +432,9 @@ class App:
             def camera_motion(moving, request_id, kind):
                 if runtime:runtime.arrivals.note_base_motion(trace.clock())
                 if scene:scene.note_motion(moving,request_id,'head:'+kind)
+                if not moving:
+                    # Where the neck came to rest, so a saved session can be replayed with real bearings.
+                    trace.emit('head_settled', neck_deg=round(self.robot.owner.neck_degrees(), 1), kind=kind)
                 if self.drive:self.drive.note_head_motion(moving)   # Each frame keeps the neck angle it was taken at.
             self.robot.owner.on_camera_motion = camera_motion
         success = False
@@ -606,17 +609,23 @@ class App:
                 session.canned = self.startup_audio.speech   # Saved lines, such as the out-of-credit notices.
                 session.model_switch = self.model_switch
                 if self.robot and camera:
-                    from .gaze import FaceTurns, SpeakerAim, aiming_faces, reply_target, framing_pitch
+                    from .gaze import FaceTurns, SpeakerAim, TrackNames, aiming_faces, reply_choice, framing_pitch
+                    from .drive_space import neck_degrees
                     from .servo_poses import HEAD_PAIR, head_pose
                     from .faces import VISIBLE_FACE_MAX_AGE
                     import random
                     turns = FaceTurns(random.Random(), trace.clock)
+                    names = TrackNames()   # Aiming only: a face keeps its name through a recognition flicker.
                     def voice_view():
                         now = trace.clock()
-                        return aiming_faces(camera.latest(now), now, self.robot.owner.head_moved_at)
+                        return aiming_faces(names.fill(camera.latest(now), now), now, self.robot.owner.head_moved_at)
+                    gaze_row = [None]
                     def gaze():
                         faces = voice_view()
                         if faces is None:
+                            if gaze_row[0] != 'waiting_for_view':
+                                gaze_row[0] = 'waiting_for_view'
+                                trace.emit('gaze_choice', source='waiting_for_view', faces=None)
                             return self.robot.owner.commanded.get(0)
                         current = state.current
                         speaker = current[4].speaker_id if current else None
@@ -625,7 +634,21 @@ class App:
                         player = state.jeopardy.gaze_person() if state.jeopardy.active else None
                         owner = self.robot.owner
                         target = player or speaker
-                        neck, face = reply_target(faces, owner.neck_degrees(), target, direction)
+                        choice = reply_choice(faces, owner.neck_degrees(), target, direction)
+                        neck, face = choice.neck, choice.face
+                        # One row per change of target or reason, not one per talking cycle.
+                        key = (id(current), choice.source, face.get('track_id') if face else None)
+                        if key != gaze_row[0]:
+                            gaze_row[0] = key
+                            trace.emit('gaze_choice', source=choice.source, faces=len(faces), wanted=target,
+                                       wanted_in_view=any(f.get('identity') == target for f in faces) if target else None,
+                                       track_id=face.get('track_id') if face else None,
+                                       identity=face.get('identity') if face else None,
+                                       face_age=round(trace.clock() - face['at'], 2) if face else None,
+                                       neck_deg=round(owner.neck_degrees(), 1),
+                                       aim_deg=None if neck is None else round(neck_degrees(neck), 1),
+                                       voice_bearing_deg=direction.get('bearing_deg') if isinstance(direction, dict) else None,
+                                       game_player=bool(player))
                         if face and set(HEAD_PAIR) <= owner.commanded.keys():
                             _, y, _, h = face['box']
                             return SpeakerAim(neck, framing_pitch(head_pose(owner.commanded)[0], y + h/2))
@@ -633,7 +656,7 @@ class App:
                     self.robot.talking.gaze = gaze
                     def idle_face(focus=None):
                         now = trace.clock()
-                        faces = [f for f in camera.latest(now) if 0 <= now-f['at'] <= VISIBLE_FACE_MAX_AGE and f.get('box')]
+                        faces = [f for f in names.fill(camera.latest(now), now) if 0 <= now-f['at'] <= VISIBLE_FACE_MAX_AGE and f.get('box')]
                         if focus:
                             return focus.aim(faces, self.robot.owner.neck_degrees())
                         current = state.current

@@ -50,28 +50,73 @@ def voice_face_index(boxes, neck_deg, bearing):
     return None
 
 
-def reply_target(faces, neck_deg, speaker_id=None, speaker_direction=None):
-    """Return the neck pulse and the same face for pitch, or hold the current bearing."""
+CARRY_SECONDS = 10.   # A face keeps its name on the same camera track this long after the last match.
+
+
+class TrackNames:
+    """Recognition flickers on a face that has not moved: named in one frame, unresolved in the
+    next (135 of 2,840 replayed replies had lost the speaker's name at the moment Rex answered).
+    For aiming only, a face keeps the name last matched on its own camera track for a few seconds,
+    unless another face in view has that name now. Never written anywhere and never evidence."""
+
+    def __init__(self):
+        self._names = {}   # track_id -> (identity, at)
+
+    def fill(self, faces, now):
+        named = {f['identity'] for f in faces if f.get('identity')}
+        for face in faces:
+            if face.get('identity') and face.get('track_id'):
+                self._names[face['track_id']] = (face['identity'], now)
+        self._names = {track: row for track, row in self._names.items() if now - row[1] <= CARRY_SECONDS}
+        out = []
+        for face in faces:
+            carried = None if face.get('identity') else self._names.get(face.get('track_id'))
+            if carried and carried[0] not in named:
+                named.add(carried[0])
+                face = {**face, 'identity': carried[0], 'identity_carried': True}
+            out.append(face)
+        return out
+
+
+@dataclass(frozen=True)
+class ReplyChoice:
+    """Where a reply looks and why. `source` is for the trace and replay, never for attribution."""
+    neck: int | None
+    face: dict | None
+    source: str
+
+
+def reply_choice(faces, neck_deg, speaker_id=None, speaker_direction=None) -> ReplyChoice:
+    """The neck pulse and the face it came from, or the current bearing held, with the reason."""
     face = next((f for f in faces if speaker_id and f.get('identity') == speaker_id), None)
+    source = ('speaker_track' if face.get('identity_carried') else 'speaker_face') if face is not None else None
     bearing = (speaker_direction.get('bearing_deg') if speaker_direction
                and speaker_direction.get('status') == 'observed' else None)
     if bearing is not None:
         bearing = float(bearing)
     if face is None and faces:
         if len(faces) > 1 and speaker_direction and speaker_direction.get('status') == 'ambiguous':
-            return neck_pulse(neck_deg), None
+            return ReplyChoice(neck_pulse(neck_deg), None, 'held_ambiguous_voice')
         if bearing is None:
             face = max(faces, key=lambda f: f['box'][2]*f['box'][3])
+            source = 'only_face' if len(faces) == 1 else 'largest_face'
         else:
             index = voice_face_index([f['box'] for f in faces], neck_deg, bearing)
             if index is None:
-                return neck_pulse(neck_deg), None
+                return ReplyChoice(neck_pulse(neck_deg), None, 'held_unclear_voice')
             face = faces[index]
+            source = 'only_face' if len(faces) == 1 else 'voice_picked_face'
     if face is not None:
         bearing = image_bearing(face['box'], neck_deg)
     if bearing is None:
-        return None, None
-    return neck_pulse(max(-MAX_GAZE_DEG, min(MAX_GAZE_DEG, bearing))), face
+        return ReplyChoice(None, None, 'nothing')
+    return ReplyChoice(neck_pulse(max(-MAX_GAZE_DEG, min(MAX_GAZE_DEG, bearing))), face, source or 'voice_bearing')
+
+
+def reply_target(faces, neck_deg, speaker_id=None, speaker_direction=None):
+    """Return the neck pulse and the same face for pitch, or hold the current bearing."""
+    choice = reply_choice(faces, neck_deg, speaker_id, speaker_direction)
+    return choice.neck, choice.face
 
 
 def addressee_neck(faces, neck_deg, speaker_id=None, speaker_direction=None):
