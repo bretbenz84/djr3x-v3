@@ -264,6 +264,21 @@ uint32_t     chargeStartMs = 0;               // when the mode was entered
 uint32_t     chargeFrameMs = 0;               // last frame considered
 uint8_t      chargeShown[MOUTH_ROWS];         // each row's brightness as last drawn, bottom first
 
+// Waking from the charge meter (owner, December 12, 2026: the chest's meter is burned up by a
+// spark when the program starts, "but the mouth just shuts off"). The mouth's meter now goes the
+// same way, in step with the chest's: every lit row brightens for BURN_HOLD_MS (the faint glow
+// on the empty rows dies away), then a white spark climbs from the bottom row, BURN_STEP_MS a
+// row (the chest's 38 ms a light, 2.4 lights to a row), and each row it reaches flashes white
+// and fades to dark over BURN_TAIL_MS. Startup's own mouth, dark at first, runs underneath.
+#define BURN_HOLD_MS   300UL
+#define BURN_STEP_MS   91UL
+#define BURN_TAIL_MS   280UL
+#define BURN_WHITE     150      // the spark: 59 % white on one row of eight
+bool         burning       = false;
+uint8_t      burnRows      = 0;               // rows that were lit: the spark's fuel
+uint32_t     burnStartMs   = 0;
+uint8_t      burnFrom[MOUTH_ROWS];            // each row's brightness when startup was asked for
+
 // Speaking equalizer state — one bar per mouth column (see tickSpeak).
 float        colHeight[MOUTH_COLS];           // smoothed bar height, 0–MOUTH_HALF half-rows
 float        colPeak[MOUTH_COLS];             // falling peak-dot height per column
@@ -827,6 +842,13 @@ void command(const char *cmd) {
         isSecondBlink  = false;
         leds[0] = leds[1] = CRGB::Black;
         cancelGlowRamp();
+        // The charge meter is not blanked: a spark burns it up (see "Waking from the charge meter").
+        burning = animMode == ANIM_CHARGE;
+        if (burning) {
+            burnRows    = chargeRows;
+            burnStartMs = startupAt;
+            memcpy(burnFrom, chargeShown, sizeof(burnFrom));
+        }
         animMode       = ANIM_STARTUP;
         return;
     }
@@ -1339,6 +1361,28 @@ void tickCharge() {
 // Mouth startup — sparkling on from the centre outwards (see "Mouth startup" above)
 // ---------------------------------------------------------------------------
 
+// What is left of the charge meter on one row (0 the bottom), this long after startup was asked
+// for, as a stored colour (see "Waking from the charge meter").
+static CRGB burnRowColour(uint8_t level, uint32_t since) {
+    uint8_t bright = 0, white = 0;
+    const bool fuel = level < burnRows;
+    const uint32_t reachedAt = BURN_HOLD_MS + (uint32_t)level * BURN_STEP_MS;
+    if (since < BURN_HOLD_MS) {
+        const int16_t to = fuel ? CHARGE_PEAK : 0;
+        bright = (uint8_t)(burnFrom[level] + (to - (int16_t)burnFrom[level]) * (int32_t)since / (int32_t)BURN_HOLD_MS);
+    } else if (fuel && since < reachedAt) {
+        bright = CHARGE_PEAK;
+    } else if (fuel && since < reachedAt + BURN_TAIL_MS) {
+        const uint32_t left = BURN_TAIL_MS - (since - reachedAt);          // BURN_TAIL_MS .. 0
+        white = (uint8_t)((uint32_t)BURN_WHITE * left * left / (BURN_TAIL_MS * BURN_TAIL_MS));
+    }
+    // Physical RGB -> stored R/G swapped for the GRB mouth strip; white is the same either way.
+    CRGB colour(scale8(CHARGE_RGB[level][1], bright), scale8(CHARGE_RGB[level][0], bright),
+                scale8(CHARGE_RGB[level][2], bright));
+    colour += CRGB(white, white, white);
+    return colour;
+}
+
 // How far out the front is, and how bright a held light, at this much (0..255) of the growth.
 static inline uint8_t startupReachAt(uint16_t progress) {
     const float part = progress / 255.0f;
@@ -1424,7 +1468,12 @@ void tickStartup() {
     const uint8_t twinkleChance = scale8(8, loud);          // of 256, for each light in each stretch
     const uint8_t glintTop = (uint8_t)(STARTUP_DIM + scale8(STARTUP_GLINT - STARTUP_DIM, 128 + startupLevel / 2));
 
+    const uint32_t burnSince = now - burnStartMs;
+    if (burning && burnSince >= BURN_HOLD_MS + (uint32_t)burnRows * BURN_STEP_MS + BURN_TAIL_MS) burning = false;
+
     for (uint8_t row = 0; row < MOUTH_ROWS; row++) {
+        const CRGB burn = burning ? burnRowColour(MOUTH_ROW0_AT_TOP ? (uint8_t)(MOUTH_ROWS - 1 - row) : row, burnSince)
+                                  : CRGB(0, 0, 0);
         for (uint8_t col = 0; col < MOUTH_COLS; col++) {
             const uint8_t i = row * MOUTH_COLS + col;
             uint8_t brightness = 0;
@@ -1461,6 +1510,7 @@ void tickStartup() {
                 }
             }
             leds[mouthIdx(row, col)] = mouthPixel(row, col, brightness, now);
+            if (burning) leds[mouthIdx(row, col)] += burn;
         }
     }
     show();

@@ -644,3 +644,19 @@ between drops, bars out of step, the old panel back when not renewed or on `XMAS
 host's eye check (feelings and spoken lines yellow, sentry's red wins). Compiled: 428,672 bytes. Flashed
 November 28 at the owner's request (first upload, the board answers `hello djr3x_leds 0.11.0`, battery
 meter repainted). Not yet seen in Christmas mode on the robot.
+
+## December 12: the mouth's charge meter burns up at startup (firmware 0.12.0)
+
+Owner: on the charger, when the program starts, "the chest LEDs do a transition to off then to the startup
+routine, but the mouth just shuts off." Cause: the mouth's startup routine is dark for its first seconds
+and drew that darkness over the meter on its first frame. Now the mouth's meter is burned up by a white
+spark climbing from the bottom row, at the chest spark's pace, and the mouth's startup carries on from the
+dark it leaves ([README](../firmware/djr3x_leds/README.md#mouth-charge-meter)). Firmware only; the program
+sends the same commands.
+
+Evidence: firmware checks, the real head code against the stand-in LED library (4 new: no jump when startup
+is asked for, the spark reaching each row in turn within the chest's timing, no dark frame before it
+reaches the top, only lit rows burning, a start from dark unchanged, a spoken line taking the mouth).
+Compiled (429,160 bytes), flashed under the hand-over lock on the first try; the board answers `hello
+djr3x_leds 0.12.0` and the battery menu repainted both meters (`H:CHARGE:100`, `C:CHARGE:100:1`). **Not
+yet seen on the robot**: no start was run.

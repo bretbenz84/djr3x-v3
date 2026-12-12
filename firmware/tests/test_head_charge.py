@@ -185,6 +185,52 @@ class MouthChargeTests(unittest.TestCase):
         first = [next(t for t, rows in back if lit(rows[level])) for level in range(8)]
         self.assertEqual(first, sorted(first))
 
+    def test_a_spark_burns_the_meter_up_when_he_starts_instead_of_the_mouth_going_dark(self):
+        # Owner, December 12: the chest's meter is burned up by a spark at startup, "but the mouth just shuts off".
+        frames = self.play('cmd CHARGE:100 run 5000 cmd STARTUP:13400 run 3000')
+        before = [rows for t, rows, _ in frames if t <= 5000][-1]
+        after = [rows for t, rows, _ in frames if t > 5000][0]
+        self.assertNotIn(None, after)
+        self.assertLessEqual(max(abs(a - b) for x, y in zip(before, after) for a, b in zip(x, y)), 6)
+        # The white spark reaches each row in turn, bottom to top, in step with the chest's (0.3 s, then 0.9 s).
+        reached = [next(t for t, rows, _ in frames if t > 5000 and rows[level] and min(rows[level]) >= 40)
+                   for level in range(ROWS)]
+        self.assertEqual(reached, sorted(reached))
+        self.assertEqual(len(set(reached)), ROWS)
+        self.assertGreaterEqual(reached[0], 5000 + 300)
+        self.assertLessEqual(reached[-1], 5000 + 300 + 9 * 91 + 60)
+        # Until it gets there a row keeps its colour, brighter than it rested; behind it the row fades out.
+        for level in range(ROWS):
+            waiting = [rows[level] for t, rows, _ in frames if 5300 <= t < reached[level]]
+            self.assertTrue(all(sum(c) >= sum(before[level]) for c in waiting), level)
+            gone = next(t for t, rows, _ in frames if t > reached[level] and not lit(rows[level]))
+            self.assertGreater(gone - reached[level], 150)
+            self.assertLessEqual(gone - reached[level], 330)
+        # No frame is dark before the spark reaches the top; then the mouth is dark, as startup begins.
+        self.assertTrue(all(any(lit(c) for c in rows) for t, rows, _ in frames if 5000 < t <= reached[-1]))
+        self.assertTrue(all(not lit(c) for t, rows, _ in frames if 6600 <= t < 7500 for c in rows))
+        self.assertTrue(all(eyes == [(0, 0, 0), (0, 0, 0)] for t, _, eyes in frames if t > 5000))
+
+    def test_the_spark_burns_only_the_rows_that_were_lit(self):
+        frames = self.play('cmd CHARGE:50 run 5000 cmd STARTUP run 3000')
+        later = [(t, rows) for t, rows, _ in frames if t > 5000]
+        for level in range(5):
+            self.assertTrue(any(min(rows[level]) >= 40 for _, rows in later), level)
+        for level in range(5, ROWS):                            # The faint glow above the charge only dies away.
+            self.assertFalse(any(min(rows[level]) > 0 for _, rows in later), level)
+        self.assertTrue(all(not lit(rows[level]) for t, rows in later if t >= 5300 for level in range(5, ROWS)))
+        self.assertTrue(all(not lit(c) for t, rows in later if t >= 5000 + 300 + 5 * 91 + 320 for c in rows))
+
+    def test_a_start_from_dark_has_no_spark(self):
+        frames = self.play('cmd OFF run 500 cmd STARTUP:13400 run 1500')
+        self.assertTrue(all(not lit(c) for t, rows, _ in frames if t > 500 for c in rows if c))
+
+    def test_a_line_spoken_during_the_burn_takes_the_mouth(self):
+        frames = self.play('cmd CHARGE:100 run 5000 cmd STARTUP run 400 cmd SPEAK:neutral cmd SPEAK_LEVEL:200 run 1500')
+        late = [f for f in frames if f[0] > 6000][-1][1]
+        blue = [c[2] for c in late if c]                        # The amber bars have no blue; the meter's top rows do.
+        self.assertEqual(max(blue, default=0), 0)
+
 
 class MouthFeelingTests(MouthChargeTests):
     """The colour the mouth speaks in for each feeling (owner, November 15: four more)."""

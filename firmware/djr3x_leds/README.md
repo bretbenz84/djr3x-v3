@@ -61,8 +61,8 @@ arduino-cli compile --fqbn esp32:esp32:esp32 firmware/djr3x_leds
 arduino-cli upload -p <port> --fqbn esp32:esp32:esp32 firmware/djr3x_leds
 ```
 
-Version 0.11.0, built with the `esp32:esp32` core 3.3.10 and FastLED 3.10.3: 428,672 bytes of
-program, 27,192 bytes of globals. Each strip has its own FastLED controller and brightness,
+Version 0.12.0, built with the `esp32:esp32` core 3.3.10 and FastLED 3.10.3: 429,160 bytes of
+program, 27,208 bytes of globals. Each strip has its own FastLED controller and brightness,
 since the library's board-wide show, brightness and clear would act on both.
 
 ## Startup
@@ -230,6 +230,13 @@ row to the top in 2 s, rests 1 s, and repeats; above the charge it lights the em
 in their own colours. The rows come on from the bottom over 1.2 s when the mode is entered; a new
 level while it shows only moves the fill line. Lit rows hold 10 % brightness and reach 39 % under
 the band. Before 0.4.0 the whole mouth breathed in one of five colours for the charge.
+
+Since 0.12.0 (owner, December 12: at startup the chest's meter is burned up by a spark, "but the mouth
+just shuts off") `H:STARTUP` sent while the meter shows burns it up like the chest's, in step with it:
+the lit rows brighten for 0.3 s while the faint glow on the empty rows dies away, then a white spark
+climbs from the bottom row, 91 ms a row (0.9 s for a full meter), and each row it reaches flashes white
+and fades to dark in 0.28 s. The mouth's startup, dark at first, runs underneath. From any other state
+`STARTUP` is unchanged, and a `SPEAK:` during the burn takes the mouth at once.
 
 Which end of the grid is the top is taken from the dashboard's 3D model of the head (row 0, the
 first eight mouth pixels, widest and highest) and has not been checked against the PCB: if red
