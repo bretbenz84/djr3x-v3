@@ -28,6 +28,46 @@ class TurnTakingTests(MemoryFixture):
         capture=Capture(uuid4().hex,'test',bytes(96000),end-3,end,end,voiced_intervals=((0.,3.),))
         return session.process_turn(capture,Transcript(text,0,True),0,observation())
 
+    def test_only_finished_audio_hands_attention_to_the_listener(self):
+        session = self.session()
+        self.addCleanup(session.close)
+        self.turn(session, 'The router kept restarting.', 99)
+        self.assertIsNone(session.reply_focus(104.9))
+        self.assertTrue(session.reply_focus(112).question)
+        self.assertIsNone(session.reply_focus(113))
+        self.assertIsNone(self.state.pending)   # Punctuation changes gaze only.
+        session.brain = Brain('It sounds like overheating.')
+        self.state.trace.at = 114
+        self.turn(session, 'It was very hot.', 114)
+        self.assertFalse(session.reply_focus(120).question)
+        self.assertIsNone(session.reply_focus(122))
+
+    def test_an_answer_or_stop_releases_the_wait(self):
+        session = self.session()
+        self.addCleanup(session.close)
+        self.turn(session, 'The router kept restarting.', 99)
+        self.assertIsNotNone(session.reply_focus(106))
+        session.note_speech(106)
+        self.assertIsNone(session.reply_focus(106))
+        self.state.trace.at = 108
+        self.turn(session, 'I am unsure.', 107)
+        self.assertIsNotNone(session.reply_focus(114))
+        session.cancel()
+        self.assertIsNone(session.reply_focus(114))
+
+    def test_speech_over_the_end_of_a_line_cannot_rearm_the_wait(self):
+        session = self.session()
+        self.addCleanup(session.close)
+        class Overlap(ClockSink):
+            def play(self, chunks, cancel, on_start):
+                receipt = super().play(chunks, cancel, on_start)
+                session.note_speech(receipt.completed_at - .2)
+                return receipt
+        session.output.sink = Overlap(self.state.trace)
+        result = self.turn(session, 'The router kept restarting.', 99)
+        self.assertEqual(result.status, 'completed')
+        self.assertIsNone(session.reply_focus(105))
+
     def test_queued_acknowledgment_is_marked_as_predating_the_question_and_retained(self):
         session=self.session();self.turn(session,'The router kept restarting.',99)
         class Listen(Brain):

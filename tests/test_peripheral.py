@@ -169,6 +169,33 @@ class GlanceTests(unittest.TestCase):
         self.assertIsNone(self.idle._peripheral_phrase(self.clock(), False))
         self.assertIsNone(self.idle._return_look)
 
+    def test_waiting_for_an_answer_beats_a_distraction_and_keeps_small_motion(self):
+        from r3x.gaze import ReplyFocus
+        from r3x.servo_poses import head_pose
+        now = self.clock()
+        self.idle.rng.seed(12)
+        self.owner.rng.seed(12)
+        focus = ReplyFocus(now, True, 'listener', None)
+        self.idle.reply_focus = lambda at: focus if focus.active(at) else None
+        listener = sight(now, -24) | {'identity':'listener'}
+        other = sight(now, 30) | {'identity':'other'}
+        faces = [other, listener]
+        self.idle.face = lambda target: target.aim(faces, self.owner.neck_degrees())
+        self.idle._glance_until = now + 3.
+        self.idle._due['head'] = now + 20.
+        self.assertIsNone(self.idle._peripheral_phrase(now, False))
+        self.tick()
+        self.assertAlmostEqual(self.owner.neck_degrees(), -12, delta=1.)
+        self.assertGreater(abs(head_pose(self.port.pose)[1]), .08)
+        faces.remove(listener)
+        previous = {ch:self.port.pose[ch] for ch in HEAD}
+        self.clock.wait(1.5)
+        self.tick()
+        self.assertEqual(self.port.pose[0], previous[0])
+        self.assertTrue(any(self.port.pose[ch] != previous[ch] for ch in HEAD))
+        self.assertIsNone(ReplyFocus(now, True, None, 'missing').aim(faces, 0.))
+        self.assertIsNone(ReplyFocus(now, True, None, None).aim([listener, other], 0.))
+
     def test_speech_discards_the_return(self):
         self.tick()
         self.robot.note_speech()

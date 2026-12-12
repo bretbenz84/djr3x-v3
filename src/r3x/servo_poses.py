@@ -1033,6 +1033,7 @@ class IdlePhrase:
     throttle_run_on: tuple[tuple[int, int, int, int], ...] = ()   # (channel, target, speed, acceleration) still under way.
     energy: float = 0.   # 1 just after speech, fading to 0: livelier, quicker arm moves (idle_motion).
     feeling_visor: int | None = None
+    steady_neck: bool = False   # Continue small nods while longer arm moves finish.
     listening: bool = False   # The head is cocked to show he heard: it moves on the cue's gentler curve.
 
 
@@ -1396,9 +1397,12 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
             def drift(start):
                 # A small wander from where the head is, inside the camera's settled view.
                 pitch, tilt = head_pose(start)
-                moved = ((0, clamp(0, start[0] + rng.randint(-110, 110))),
-                         (1, clamp(1, start[1] + rng.randint(-70, 70))),
-                         *head_pulses(pitch + rng.uniform(-.05, .05), tilt + rng.uniform(-.08, .08)).items())
+                neck = start[0] if phrase.steady_neck else clamp(0, start[0] + rng.randint(-110, 110))
+                lift = clamp(1, start[1] + rng.randint(-70, 70))
+                pitch += rng.uniform(-.05, .05)
+                if not phrase.steady_neck:
+                    tilt += rng.uniform(-.08, .08)
+                moved = ((0, neck), (1, lift), *head_pulses(pitch, tilt).items())
                 return eased_head_beat(start, moved)
             if phrase.head:
                 targets = tuple((ch, clamp(ch, value)) for ch, value in phrase.head)

@@ -89,7 +89,9 @@ class IdleMotion:
         self.owner = owner
         self.rng = rng or random.Random()
         self.trace = None
-        self.face = None           # () -> {'neck': pulse centring the face, 'y': 0..1, 'at': seen} or None
+        self.reply_focus = lambda now: None
+        self._last_focus_at = None
+        self.face = None           # (optional reply focus) -> {'neck': pulse centring the face, 'y': 0..1, 'at': seen} or None
         self.busy = lambda: False  # True while talking motion owns the servos: idle never competes with it.
         self.feeling = lambda: None  # Read-only view of the last delivered expression.
         self.pace = lambda: 'normal'   # The level a person set (PACE_STRETCH), read from the state owner.
@@ -256,15 +258,16 @@ class IdleMotion:
         if self.mode(now) == 'direction':
             self._doing('holding_chosen_direction', now)
             return near(self._anchor), 0.
+        reply = self.reply_focus(now)
         aim = None
         if self.face:
             try:
-                aim = self.face()
+                aim = self.face(reply) if reply else self.face()
             except Exception:
                 aim = None   # Looking around needs no face.
         pace = self._pace()
         stretch, still = PACE_STRETCH[pace], pace == 'still'
-        engaged = focused or self.listening(now) or (aim is not None and aim.get('engaged', False))
+        engaged = focused or reply is not None or self.listening(now) or (aim is not None and aim.get('engaged', False))
         if aim is not None:
             self._face_at = now
         if engaged:
@@ -308,8 +311,15 @@ class IdleMotion:
                 self._cock_until = now + rng.uniform(3., 8.)
                 self._cock_at = self._cock_until + rng.uniform(10., 25.)
             tilt = (self._cock if now < self._cock_until else 0.) + rng.uniform(-.05, .05)
+            if reply and reply.question:
+                # Keep a gentle lean on the same side while leaving room for an answer.
+                tilt = math.copysign(rng.uniform(.1, .16), tilt0)
             pitch += rng.uniform(-.04, .04)   # A living nod and lean around the framing, never a fixed stare.
             return look(neck, level[1] + rng.randint(-110, 110), pitch, tilt), 0.
+        if reply:
+            # Missing or pre-move frame. Keep the neck bearing, with small living movement.
+            self._watching_since = now
+            return near(current, neck=0), 0.
         if engaged or aim is not None or now - max(self._face_at, self._watching_since) <= FACE_LOST_SECONDS:
             return (), 0.          # Waiting for a fresh look at them.
         # Nobody in view: look around the room now and then (V2's scan leaned downward,
@@ -377,6 +387,15 @@ class IdleMotion:
         pace = self._pace()
         stretch = PACE_STRETCH[pace]
         energy = self.energy(now)
+        reply = self.reply_focus(now)
+        if reply and reply.at != self._last_focus_at:
+            # Only final playback confirms the handoff. Intermediate phrases also
+            # call after_speech, so do not trigger it from that callback.
+            self._last_focus_at = reply.at
+            self._due['head'] = float('-inf')
+            self._return_look = None
+        if reply and reply.question and now - reply.at > 1.:
+            energy = 0.   # Let the first arm movement finish, then make space for the answer.
         # A deliberate look, listening cue or settled camera wins over body language.
         expressive = not calm and pace != 'still' and not self.listening(now) and self.mode(now) == 'people'
         feeling = self.feeling() if expressive else None
@@ -464,7 +483,7 @@ class IdleMotion:
             head, dwell = self._head(now, calm) if 'head' in chosen else ((), 0.)
         return IdlePhrase(tuple(parts), tuple((ch, round(value)) for ch, value in head), dwell, swing, settle,
                           throttle_rest=lower, throttle_run_on=run_on, energy=round(energy, 3), feeling_visor=visor,
-                          listening='head' in chosen and self.listening(now))
+                          steady_neck=reply is not None, listening='head' in chosen and self.listening(now))
 
     # Scheduling -----------------------------------------------------------
     def _stop(self):
@@ -549,7 +568,7 @@ class IdleMotion:
             return None
         owner = self.owner
         pace = self._pace()
-        if (calm or pace == 'still' or self.listening(now) or self.feeling() or self.mode(now) != 'people'
+        if (calm or pace == 'still' or self.reply_focus(now) or self.listening(now) or self.feeling() or self.mode(now) != 'people'
                 or owner.holding_requested_look() or owner.held_channels.intersection(HEAD)
                 or now < self._rest.get('head', 0.) or now < self._wake_until
                 or not self.may_glance(now)):

@@ -54,6 +54,7 @@ def change_beat(news):
                     ((NEW_THING_BEAT, news['new']), (GONE_THING_BEAT, news['gone'])) if things)
 from .speakers import VoiceObservation
 from .history import TurnHistory
+from .gaze import ReplyFocus
 from .output import Delivery, OutputOwner, Phrases, put_phrase
 from .servos import LOOK_HOLD_SECONDS
 
@@ -362,6 +363,7 @@ class Session:
         self._capture_end = float("inf")
         self.proactive_hold_until = float("-inf")
         self.last_interaction_at = float("-inf")
+        self._reply_focus = None
         self.reply_wait_since = None
         self.last_look_at = float("-inf")   # Latest camera look (inspection), his or asked for.
         self._look_kept_turn = None   # The turn that pointed the head where a person asked.
@@ -990,6 +992,7 @@ class Session:
         else:
             try:
                 self.proactive_hold_until = self.trace.clock()+120
+                self._reply_focus = None
                 self.revision += 1
                 self._planning_cancel.event.set()
                 if self._cancel:
@@ -1338,6 +1341,10 @@ class Session:
         finally:
             self._processing.release()
 
+    def reply_focus(self, now):
+        focus = self._reply_focus
+        return focus if focus and focus.active(now) else None
+
     def note_speech(self, ended_at: float, sustained: bool = True) -> None:
         """Yield an unheard reply to resumed, non-echo microphone speech.
 
@@ -1353,6 +1360,7 @@ class Session:
                 return
             if self.state and ended_at > self._resumed_speech:
                 self.state.initiative.cancel_schedule("human_speech")
+            self._reply_focus = None
             self._resumed_speech = max(self._resumed_speech, ended_at)
             audible = self._cancel is not None and self._cancel.is_committed()
             if self._cancel and ended_at > self._capture_end and not self._cancel.event.is_set() and not audible:
@@ -1711,6 +1719,7 @@ class Session:
                 delivery.medium = "none"
                 return delivery
             if not opportunity and transcript.trusted:
+                self._reply_focus = None
                 self.last_trusted_speech_at = max(self.last_trusted_speech_at, speech_end)
                 self.human_turns += 1
                 if self.state:
@@ -3810,9 +3819,20 @@ class Session:
                         if message_selected and fully_heard(message_selected['text']):
                             self.state.message_delivered(message_selected['message_id'], message_selected['text'])
                             self.trace.emit('message_delivered', turn_id=turn_id, message_id=message_selected['message_id'])
-                        if question and fully_heard(question['question']):
+                        directed = question if question and fully_heard(question['question']) else {}
+                        if directed:
                             self.state.question_delivered(question["question"],question["addressee_id"],delivery.completed_at or self.trace.clock(),question.get("face_track_id"),
                                                           unknown_face=bool(question.get("unknown_face")))
+                        if (delivery.status == 'completed' and delivery.medium == 'audio'
+                                and delivery.completed_text and delivery.completed_at is not None
+                                and not cancel.event.is_set() and self._resumed_speech <= self._capture_end
+                                and not self.state.jeopardy.active):
+                            asking = bool(directed) or delivery.completed_text[-1].rstrip().endswith('?')
+                            # A proactive line cannot inherit an earlier conversation's speaker.
+                            speaker = self.state.current[4].speaker_id if not opportunity and self.state.current else None
+                            self._reply_focus = (ReplyFocus(delivery.completed_at, asking,
+                                directed.get('addressee_id') or speaker, directed.get('face_track_id'))
+                                if asking or not opportunity else None)
                 except Exception as exc:
                     self.trace.emit("state_finalize_failed",turn_id=turn_id,error_type=type(exc).__name__)
             if performance_gesture and not any(r['request_id']==performance_gesture.request_id for r in delivery.gestures):

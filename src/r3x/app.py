@@ -620,9 +620,11 @@ class App:
                         player = state.jeopardy.gaze_person() if state.jeopardy.active else None
                         return addressee_neck(faces, self.robot.owner.neck_degrees(), player or speaker, direction)
                     self.robot.talking.gaze = gaze
-                    def idle_face():
+                    def idle_face(focus=None):
                         now = trace.clock()
                         faces = [f for f in camera.latest(now) if 0 <= now-f['at'] <= VISIBLE_FACE_MAX_AGE and f.get('box')]
+                        if focus:
+                            return focus.aim(faces, self.robot.owner.neck_degrees())
                         current = state.current
                         # The latest identified speaker (voice or the state owner's inference) draws
                         # the gaze for a few seconds; aiming only, never attribution.
@@ -631,6 +633,7 @@ class App:
                         player = state.jeopardy.gaze_person() if state.jeopardy.active else None
                         return turns(faces, self.robot.owner.neck_degrees(), speaker, player=player)
                     self.robot.idle.face = idle_face
+                    self.robot.idle.reply_focus = lambda now: None if state.jeopardy.active else session.reply_focus(now)
                     # How much he fidgets between lines, as a person set it (conversation_settings); a read only.
                     self.robot.idle.pace = lambda: state.initiative.motion_level(trace.clock())
                     def reflex_faces():

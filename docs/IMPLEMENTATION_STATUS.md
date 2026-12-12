@@ -6,6 +6,15 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Returning to the listener — December 12
+
+[Reply focus](EMBODIMENT_PLAN.md#returning-to-the-listener-implemented-december-12)
+gives completed replies a brief return to the listener and questions a longer
+wait. All 311 focused blocked-I/O checks passed using scripted turns, synthetic
+audio, camera boxes and simulated pulses. Cases include overlapping speech,
+stop, expiry, missing targets and continued head movement. Real camera aim,
+timing against the final spoken words and group behavior remain unverified.
+
 ## Quiet movement and thinking — December 12
 
 [Idle rhythm and thinking](EMBODIMENT_PLAN.md#quiet-movement-and-thinking-implemented-december-12)

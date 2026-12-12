@@ -100,6 +100,27 @@ then restrained talking motion. [Synthetic tests](../tests/test_vocal_motion.py)
 exercise the production speech and servo paths. The perceived alignment with
 ElevenLabs and mechanical travel remain unmeasured.
 
+## Returning to the listener implemented December 12
+
+After completed audio, the next free idle phrase gives the head priority.
+[ReplyFocus](../src/r3x/gaze.py) lasts 2.5 seconds after an ordinary reply
+and eight seconds after a fully delivered question tool or a spoken line
+ending in a question mark. These are initial timings. Punctuation affects
+gaze only. An ordinary question creates no pending question in memory.
+
+Rex looks for the requested face track or addressee, then uses the speaker
+of this turn when no target was specified. With no target information he
+can follow a single visible face. A missing specified target or an ambiguous
+view leaves his neck where it is. Only fresh camera observations can adjust
+his aim. Looking at someone never establishes who spoke.
+
+During the wait he can lean slightly, nod and vary lift as the arms settle.
+Room scans, spontaneous side glances and peripheral distractions wait.
+Sustained speech and stop release focus. Silence lets the usual gaze resume.
+Requested looks, held poses and game turns keep priority. No extra generation
+or playback delay is required. The cue starts after playback, so precise
+timing on a punchline and physical eye contact still need evaluation.
+
 ## Quiet movement and thinking implemented December 12
 
 When the arms settle, the head keeps moving. At normal idle the head
@@ -185,11 +206,10 @@ activity beyond the camera frame this way.
 
 ### 1. Finish conversational focus
 
-Carry a short-lived target and reason across listening, thinking, speaking and
-waiting for an answer. Prefer an explicit addressee, then a freshly supported
-speaker. Track a visible anonymous target without naming it. Expire old bearings
-and invalidate them on a reframe. Look back for the question or punchline.
-A new speaker, explicit look, stop or target loss can supersede the old focus.
+Evaluate continuity across listening, thinking, speaking and the new
+post-playback focus. Explore timing the return during the last spoken
+phrase if the look after playback comes too late. Check groups where a
+single anonymous face changes between observations.
 
 Replay two seated people trading turns, a renumbered track, an absent face, a
 requested table inspection and an interruption. Record the intended target,

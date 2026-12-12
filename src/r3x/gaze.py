@@ -4,6 +4,8 @@ Speaker attribution is not changed here; this only aims the talking-motion ancho
 Priority: the attributed speaker's visible face, then the microphone-array bearing
 of the last utterance, then the largest visible face. Nothing to look at: None.
 """
+from dataclasses import dataclass
+
 from .drive_space import image_bearing, neck_pulse
 
 MAX_GAZE_DEG = 40.
@@ -36,11 +38,32 @@ def aim_at(face, neck_deg):
     return {'neck': addressee_neck([face], neck_deg), 'y': face['box'][1] + face['box'][3]/2, 'at': face['at']}
 
 
+@dataclass(frozen=True)
+class ReplyFocus:
+    """Short visual handoff after playback. Never evidence of who answers."""
+    at: float
+    question: bool
+    person: str | None
+    track: str | None
+
+    def active(self, now):
+        return 0 <= now - self.at < (8. if self.question else 2.5)
+
+    def aim(self, faces, neck_deg):
+        # An explicit target going missing cannot promote a bystander. Without
+        # a target, follow a single visible face only while the view is unambiguous.
+        if self.track:
+            faces = [f for f in faces if f.get('track_id') == self.track]
+        elif self.person:
+            faces = [f for f in faces if f.get('identity') == self.person]
+        return aim_at(faces[0], neck_deg) if len(faces) == 1 else None
+
+
 # Owner, October 17 (three on the couch): "turn to each person periodically, and look away too";
 # Jeremy asked "Why are you looking at him?" and "Are you obsessed with me?" while the head held
 # the largest face. With two or more people in view the gaze stays with one for a while, then
 # moves to whoever it looked at least recently, and goes to someone who just spoke. Looking away
-# is the idle motion's own glance (every 4-10 s since October 21).
+# is the idle motion's own glance.
 DWELL_SECONDS = (4., 9.)     # How long the gaze stays with one person among several.
 SPOKE_SECONDS = 6.           # Someone identified as speaking this recently draws the gaze.
 SAME_PERSON_DEG = 12.        # Two faces this close in bearing are one person (track ids churn).

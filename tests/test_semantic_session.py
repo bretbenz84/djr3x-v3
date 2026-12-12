@@ -135,16 +135,28 @@ class SessionTests(MemoryFixture):
         self.assertEqual(receipt.completed_text,["I could not save that."])
         self.assertEqual(json.loads(brain.requests[1].continuation[-1]["output"])["outcome"],"failed")
 
+    def test_delivered_question_prefers_its_explicit_addressee(self):
+        person = self.enroll()
+        brain = Brain(lambda s: ToolCall('q', 'ask_question', {'text':'Your turn, tell me more.', 'addressee_id':person}))
+        receipt, session = self.run_session(brain, 'What about him?', vector=C,
+            output=OutputOwner(SyntheticTTS(), SyntheticSink(), self.state.trace))
+        self.addCleanup(session.close)
+        focus = session.reply_focus(receipt.completed_at)
+        self.assertTrue(focus.question)
+        self.assertEqual(focus.person, person)
+
     def test_failed_or_text_only_question_is_never_pending(self):
         brain=Brain(lambda s:ToolCall("q","ask_question",{"text":"What should I call you?","addressee_id":None}))
-        self.run_session(brain,"Hello there.")
+        _, session = self.run_session(brain,"Hello there.")
+        self.assertIsNone(session.reply_focus(self.state.trace.clock()))
         self.assertIsNone(self.state.pending)
         class Fails:
             def synthesize(self,text,cancel):
                 raise RuntimeError("tts_failure")
                 yield
         output=OutputOwner(Fails(),SyntheticSink(),self.state.trace)
-        receipt,_=self.run_session(brain,"Hello again.",output=output)
+        receipt,session=self.run_session(brain,"Hello again.",output=output)
+        self.assertIsNone(session.reply_focus(self.state.trace.clock()))
         self.assertEqual(receipt.status,"failed")
         self.assertIsNone(self.state.pending)
         self.run_session(brain,"Hello one more time.",output=OutputOwner(SyntheticTTS(),SyntheticSink(),self.state.trace))
