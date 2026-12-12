@@ -727,6 +727,10 @@ class App:
                                 and now - session.last_interaction_at > 2.
                                 and not (output.drive and output.drive.motion_risk()))
                     output.robot.idle.may_glance = may_glance
+                if output.robot and camera and output.drive is not None and self.settings.social_turn_enabled:
+                    # Owner's switch, off until he has watched it: the body may turn to face a conversation.
+                    from .social_turn import SocialTurn
+                    runtime.social_turn = SocialTurn()
                 runtime.music = output.music   # Wake words pause it; quiet talk lets it play again.
                 if room_sounds is not None and 'room_sounds' in active:
                     runtime.room_sounds = room_sounds   # Logged only: nothing it hears reaches the conversation.

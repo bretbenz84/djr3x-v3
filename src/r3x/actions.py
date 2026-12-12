@@ -133,6 +133,12 @@ class Actions:
             self.moves.append(row)
         return deepcopy(row)
 
+    def note_own_move(self, did: str, why: str, now: float, status: str, reason: str | None = None) -> None:
+        """A move of his own made outside any turn (the body turning to face a conversation), so he can
+        say what he did and why. Impersonal: it holds nothing from anyone's private memory."""
+        self.moves.append({'did': did, 'why': why, 'own': True, 'general': True, 'person': None, 'ended_at': now,
+                           'kind': 'own_move', 'executor': {'status': status, 'reason': reason}})
+
     def motion_observed(self, result: dict) -> None:
         self.observed(result)
         if self.active is not None:

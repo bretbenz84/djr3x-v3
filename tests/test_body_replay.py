@@ -127,5 +127,109 @@ class SocialTurnTests(unittest.TestCase):
         self.assertIsNone(quiet.consider(60., self.side(), 30.))            # Nobody has spoken.
 
 
+class SocialTurnWiringTests(unittest.TestCase):
+    """The runtime hands the decision to the drive owner's own checks. No wheels, no threads left running."""
+    def setUp(self):
+        from types import SimpleNamespace
+        from r3x.actions import Actions
+        from r3x.runtime import VoiceRuntime
+        self.now = 100.
+        self.rows, self.plans = [], []
+        trace = SimpleNamespace(clock=lambda: self.now, emit=lambda event, **data: self.rows.append({'event': event, **data}))
+        receipt = SimpleNamespace(status='completed', reason=None, turned_deg=54.)
+        self.receipt = receipt
+        drive = SimpleNamespace(motion_risk=lambda: False, moving=SimpleNamespace(is_set=lambda: False),
+                                execute=lambda plan, cancel: (self.plans.append(plan), receipt)[1])
+        owner = SimpleNamespace(camera_moving=False, head_moved_at=0., neck_degrees=lambda: 30.,
+                                holding_requested_look=lambda: False)
+        self.actions = Actions()
+        self.state = SimpleNamespace(current=None, jeopardy=SimpleNamespace(active=False), actions=self.actions,
+                                     initiative=SimpleNamespace(motion_level=lambda now: 'normal'))
+        self.session = SimpleNamespace(state=self.state, last_interaction_at=float('-inf'),
+                                       last_trusted_speech_at=float('-inf'), output=SimpleNamespace())
+        self.runtime = SimpleNamespace(social_turn=SocialTurn(), session=self.session, robot=SimpleNamespace(owner=owner),
+                                       drive=drive, trace=trace, music=None, speech_confirmed=False,
+                                       _social_heard=None, _social_thread=None, guarding=lambda: False)
+        self.runtime.speech_quiet = lambda now: VoiceRuntime.speech_quiet(self.runtime, now)
+        self.consider = lambda: VoiceRuntime._consider_social_turn(self.runtime, self.now, [face(.02, self.now - .2, 'bret')])
+
+    def hear(self, turn_id, at, person='bret'):
+        self.state.current = (turn_id, SimpleNamespaceEnded(at), None, None, SimpleNamespaceSpeaker(person))
+        self.session.last_trusted_speech_at = at
+
+    def test_one_easy_turn_in_place_through_the_drive_owner_and_he_can_say_why(self):
+        self.consider()
+        for turn_id, at in (('a', 105.), ('b', 115.)):
+            self.now = at + 1
+            self.hear(turn_id, at)
+            self.consider()
+        self.assertFalse(self.plans)
+        self.now = 125.
+        self.consider()
+        self.runtime._social_thread.join(2)
+        plan, = self.plans
+        step, = plan.steps
+        self.assertEqual((plan.origin, step.action, step.pace), ('self_initiated', 'turn', 'easy'))
+        self.assertGreater(step.degrees, 50.)                      # To his left, where Bret is.
+        self.assertEqual([row['status'] for row in self.rows if row['event'] == 'social_turn'], ['starting', 'completed'])
+        act, = self.actions.recent_acts(None, self.now)
+        self.assertEqual((act['whose_idea'], act['how_it_went']), ('yours', 'done'))
+        self.assertIn('craning', act['why'])
+        self.now = 130.
+        self.consider()
+        self.assertEqual(len(self.plans), 1)
+
+    def test_music_a_game_a_calm_setting_or_someone_mid_sentence_keep_the_wheels_still(self):
+        blocks = (lambda: setattr(self.runtime, 'music', SimpleNamespaceAudible()),
+                  lambda: setattr(self.state.jeopardy, 'active', True),
+                  lambda: setattr(self.state.initiative, 'motion_level', lambda now: 'calm'),
+                  lambda: setattr(self.runtime, 'speech_confirmed', True),
+                  lambda: setattr(self.runtime, 'guarding', lambda: True))
+        for block in blocks:
+            self.setUp()
+            self.consider()
+            for turn_id, at in (('a', 105.), ('b', 115.)):
+                self.now = at + 1
+                self.hear(turn_id, at)
+                self.consider()
+            block()
+            self.now = 125.
+            self.consider()
+            self.assertFalse(self.plans)
+
+    def test_a_refused_turn_is_not_tried_again_for_ten_minutes(self):
+        self.receipt.status, self.receipt.reason = 'refused', 'charging'
+        self.consider()
+        for turn_id, at in (('a', 105.), ('b', 115.)):
+            self.now = at + 1
+            self.hear(turn_id, at)
+            self.consider()
+        self.now = 125.
+        self.consider()
+        self.runtime._social_thread.join(2)
+        self.assertEqual(len(self.plans), 1)
+        self.assertEqual(self.actions.recent_acts(None, self.now)[0]['how_it_went'], "it didn't happen")
+        self.consider()
+        for turn_id, at in (('c', 330.), ('d', 340.)):
+            self.now = at + 1
+            self.hear(turn_id, at)
+            self.consider()
+        self.now = 350.
+        self.consider()
+        self.assertEqual(len(self.plans), 1)
+
+
+class SimpleNamespaceEnded:
+    def __init__(self, at): self.ended_at = at
+
+
+class SimpleNamespaceSpeaker:
+    def __init__(self, person): self.speaker_id = person
+
+
+class SimpleNamespaceAudible:
+    audible = True
+
+
 if __name__ == '__main__':
     unittest.main()

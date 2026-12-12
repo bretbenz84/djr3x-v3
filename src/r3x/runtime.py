@@ -125,6 +125,9 @@ class VoiceRuntime:
         from .proactive import Arrivals
         self.arrivals = Arrivals()
         self.peripheral = None   # Wired only with camera and idle head motion.
+        self.social_turn = None  # social_turn.SocialTurn: wired only with camera, head and wheels.
+        self._social_heard = None
+        self._social_thread = None
         self.camera = getattr(perception,'camera',None)
         self.started_at = self.trace.clock()
         self.audio_seen_at = float('-inf')
@@ -702,7 +705,62 @@ class VoiceRuntime:
                 except Exception as exc:
                     self.peripheral.reset()
                     self.trace.emit('peripheral_observation_failed', error_type=type(exc).__name__)
+            if self.social_turn is not None:
+                try:
+                    self._consider_social_turn(now, faces)
+                except Exception as exc:
+                    self.social_turn.reset()
+                    self.trace.emit('social_turn', status='failed', error_type=type(exc).__name__)
             self.session.check_opportunity()
+
+    def _consider_social_turn(self, now, faces):
+        """Turn the body toward people he has been talking with far off to one side (December 12).
+        The decision is social_turn.SocialTurn's; the wheels move only through the drive owner's own
+        checks, as a self-initiated turn in place, and a spoken stop halts it like any drive."""
+        from .drive import DrivePlan, DriveStep
+        from .faces import VISIBLE_FACE_MAX_AGE
+        social, state, owner, drive = self.social_turn, self.session.state, self.robot.owner, self.drive
+        current = state.current
+        if current and current[0] != self._social_heard:
+            self._social_heard = current[0]
+            social.spoke(current[4].speaker_id, current[1].ended_at)
+        social.replied(self.session.last_interaction_at)
+        if self._social_thread is not None and self._social_thread.is_alive():
+            return
+        echo_risk = getattr(self.session.output, 'echo_risk', None)
+        speaking = bool(echo_risk and echo_risk())
+        if (owner.camera_moving or drive.motion_risk() or drive.moving.is_set() or self.guarding()
+                or state.jeopardy.active or bool(self.music is not None and self.music.audible)
+                or state.initiative.motion_level(now) not in ('normal', 'lively')
+                or owner.holding_requested_look() or not self.speech_quiet(now)):
+            return
+        fresh = [f for f in faces if f.get('box') and 0 <= now - f['at'] <= VISIBLE_FACE_MAX_AGE
+                 and f['at'] > owner.head_moved_at + .1]
+        neck = owner.neck_degrees()
+        turn = social.consider(now, fresh, neck, speaking=speaking)
+        if turn is None:
+            return
+        plan = DrivePlan('social:' + uuid4().hex, (DriveStep('turn', degrees=turn.degrees, pace='easy'),), 'self_initiated',
+                         'turn my body to face the people I am talking with', {}, now + 8.)
+        self.trace.emit('social_turn', status='starting', reason=turn.reason, degrees=turn.degrees,
+                        faces=turn.faces, neck_deg=round(neck, 1), request_id=plan.request_id)
+        def run():
+            receipt = drive.execute(plan, Cancellation())
+            done = receipt.status == 'completed'
+            # A refusal or a stop keeps it away for ten minutes: he does not keep trying.
+            social.turned(self.trace.clock(), refused=not done)
+            self.trace.emit('social_turn', status=receipt.status, reason=receipt.reason, request_id=plan.request_id,
+                            turned_deg=receipt.turned_deg)
+            state.actions.note_own_move(
+                f"turned your body about {abs(round(turn.degrees))} degrees to your {'left' if turn.degrees > 0 else 'right'}",
+                'you had been craning your neck to talk with the people on that side, so you turned to face them',
+                self.trace.clock(), receipt.status, receipt.reason)
+        self._social_thread = threading.Thread(target=run, name='r3x-social-turn', daemon=True)
+        self._social_thread.start()
+
+    def speech_quiet(self, now):
+        """Nobody is mid-sentence: no capture is forming and the last trusted words ended a moment ago."""
+        return not self.speech_confirmed and now - self.session.last_trusted_speech_at >= 2.
 
     def initiative_gate(self, reason):
         """Report state changes, not every idle poll."""
