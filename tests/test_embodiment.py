@@ -46,6 +46,11 @@ class ConversationTests(test_memory_core.MemoryFixture):
         self.state.trace.at += 3
         self.assertIsNone(self.state.embodiment.sample())
         self.assertIn('hero', dict(next_idle().parts))
+        rows = [row for row in self.state.trace.rows if row['event'] == 'posture']
+        self.assertEqual([row['phase'] for row in rows], ['started', 'released', 'idle', 'ended'])
+        self.assertEqual({row['feeling'] for row in rows}, {'deflated'})
+        self.assertEqual({row['request_id'] for row in rows}, {reply.gestures[0]['request_id']})
+        self.assertEqual(rows[-1]['reason'], 'faded')
 
     def test_recent_speaker_keeps_gaze_without_accumulating_the_dip(self):
         self.setup_physical()
@@ -113,7 +118,7 @@ class ConversationTests(test_memory_core.MemoryFixture):
 class EmbodimentTests(unittest.TestCase):
     def setUp(self):
         self.trace = test_voice_core.Trace()
-        self.state = Embodiment(self.trace.clock)
+        self.state = Embodiment(self.trace.clock, self.trace.emit)
 
     def test_stale_receipts_cannot_revive_or_supersede_a_new_feeling(self):
         old = self.state.begin_gesture('old')
@@ -129,6 +134,8 @@ class EmbodimentTests(unittest.TestCase):
         self.assertIsNone(self.state.sample('different'))
         self.trace.at += MAX_SECONDS
         self.assertIsNone(self.state.sample())
+        self.assertEqual([(row['phase'], row['feeling'], row.get('reason')) for row in self.trace.rows], [
+            ('started', 'delighted', None), ('idle', 'delighted', None), ('ended', 'delighted', 'ceiling')])
 
     def test_new_playback_expires_both_delivered_and_pending_expressions(self):
         for pending in (True, False):

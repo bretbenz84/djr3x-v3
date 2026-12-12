@@ -136,7 +136,7 @@ class CoreState:
         self.performances = deque(maxlen=8)
         from .attention import AttentionState
         self.attention = AttentionState(trace.clock)
-        self.embodiment = Embodiment(trace.clock)
+        self.embodiment = Embodiment(trace.clock, trace.emit)
         self.observations = None
         self.weather = None          # weather.Weather: on-request lookups.
         self.web_search = None       # web_search.WebSearch: a web search when someone asks.

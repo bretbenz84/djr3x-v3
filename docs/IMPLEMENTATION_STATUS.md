@@ -6,6 +6,20 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Posture log and the first negotiator run — December 12
+
+Live run `d799df03` (owner, four minutes, after the negotiator landed): all 8
+gestures reached the controller (4 skeptical, 3 wink, 1 laugh) against 2 of 6
+and 3 of 5 failing in the two runs before. Five gestures met idle motion and
+were admitted after 9–30 ms. 33 of 67 idle moves completed. One peripheral
+glance toward an arriving face returned without a second sighting. One short
+run with one person. The gesture failure rate over a longer conversation is
+still unmeasured.
+
+That run could not show whether a feeling carried on after its gesture. The
+trace now writes a [`posture` row](EMBODIMENT_PLAN.md#emotional-posture-implemented-december-12)
+for each phase. Synthetic checks only. No robot run with the new row yet.
+
 ## Servo negotiation — December 12
 
 [Conflict handling](SERVO_INTEGRATION.md#december-12-negotiating-servo-conflicts)

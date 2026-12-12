@@ -63,6 +63,13 @@ cannot bring it back. Listening, a deliberate look, still mode and camera
 settling take priority over expressive idle. No recovery motion runs on a
 timer of its own.
 
+The trace records a `posture` row for each phase of a lasting feeling:
+`started` when the gesture is delivered, `speech` and `idle` the first time
+each mover reads it, `released` when the reply finishes, and `ended` with the
+reason (`faded`, `ceiling`, `another_reply`, `new_gesture`, `playback_failed`
+or `cleared`) and how long it lasted. A read shows the mover saw the feeling.
+It does not confirm the joints arrived.
+
 [Blocked-I/O checks](../tests/test_embodiment.py) cover simulated pulses, a
 multi-phrase reply, subtle intensity, recovery, supersession, failed playback,
 held joints, stop and restart. Live timing, visibility of each emotion,
