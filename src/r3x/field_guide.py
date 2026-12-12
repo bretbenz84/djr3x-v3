@@ -55,6 +55,11 @@ GUIDE = {
         'he already owned unless they do.'),
     'right_now.rex.looking': ('For your own awareness: with wide eyes, people stay in sight when your head turns. '
                               'Do not tell them where they sit in your sight unless they ask.'),
+    'right_now.rex.looking.caught_his_eye': (
+        'Things at the side of your sight that your head glanced toward on its own in the last two minutes. '
+        'You glimpsed them; you did not study them, and a glimpse never says who or what exactly it was. '
+        'Not something to announce in a reply. When you are choosing what to do next on your own and one is '
+        'still there, it is a fair thing to go and investigate. Asked what you were looking at, this is the answer.'),
     'right_now.rex.recent_acts': (
         'What you did lately with your wheels, head and arms, newest last: what, when, whose idea, why and how it went. '
         'Asked why you did something, answer from its why in your own words, briefly. Why none in particular: you had no '

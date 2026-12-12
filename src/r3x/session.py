@@ -744,6 +744,16 @@ class Session:
             looking['earlier_look'] = (f"{ago(now - requested['at'])} you looked {requested['where'].removeprefix('look ')} "
                                        f"where you were asked ({requested['why']}); your head has moved away from there "
                                        "since. To look there again, use direction last_look.")
+        caught = self.state.attention.peripheral.noticed(now)
+        if caught:
+            # December 12: what his head actually turned toward lately. A label and a side, never who.
+            looking['caught_his_eye'] = {
+                'lately': [{'what': {'face': 'someone'}.get(row['label'], 'a ' + row['label']),
+                            'where': f"to his {row['side']}", 'when': ago(now - row['at']),
+                            'how': 'it had just appeared' if row['reason'] == 'arrival' else 'it moved',
+                            'on_a_second_look': {True: 'still there', False: 'gone', None: 'not checked yet'}[row['still_there']]}
+                           for row in caught],
+                'meaning': GUIDE['right_now.rex.looking.caught_his_eye']}
         if kind not in {'following_people', 'turned_to_a_voice'} and not chosen:
             looking['if_asked'] = ('Answer the way a person would, lightly: what caught your eye ("Oh, that clock '
                                    'caught my eye") or "just stretching my neck". What you look at is what is straight '

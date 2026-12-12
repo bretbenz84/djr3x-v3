@@ -599,6 +599,7 @@ class IdleMotion:
             if not seen and now - at < (1.3 if cue.label == 'face' else 2.1):
                 return None   # The slower object pass gets one chance. Never chase a lost cue.
             self._return_look = None
+            self.peripheral.checked(cue, seen)
             if anchor is not None:
                 home = tuple((ch, neck_pulse(anchor) if ch == 0 else value) for ch, value in home)
             if self.trace:
@@ -656,6 +657,8 @@ class IdleMotion:
                         self._second_look, self._double_at = (result.version, result.at, home, cue), result.at
                         self._doing('returning_from_glance', result.at)
                     elif home:
+                        if stage == 'notice':
+                            self.peripheral.glanced(cue, result.at, self.owner.neck_degrees())
                         self._return_look = (result.version, result.at, home, cue, stage == 'second_look')
                         self._doing('peripheral_' + cue.reason, result.at)
                     else:

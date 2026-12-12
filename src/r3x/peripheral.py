@@ -15,6 +15,7 @@ MOTION_DEG = 9.         # Larger than small idle sway and detector jitter.
 GLANCE_DEG = 22.        # A glance toward something, never a promise to centre it.
 COOLDOWN = 12.
 HABITUATION = 60.
+NOTICED_SECONDS = 120.   # How long a glance stays in his sense of the moment.
 
 
 @dataclass(frozen=True)
@@ -47,11 +48,13 @@ class PeripheralAttention:
         self._recent = deque(maxlen=16)
         self._since = None
         self._after = float('-inf')
+        self._noticed = deque(maxlen=4)   # What he actually glanced at: for his own awareness only.
 
     def reset(self, *, new_session=False):
         with self._lock:
             if new_session:
                 self._recent.clear()
+                self._noticed.clear()
                 self._after = float('-inf')
             self._seen.clear()
             self._visible.clear()
@@ -150,3 +153,20 @@ class PeripheralAttention:
             anchors = [s.bearing for s in rows if s.label == 'face' and cue.anchor is not None
                        and abs(s.bearing-cue.anchor) < 9]
             return nearby, anchors[0] if len(anchors) == 1 else None
+
+    def glanced(self, cue: Cue, now: float, neck_deg: float):
+        """The head did turn toward this cue. Kept two minutes, anonymous: a label and a side."""
+        with self._lock:
+            self._noticed.append({'label': cue.label, 'side': 'left' if cue.bearing > neck_deg else 'right',
+                                  'reason': cue.reason, 'at': now, 'still_there': None})
+
+    def checked(self, cue: Cue, seen: bool):
+        with self._lock:
+            for row in reversed(self._noticed):
+                if row['label'] == cue.label and row['still_there'] is None:
+                    row['still_there'] = seen
+                    break
+
+    def noticed(self, now: float) -> list[dict]:
+        with self._lock:
+            return [dict(row) for row in self._noticed if 0 <= now - row['at'] <= NOTICED_SECONDS]

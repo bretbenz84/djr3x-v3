@@ -150,6 +150,11 @@ class GlanceTests(unittest.TestCase):
         self.tick()
         self.assertEqual(self.port.pose[0], neck_pulse(5))
         self.assertEqual(phases(), ['notice','look_back','second_look','return'])
+        # His own awareness keeps a label and a side for two minutes, never who it was.
+        noticed = self.idle.peripheral.noticed(self.clock())
+        self.assertEqual([(row['label'], row['side'], row['reason'], row['still_there']) for row in noticed],
+                         [('face', 'left', 'arrival', True)])
+        self.assertFalse(self.idle.peripheral.noticed(self.clock() + 121))
         self.assertTrue({p[1] for p in self.port.targets} <= set(HEAD))
         self.assertIsNone(self.idle._return_look or self.idle._second_look)
 

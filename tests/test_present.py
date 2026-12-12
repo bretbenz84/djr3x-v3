@@ -282,6 +282,21 @@ class LookingAwareness(memory_tests.MemoryFixture):
         self.state.trace.at += 2.
         self.assertNotIn('seemed to move', session._right_now(())['rex']['looking']['why'])
 
+    def test_what_caught_his_eye_stays_in_his_sense_of_the_moment_for_two_minutes(self):
+        from r3x.peripheral import Cue
+        session = self.session_with_head('following_people', neck=0.)
+        self.assertNotIn('caught_his_eye', session._right_now(())['rex']['looking'])
+        cue = Cue('arrival', 30., .5, self.state.trace.at, 'dog')
+        self.state.attention.peripheral.glanced(cue, self.state.trace.at, 0.)
+        self.state.attention.peripheral.checked(cue, True)
+        self.state.trace.at += 20.
+        caught = session._right_now(())['rex']['looking']['caught_his_eye']
+        self.assertEqual(caught['lately'], [{'what': 'a dog', 'where': 'to his left', 'when': caught['lately'][0]['when'],
+                                             'how': 'it had just appeared', 'on_a_second_look': 'still there'}])
+        self.assertIn('investigate', caught['meaning'])
+        self.state.trace.at += 120.
+        self.assertNotIn('caught_his_eye', session._right_now(())['rex']['looking'])
+
     def test_a_look_he_chose_carries_its_reason(self):
         session = self.session_with_head('holding_chosen_direction', neck=0.)
         self.state.present.rex_looked('up', 'Briefly look upward while letting the astronomy detour go.', self.state.trace.at)
