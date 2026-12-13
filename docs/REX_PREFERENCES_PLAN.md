@@ -1,6 +1,6 @@
 # How Rex develops a taste for things
 
-December 12, 2026 · **Built in software, not yet run on Rex** · Plan baseline `02e568e`
+December 12, 2026 · **Live reply evidence, shutdown reflection tested offline** · Plan baseline `02e568e`
 
 The six stages below were the proposal. [What was built](#what-was-built--december-12)
 records what exists now, what was checked and what is still unknown.
@@ -65,7 +65,7 @@ conversation. Learning, initiative and an editor can ship separately.
 | 1. Everyday opinions | Rex has recognizable tastes from the first conversation. |
 | 2. Rapport during a visit | A guest can develop a running joke with him before voice enrollment. |
 | 3. Lasting rapport and social goals | Rex remembers how to greet someone and tries a different approach when a joke falls flat. |
-| 4. Daily reflection | A stronger model reviews eligible experiences without slowing conversation or shutdown. |
+| 4. Daily reflection | A stronger model reviews eligible experiences at normal live shutdown, after parking. |
 | 5. Acquired tastes and favorites | Rex develops reasons for caring about subjects and activities over time. |
 | 6. Owner review | The owner can see why something changed, correct it or remove it. |
 
@@ -342,26 +342,20 @@ restart. In supervised trials, ask whether the greeting feels familiar,
 whether Rex is plainly making an effort with someone who is cool toward him,
 and whether that effort stays funny instead of fawning or pushy.
 
-## 4. Run one asynchronous reflection pass per day
+## 4. Review conversation at live shutdown
 
-Start with rapport, once the stage 3 measurement shows more than one person
-has evidence to review. A daily paid call about the owner alone is not worth
-making. Stage 5 adds topic learning to the same pass. The first
-version needs a daily run record and a way to resume from saved sources.
-Defer a dedicated job queue, leases and an always-running service.
+The owner chose live shutdown on December 12. This supersedes the proposed quiet window and nightly task.
 
 ### Scheduling, cost and recovery
 
-- At shutdown, finish local bookkeeping and park immediately. Never wait
-  for a network call. Run the review in a quiet evening window or through
-  an optional nightly task. If Rex was off, resume at the next quiet
-  opportunity after startup. Skip empty days and defer while people speak.
+- Finish local bookkeeping and park first. Keep the main program open for the review.
+  An empty session, a failed startup or a stuck worker cannot start a paid review.
 - Allow at most one paid attempt per household per day across all triggers.
   Record date, source cutoff, audience scope, model, trait version, status
   and usage in the [V3 store](../src/r3x/memory.py). Select one bounded batch
   from one permitted scope. Track progress per scope and rotate pending
   scopes so infrequent visitors get a turn.
-- Record the attempt before the API call. Cancel in-flight work on shutdown.
+- Record the attempt before the API call. Allow interruption during review.
   After a timeout or crash, leave unfinished evidence for a later day.
   Never automatically repeat a possible charge that night. Advance the
   processed cutoff only after a successful review, including no change.
@@ -388,13 +382,12 @@ uncertain charges conservatively.
    available for the daily review. Use existing source turns, completed
    phrases, observations and action receipts. An action proposal is no proof
    Rex did it. A laugh alone cannot establish what he liked.
-3. **Between conversations**, the daily task reads a consistent snapshot.
+3. **At shutdown**, the main program reads a consistent snapshot.
    It releases the database transaction before calling the stronger model.
    The model can only return structured proposals to the state owner.
    It cannot speak, move Rex, make plans or write to the database.
 4. **At a later turn**, local retrieval can see changes that passed validation.
-   Keep the current reply's snapshot stable even if reflection finishes while
-   Rex is talking. If reflection is offline, the last accepted view still works.
+   If reflection is offline, the last accepted view still works.
 
 ### What the stronger model evaluates
 
@@ -439,9 +432,8 @@ a topic in stage 5. Verify that someone else's enthusiasm stays theirs, Rex
 can disagree, new evidence can persuade him, and a guest cannot recover the
 private origin by asking “Why?” Use a fake provider to exercise no change,
 conflicting traits, repeated jokes, budget exhaustion, timeout, restart,
-duplicate delivery and forgetting during a call. Hold reflection open while
-completing a live-path synthetic reply. Verify the reply uses one primary
-generation and sees the old view until the next turn. Compare two synthetic
+duplicate delivery and forgetting during a call. Verify that devices close before review and
+the review finishes before exit. Compare two synthetic
 households with the same trait profile and different experiences. Check which
 preferences diverge and why.
 
@@ -535,7 +527,7 @@ person.
 ## What was built — December 12
 
 All six stages exist in code. Synthetic checks and one small paid probe cover
-them. Rex has not been run with any of it.
+them. Live session `8912df80` demonstrated the general tastes list in a reply.
 
 | Stage | Where | State |
 | --- | --- | --- |
@@ -553,9 +545,12 @@ them. Rex has not been run with any of it.
   through his ordinary reply. A greeting never gets one.
 - A view counts as voiced only when his line was heard and named the subject,
   or a gesture reply answered the single view on offer.
-- Reflection waits until the run is ten minutes old and nobody has spoken for
-  ten minutes. It makes one attempt a day, reviews up to 40 exchanges with one
-  person and starts a person never reviewed from the last two weeks.
+- At normal shutdown the main program waits for at most one paid attempt per day.
+  A supported person must have a new saved exchange from this session. Review
+  their newest 40 unreviewed exchanges in chronological order, fewer if the
+  budget requires it. A first review looks back at most 14 days. Success moves
+  past older overflow without deleting conversation history. There is no
+  background or paid offline path. Only a preview is available while off.
 - The attempt and its reserved cost are written before the call. A timeout,
   a crash or a shutdown mid-call counts as charged and is never repeated that
   day. A model with no recorded price is never called.
@@ -569,8 +564,9 @@ them. Rex has not been run with any of it.
 - **Asked about himself** (after the first live run, December 12): every reply to
   a person carries `rex_tastes`, his likes and what leaves him cold from the same
   opinions, so a question that names no subject still has his own tastes to
-  answer from. The reply model decides whether the question is about him. The
-  other person's saved interests stay theirs.
+  answer from. Both lists are recorded with the exchange to exclude echoes.
+  Recent mentions move down the list. Follow-ups use remaining tastes or
+  elaborate on an existing one. The other person's saved interests stay theirs.
 
 **Different from the plan**
 
@@ -606,8 +602,9 @@ them. Rex has not been run with any of it.
   person has saved conversation, 2,147 exchanges on 51 days. 970 had a matched
   voice and 756 more count under the alone rule. Eight other known people
   have no saved conversation at all.
-- The next review on that store would send about 13,000 characters and is
-  estimated at 3.5 cents with `gpt-5.6-terra`. One a day is about $1 a month.
+- A read-only preview at the end of session `8912df80` selected 40 exchanges,
+  37 eligible for rapport. The estimate was $0.0492 with `gpt-5.6-terra`,
+  including the persona, schema and full output allowance. No API call was made.
 
 **Still unknown**
 

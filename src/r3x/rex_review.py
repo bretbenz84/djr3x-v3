@@ -11,7 +11,6 @@
     python -m r3x rex evidence                     how much saved conversation could support rapport, per person
     python -m r3x rex runs                         the reflection's attempts and what they cost
     python -m r3x rex reflect --dry-run            what the next review would be and its estimated cost
-    python -m r3x rex reflect                      one review now (paid; needs reflection_enabled)
 
 docs/REX_PREFERENCES_PLAN.md, stage 6. Every change goes through the same functions the live state owner
 uses; the live lease keeps this from running beside Rex. Person ids come from `python -m r3x profiles list`.
@@ -86,7 +85,7 @@ def main(argv, paths, settings=None):
             result = {'spent_this_month_usd': round(reflection.spent_this_month(memory, now), 4),
                       'runs': reflection.runs(memory)}
         else:
-            result = _reflect(memory, paths, settings, args.dry_run)
+            result = _reflect(memory, settings, args.dry_run)
         print(json.dumps(result, indent=2))
         return 0
     finally:
@@ -94,27 +93,17 @@ def main(argv, paths, settings=None):
         lease.close()
 
 
-def _reflect(memory, paths, settings, dry_run):
+def _reflect(memory, settings, dry_run):
     from .adapters import claude as hosted_models
     from .settings import Secrets, Settings
     settings = settings or Settings()
-    if not dry_run and not settings.reflection_enabled:
-        raise ValueError('ReflectionIsOff')    # Paid: the owner turns it on in settings first.
-    reflector = hosted_models.reflector(settings, Secrets.load(paths.root))
-    review = reflection.Reflection(reflection.StoreOwner(memory, time.time), reflector, settings.reflection_monthly_usd)
-    if dry_run:
-        planned = review.plan()
-        chosen = planned.pop('chosen', None)
-        planned.pop('payload', None)
-        if chosen:
-            planned.update(about=chosen['name'], exchanges=len(chosen['exchanges']),
-                           count_for_rapport=sum(1 for e in chosen['exchanges'] if e['counts_for_rapport']))
-        return {**planned, 'called_the_model': False}
-    reflector.start()
-    try:
-        done = review.run()
-    finally:
-        reflector.close()
-    done.pop('chosen', None)
-    done.pop('payload', None)
-    return done
+    if not dry_run:
+        raise ValueError('ReflectionOnlyAtLiveShutdown')
+    model = hosted_models.reflector(settings, Secrets()).capability.model
+    planned = reflection.plan(memory, time.time(), model, settings.reflection_monthly_usd)
+    chosen = planned.pop('chosen', None)
+    planned.pop('payload', None)
+    if chosen:
+        planned.update(about=chosen['name'], exchanges=len(chosen['exchanges']),
+                       count_for_rapport=sum(1 for e in chosen['exchanges'] if e['counts_for_rapport']))
+    return {**planned, 'called_the_model': False}

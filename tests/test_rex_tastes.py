@@ -79,7 +79,7 @@ class TasteFixture(CuriosityFixture):
         self.reflector = Reflector(answer, model)
         self.review = reflection.Reflection(self.state, self.reflector, monthly, emit=self.state.trace.emit,
                                             wall_clock=lambda: self.wall)
-        return self.review.run()
+        return self.review.at_shutdown('visit')
 
     def tomorrow(self):
         self.wall += DAY
@@ -124,7 +124,8 @@ class EverydayOpinionTests(TasteFixture):
     def test_asked_about_himself_he_has_his_own_tastes_in_front_of_him(self):
         # December 12: "Tell me about your interests" names no subject, so no view was offered and he
         # claimed one of the asker's saved interests.
-        self.start(say('Sports cars. The cars, not the drivers.'))
+        bret = self.enroll('Bret')
+        self.start(say('Sports cars and cats.'), say('Vacuum cleaners.'))
         self.hear('Tell me about your interests.')
         context = self.brain.snapshots[0].context
         self.assertNotIn('rex_opinions', context)
@@ -134,7 +135,14 @@ class EverydayOpinionTests(TasteFixture):
         self.assertIn('theirs', mine['meaning'])
         self.assertEqual(len(self.brain.snapshots), 1)
         self.assertEqual(self.store.rows('SELECT * FROM rex_preferences'), [])
-        self.assertEqual(self.store.rows('SELECT * FROM rex_preference_said'), [])
+        self.assertEqual({r['topic_key']: r['times'] for r in self.store.rows('SELECT * FROM rex_preference_said')},
+                         {'sports_cars': 1, 'cats': 1})
+        exchange = reflection.batch(self.store, bret, self.wall)['exchanges'][0]
+        self.assertEqual(set(exchange['had_view_in_front']), preferences.SEED_KEYS)
+        self.hear('What else?')
+        more = self.brain.snapshots[1].context['rex_tastes']['drawn_to']
+        self.assertEqual([(v['topic'], v['voiced']) for v in more],
+                         [('vacuum cleaners', 'never'), ('sports cars', 'just now'), ('cats', 'just now')])
 
     def test_the_owner_can_switch_his_opinions_off(self):
         self.start(say('Sure.'))
@@ -157,8 +165,9 @@ class EverydayOpinionTests(TasteFixture):
         self.start(say('Cats run this house.'))
         self.hear('The cat knocked my coffee over.')
         exchange = self.store.rows('SELECT id FROM conversation_exchanges')[0]['id']
-        self.assertEqual([dict(r) for r in self.store.rows('SELECT exchange_id, topic_key FROM rex_preference_shown')],
-                         [{'exchange_id': exchange, 'topic_key': 'cats'}])
+        self.assertEqual({r['topic_key'] for r in self.store.rows(
+            'SELECT topic_key FROM rex_preference_shown WHERE exchange_id=?', (exchange,))}, preferences.SEED_KEYS)
+        self.assertEqual(self.store.rows('SELECT times FROM rex_preference_said WHERE topic_key="cats"')[0]['times'], 1)
 
     def test_the_owner_can_correct_remove_and_add_opinions(self):
         with self.store.transaction() as conn:
@@ -438,18 +447,64 @@ class ReflectionRunTests(TasteFixture):
         self.assertEqual(self.reflect()['reason'], 'state_owner_declined')
         self.assertEqual(self.reflector.calls, [])
 
-    def test_the_worker_waits_for_a_long_quiet_well_after_startup(self):
-        clock = SimpleNamespace(at=0., quiet=0., busy=False)
-        worker = reflection.ReflectionWorker(SimpleNamespace(), lambda: clock.at, lambda: clock.quiet, lambda: clock.busy)
-        worker.started_at = 0.
-        clock.at, clock.quiet = reflection.SETTLED_SECONDS - 1, 9999.
-        self.assertFalse(worker.due())                 # Never beside startup.
-        clock.at, clock.quiet = 5000., reflection.QUIET_SECONDS - 1
-        self.assertFalse(worker.due())                 # Someone spoke a few minutes ago.
-        clock.quiet = reflection.QUIET_SECONDS
-        self.assertTrue(worker.due())
-        clock.busy = True
-        self.assertFalse(worker.due())                 # He is moving.
+    def test_only_a_shutdown_with_new_conversation_reviews_the_latest_window_once(self):
+        bret = self.enroll('Bret')
+        for i in range(45):
+            self.exchange(bret, str(i), session='old')
+        model = Reflector()
+        review = reflection.Reflection(self.state, model, 2.5, wall_clock=lambda: self.wall)
+        self.assertEqual(review.at_shutdown('empty')['reason'], 'nothing_new')
+        self.assertEqual(model.calls, [])
+        self.exchange(bret, 'Last word.', session='short')
+        self.assertEqual(review.at_shutdown('short')['status'], 'finished')
+        self.assertEqual([x['they_said'] for x in model.calls[0]['experiences']],
+                         [str(i) for i in range(6, 45)] + ['Last word.'])
+        self.exchange(bret, 'Again.', session='second')
+        self.assertEqual(review.at_shutdown('second')['reason'], 'already_attempted_today')
+        self.assertEqual(len(model.calls), 1)
+
+    def test_app_parks_before_the_review_and_closes_the_model_after_it(self):
+        from r3x.app import App
+        from r3x.providers import Capability, ProviderOwner
+        from r3x.settings import Settings
+        from r3x.gui.feed import DashboardFeed
+        from r3x.terminal import LiveConsole
+        from contextlib import redirect_stdout
+        import io
+        self.exchange(self.enroll('Bret'), 'Hello.')
+        order = []
+        def answer(facts):
+            order.append('review')
+            return no_change(facts)
+        model = Reflector(answer)
+        device = SimpleNamespace()
+        for provider, name in ((model, 'reflection'), (device, 'device')):
+            provider.capability = Capability(name, 'fake', 'test', 'gpt-5.6-terra')
+            provider.start = provider.cancel = lambda: None
+            provider.close = lambda key=name: order.append(key)
+        app = App(Settings(reflection_enabled=True), self.path.parent, ProviderOwner((device, model)))
+        self.assertTrue(app.owner.start())
+        feed = DashboardFeed(console=LiveConsole())
+        review = reflection.Reflection(self.state, model, 2.5, wall_clock=lambda: self.wall,
+                                       emit=lambda event, **row: feed(dict(event=event, **row)))
+        self.assertEqual(order, [])
+        with redirect_stdout(io.StringIO()) as output:
+            app._finish_live('visit', review)
+        messages = [line['text'] for line in feed.snapshot()['lines']]
+        self.assertEqual(messages, output.getvalue().splitlines())
+        self.assertEqual(order, ['device', 'review', 'reflection'])
+        self.assertEqual(app.owner.state, 'closed')
+        self.assertIn('estimated $', messages[0])
+        self.assertIn('$0.0228', messages[1])
+
+    def test_interrupted_shutdown_records_the_attempt_without_retrying(self):
+        bret = self.enroll('Bret')
+        self.exchange(bret, 'Hello.')
+        model = Reflector(KeyboardInterrupt())
+        review = reflection.Reflection(self.state, model, 2.5, wall_clock=lambda: self.wall)
+        self.assertEqual(review.at_shutdown('visit')['status'], 'failed')
+        self.assertEqual(review.at_shutdown('visit')['reason'], 'already_attempted_today')
+        self.assertEqual(self.store.rows('SELECT status FROM rex_reflection_runs')[0]['status'], 'uncertain')
 
 
 class AcquiredTasteTests(TasteFixture):
@@ -684,7 +739,7 @@ class ReflectionModelTests(TasteFixture):
         made = ClaudeReflector('fixture')
         made.client, made.trace = Client(stream(('text', json.dumps(self.ANSWER)))), Rows()
         review = reflection.Reflection(self.state, made, 2.5, wall_clock=lambda: self.wall)
-        self.assertEqual(review.run()['status'], 'finished')
+        self.assertEqual(review.at_shutdown('visit')['status'], 'finished')
         request = sent(made)
         self.assertEqual(request['system'][0]['text'], claude_prompt.CHARACTER + '\n' + reflection.INSTRUCTIONS)
         self.assertNotIn('tools', request)
@@ -744,8 +799,9 @@ class OwnerReviewTests(TasteFixture):
         self.assertEqual((dry['status'], dry['about'], dry['exchanges'], dry['called_the_model']),
                          ('ready', 'Jeremy', 1, False))
         self.assertLess(dry['estimate_usd'], .05)
-        with self.assertRaisesRegex(ValueError, 'ReflectionIsOff'):
-            self.run_command('reflect')                       # Paid: never without the owner's setting.
+        from r3x.settings import Settings
+        with self.assertRaisesRegex(ValueError, 'ReflectionOnlyAtLiveShutdown'):
+            self.run_command('reflect', settings=Settings(reflection_enabled=True))
         self.assertEqual(self.run_command('runs'), {'spent_this_month_usd': 0, 'runs': []})
         self.store = Memory(self.path); self.store.start()
         tastes = preferences.current(self.store, T0)

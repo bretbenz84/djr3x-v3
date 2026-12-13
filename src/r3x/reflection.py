@@ -1,6 +1,6 @@
 """The daily reflection: a stronger model reviews what happened, and the state owner decides what changes.
 
-docs/REX_PREFERENCES_PLAN.md, stage 4 (December 12). Once a day at most, while nobody is talking, one
+docs/REX_PREFERENCES_PLAN.md, stage 4 (December 12). Once a day at most, during normal live shutdown, one
 bounded batch of saved conversation with one person goes to the reflection model. It answers with proposals
 only: how things stand between Rex and that person (rapport.py), tastes Rex may be acquiring
 (preferences.py), and anyone he has been told is not keen on him. It cannot speak, move Rex, plan or write.
@@ -13,7 +13,6 @@ charged and never repeated that day; its evidence stays for another day. No job 
 """
 from datetime import datetime
 import json
-import threading
 from uuid import uuid4
 
 from . import preferences, rapport
@@ -28,13 +27,11 @@ CREATE TABLE IF NOT EXISTS rex_reflection_progress(
     person_id TEXT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE,
     cutoff REAL NOT NULL, reviewed_at REAL NOT NULL);"""
 
-BATCH = 40                 # Exchanges in one review, oldest first.
+BATCH = 40                 # Most recent exchanges, presented in chronological order.
 TEXT_LIMIT = 400           # Characters kept of each side of an exchange.
 MAX_OUTPUT_TOKENS = 2000
+CLAUDE_OUTPUT_TOKENS = 8000
 START_DAYS = 14            # A person never reviewed starts from this far back, not from the beginning.
-QUIET_SECONDS = 600.       # Nobody has spoken and Rex has said nothing for this long.
-SETTLED_SECONDS = 600.     # And the run is this old: never beside startup.
-CHECK_SECONDS = 60.
 # USD per million tokens (input, output), list rates recorded in this repository (tools/baseline_report.py,
 # tools/check_room_naming.py). Cached input is priced as uncached: an upper bound. A model with no rate
 # here is never called, so the allowance cannot be spent blind.
@@ -124,28 +121,31 @@ def day_of(wall):
 
 # ------------------------------------------------------------------ choosing what to review
 
-def pending(store, wall_now):
+def pending(store, wall_now, session_id=None):
     """People with saved exchanges nothing has reviewed yet, the longest-waiting first."""
     rows = store.rows(
         "SELECT x.person_id, count(*) AS waiting, min(x.created_at) AS oldest, p.reviewed_at FROM conversation_exchanges x "
         "JOIN people q ON q.id=x.person_id AND q.status='supported' "
         "LEFT JOIN rex_reflection_progress p ON p.person_id=x.person_id "
-        "WHERE x.source_turn IS NOT NULL AND x.created_at>COALESCE(p.cutoff, ?) GROUP BY x.person_id",
-        (wall_now - START_DAYS * 86400.,))
+        "WHERE x.source_turn IS NOT NULL AND x.created_at>COALESCE(p.cutoff, ?) GROUP BY x.person_id "
+        "HAVING ? IS NULL OR max(x.session_id=?)=1",
+        (wall_now - START_DAYS * 86400., session_id, session_id))
     return sorted(rows, key=lambda r: (r['reviewed_at'] or 0., r['oldest']))
 
 
 def batch(store, person_id, wall_now, limit=BATCH):
-    """One person's oldest unreviewed exchanges, with how each may be used. None when there are none."""
+    """One person's newest unreviewed exchanges, with how each may be used. None when there are none."""
     person = store.person(person_id)
     if person is None or person['status'] != 'supported':
         return None
     cutoff = store.rows('SELECT cutoff FROM rex_reflection_progress WHERE person_id=?', (person_id,))
     rows = store.rows('SELECT x.*, e.evidence FROM conversation_exchanges x LEFT JOIN conversation_exchange_evidence e '
                       'ON e.exchange_id=x.id WHERE x.person_id=? AND x.source_turn IS NOT NULL AND x.created_at>? '
-                      'ORDER BY x.created_at LIMIT ?', (person_id, cutoff[0]['cutoff'] if cutoff else wall_now - START_DAYS * 86400., limit))
+                      'ORDER BY x.created_at DESC, x.id DESC LIMIT ?', (person_id, cutoff[0]['cutoff'] if cutoff else wall_now - START_DAYS * 86400., limit))
     if not rows:
         return None
+    # Spend one bounded call on the latest window. Success advances past older overflow too.
+    rows = list(reversed(rows))
     exchanges, sources = [], {}
     for row in rows:
         try:
@@ -196,11 +196,18 @@ def facts(store, chosen, wall_now):
 # ------------------------------------------------------------------ the allowance
 
 def estimate(model, payload):
-    """An upper estimate in USD of one call, or None for a model with no recorded rate."""
+    """Reserve for the persona, schema, instructions, exchanges and full output allowance."""
     if model not in RATES:
         return None
     rate_in, rate_out = RATES[model]
-    return ((len(INSTRUCTIONS) + len(payload)) / 3. * rate_in + MAX_OUTPUT_TOKENS * rate_out) / 1e6
+    if model == 'claude-sonnet-5-5':
+        from .adapters.claude_prompt import CHARACTER
+        output = CLAUDE_OUTPUT_TOKENS
+    else:
+        from .adapters.hosted import CHARACTER
+        output = MAX_OUTPUT_TOKENS
+    chars = len(CHARACTER) + len(json.dumps(schema())) + len(INSTRUCTIONS) + len(payload)
+    return (chars / 3. * rate_in + output * rate_out) / 1e6
 
 
 def cost(model, input_tokens, output_tokens):
@@ -291,28 +298,6 @@ def runs(store, limit=30):
             for r in store.rows('SELECT * FROM rex_reflection_runs ORDER BY started_at DESC LIMIT ?', (limit,))]
 
 
-class StoreOwner:
-    """The write owner for the offline command, when no live session holds the store (the live lease
-    guarantees that). The same checks as the live state owner: both call this module's functions."""
-    def __init__(self, store, wall_clock):
-        self.store, self.wall_clock = store, wall_clock
-
-    def begin_reflection(self, chosen, model, usd):
-        with self.store.transaction() as conn:
-            return begin(conn, chosen, model, usd, self.wall_clock())
-
-    def fail_reflection(self, run_id, note):
-        with self.store.transaction() as conn:
-            fail(conn, run_id, note, self.wall_clock())
-
-    def accept_reflection(self, run_id, chosen, proposal, usage=None):
-        with self.store.transaction() as conn:
-            result = apply(conn, run_id, chosen, proposal, self.wall_clock(), usage)
-            if result['outcome'] == 'ok' and result['changed']:
-                self.store.advance(conn)
-            return result
-
-
 class Usage:
     """Stands where a provider's trace goes, to read the tokens one call used; other rows pass through."""
     def __init__(self, trace=None):
@@ -330,10 +315,34 @@ class Usage:
         return getattr(self.trace, name)
 
 
+def plan(store, now, model, monthly_usd, session_id=None):
+    """What the next review would be, without calling anyone: {'status': 'ready', ...} or why not."""
+    if attempted_today(store, now):
+        return {'status': 'skipped', 'reason': 'already_attempted_today'}
+    waiting = pending(store, now, session_id)
+    if not waiting:
+        return {'status': 'skipped', 'reason': 'nothing_new'}
+    if model not in RATES:
+        return {'status': 'skipped', 'reason': 'no_recorded_rate_for_model', 'model': model}
+    left = monthly_usd - spent_this_month(store, now)
+    limit = BATCH
+    while limit >= 5:
+        chosen = batch(store, waiting[0]['person_id'], now, limit)
+        if chosen is None:
+            return {'status': 'skipped', 'reason': 'nothing_new'}
+        payload = json.dumps(facts(store, chosen, now), ensure_ascii=False)
+        usd = estimate(model, payload)
+        if usd <= left:
+            return {'status': 'ready', 'chosen': chosen, 'payload': payload, 'estimate_usd': round(usd, 4),
+                    'model': model, 'left_this_month_usd': round(left, 2),
+                    'people_waiting': len(waiting)}
+        limit //= 2     # Too dear for what is left: a smaller batch, or none.
+    return {'status': 'skipped', 'reason': 'monthly_allowance_reached', 'left_this_month_usd': round(left, 2)}
+
+
 class Reflection:
     """One review at a time. `owner` is the state owner (begin_reflection, accept_reflection); `reflector`
-    has reflect(facts, cancel) and a capability naming its model. The same class serves the live worker and
-    the offline command."""
+    has reflect(facts, cancel) and a capability naming its model. Only a live shutdown may make the call."""
 
     def __init__(self, owner, reflector, monthly_usd, emit=None, wall_clock=None):
         import time
@@ -343,35 +352,10 @@ class Reflection:
         from .contracts import Cancellation
         self.cancel = Cancellation()
 
-    def plan(self):
-        """What the next review would be, without calling anyone: {'status': 'ready', ...} or why not."""
-        store, now = self.owner.store, self.wall_clock()
-        model = self.reflector.capability.model
-        if attempted_today(store, now):
-            return {'status': 'skipped', 'reason': 'already_attempted_today'}
-        waiting = pending(store, now)
-        if not waiting:
-            return {'status': 'skipped', 'reason': 'nothing_new'}
-        if model not in RATES:
-            return {'status': 'skipped', 'reason': 'no_recorded_rate_for_model', 'model': model}
-        left = self.monthly_usd - spent_this_month(store, now)
-        limit = BATCH
-        while limit >= 5:
-            chosen = batch(store, waiting[0]['person_id'], now, limit)
-            if chosen is None:
-                return {'status': 'skipped', 'reason': 'nothing_new'}
-            payload = json.dumps(facts(store, chosen, now), ensure_ascii=False)
-            usd = estimate(model, payload)
-            if usd <= left:
-                return {'status': 'ready', 'chosen': chosen, 'payload': payload, 'estimate_usd': round(usd, 4),
-                        'model': model, 'left_this_month_usd': round(left, 2),
-                        'people_waiting': len(waiting)}
-            limit //= 2     # Too dear for what is left: a smaller batch, or none.
-        return {'status': 'skipped', 'reason': 'monthly_allowance_reached', 'left_this_month_usd': round(left, 2)}
-
-    def run(self):
+    def _review(self, session_id):
         """One review, start to finish. Never raises for a provider failure: the run row says what happened."""
-        planned = self.plan()
+        planned = plan(self.owner.store, self.wall_clock(), self.reflector.capability.model,
+                       self.monthly_usd, session_id)
         if planned['status'] != 'ready':
             self.emit('reflection_skipped', reason=planned['reason'])
             return planned
@@ -384,54 +368,32 @@ class Reflection:
         usage = Usage(getattr(self.reflector, 'trace', None))
         try:
             self.reflector.trace = usage
+            self.cancel.check()
             proposal = self.reflector.reflect(planned['payload'], self.cancel)
+            self.cancel.check()
+            result = self.owner.accept_reflection(run_id, chosen, proposal, usage.tokens)
         except BaseException as exc:
             # Timed out, refused, cut off: possibly charged, so the reserved cost stands and nothing repeats today.
-            self.owner.fail_reflection(run_id, type(exc).__name__ + (':' + str(exc)[:60] if str(exc) else ''))
+            from .contracts import ProviderFailure
+            note = str(exc)[:60] if isinstance(exc, ProviderFailure) else ''
+            self.owner.fail_reflection(run_id, type(exc).__name__ + (':' + note if note else ''))
             self.emit('reflection_failed', run_id=run_id, error_type=type(exc).__name__)
-            if not isinstance(exc, Exception):
+            if not isinstance(exc, (Exception, KeyboardInterrupt)):
                 raise
             return {'status': 'failed', 'run_id': run_id, 'error_type': type(exc).__name__}
         finally:
             self.reflector.trace = usage.trace
-        result = self.owner.accept_reflection(run_id, chosen, proposal, usage.tokens)
         self.emit('reflection_finished', run_id=run_id, **{k: v for k, v in result.items() if k != 'outcome'},
                   outcome=result['outcome'])
         return {'status': 'finished', 'run_id': run_id, **result}
 
-
-class ReflectionWorker:
-    """Runs the daily review in a live session, only in a long quiet. `quiet_for()` says how many seconds
-    it has been since anyone spoke or Rex said anything; `busy()` says he is talking or moving now."""
-
-    def __init__(self, reflection, clock, quiet_for, busy=lambda: False):
-        self.reflection, self.clock, self.quiet_for, self.busy = reflection, clock, quiet_for, busy
-        self.stop = threading.Event()
-        self.thread = None
-        self.started_at = None
-
-    def start(self):
-        if self.thread is not None:
-            raise RuntimeError('ReflectionWorkerAlreadyStarted')
-        self.started_at = self.clock()
-        self.thread = threading.Thread(target=self._run, name='r3x-reflection', daemon=True)
-        self.thread.start()
-
-    def due(self):
-        return (self.clock() - self.started_at >= SETTLED_SECONDS and self.quiet_for() >= QUIET_SECONDS
-                and not self.busy())
-
-    def _run(self):
-        while not self.stop.wait(CHECK_SECONDS):
-            try:
-                if self.due() and self.reflection.plan()['status'] == 'ready' and self.due():
-                    self.reflection.run()
-            except Exception as exc:    # Reflection is optional: it never takes the conversation down.
-                self.reflection.emit('reflection_failed', error_type=type(exc).__name__)
-
-    def close(self):
-        """Stop now. A call in flight is cancelled and counted as possibly charged; shutdown never waits on it."""
-        self.stop.set()
-        self.reflection.cancel.event.set()
-        if self.thread is not None:
-            self.thread.join(2.)
+    def at_shutdown(self, session_id):
+        """One synchronous review inside the live lease. A failed review must never block cleanup."""
+        import time
+        deadline = time.monotonic() + 30.
+        self.cancel.guard = lambda: time.monotonic() < deadline
+        try:
+            return self._review(session_id)
+        except (Exception, KeyboardInterrupt) as exc:
+            self.emit('reflection_failed', error_type=type(exc).__name__)
+            return {'status': 'failed', 'error_type': type(exc).__name__}

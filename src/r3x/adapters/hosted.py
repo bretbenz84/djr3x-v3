@@ -1899,14 +1899,14 @@ class OpenAIJokeWriter(OpenAIBrain):
 
 class OpenAIReflector(OpenAIBrain):
     """The daily reflection (reflection.py): one review of saved conversation, answered with proposals the
-    state owner checks. It neither speaks nor saves; at most one call a day, in a long quiet."""
+    state owner checks. It neither speaks nor saves; at most one call a day, at live shutdown."""
     reasoning_effort = "medium"
 
     def __init__(self, key, model):
         super().__init__(key)
         self.capability = Capability('reflection', 'OpenAI Responses',
             'daily review of saved conversation: proposals for his tastes and rapport', model,
-            ('httpx',), ('network; at most one call a day, in a long quiet',), required=False)
+            ('httpx',), ('network; at most one call a day, at live shutdown',), required=False)
 
     def reflect(self, facts, cancel):
         from ..reflection import INSTRUCTIONS, MAX_OUTPUT_TOKENS, schema

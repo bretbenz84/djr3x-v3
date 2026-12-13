@@ -18,6 +18,19 @@ def settings_text(row):
     return (f"Rex now {talk}{left(row.get('talk_minutes_left'))}; idle movement {motion}"
             f"{left(row.get('idle_motion_minutes_left'))}.")
 
+def reflection_text(row):
+    if row['event'] == 'reflection_started':
+        return (f"Reviewing {row['exchanges']} exchanges before exit with {clean(row['model'])} "
+                f"(estimated ${row['estimate_usd']:.4f}).")
+    if row['event'] == 'reflection_finished':
+        result = 'changes saved' if row.get('changed') else 'no changes'
+        cost = f" (${row['usd']:.4f})" if 'usd' in row else ''
+        return f"Reflection complete{cost}, {result}."
+    if row['event'] == 'reflection_failed':
+        return 'Reflection failed. An attempted call may still be charged.'
+    return 'Reflection skipped. ' + clean(row['reason']).replace('_', ' ') + '.'
+
+
 class LiveConsole:
     def __call__(self, row):
         event = row["event"]
@@ -31,6 +44,8 @@ class LiveConsole:
             message = 'Startup notice: '+clean(row['text'])
         elif event == 'startup_notice_delivery' and row['status']=='unavailable':
             message = 'Startup notice could not be spoken: audio output is not ready.'
+        elif event in {'reflection_started', 'reflection_finished', 'reflection_skipped', 'reflection_failed'}:
+            message = reflection_text(row)
         elif event == 'shutdown_requested':
             message = 'Shutting down Rex normally…'
         elif event == "listening":

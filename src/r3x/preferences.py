@@ -173,20 +173,25 @@ def own_tastes(store, wall_now, limit=6):
     person's saved interests in front of him and claimed one). On every reply to a person; the model decides
     whether the question is about him. Favorites first, then what pulls at him most."""
     rows = list(current(store, wall_now).values())
-    pull = lambda row: (not row.get('favorite'), -INTERESTS.index(row['interest']), row['label'])
+    def pull(row):
+        recent = row['last_said'] is not None and wall_now - row['last_said'] < VOICED_RECENTLY_S
+        return recent, not row.get('favorite'), -INTERESTS.index(row['interest']), row['label']
     drawn = sorted((r for r in rows if r['stance'] in ('like', 'mixed')), key=pull)[:limit]
     cold = sorted((r for r in rows if r['stance'] in ('dislike', 'neutral')), key=pull)[:limit]
     if not drawn and not cold:
         return None
-    return {'drawn_to': [{'topic': r['label'], 'view': r['view'],
+    return {'drawn_to': [{'topic': r['label'], 'view': r['view'], 'voiced': voiced(r['last_said'], wall_now),
                           **({'favorite': r['favorite']} if r.get('favorite') else {})} for r in drawn],
-            'not_for_you': [{'topic': r['label'], 'view': r['view']} for r in cold],
+            'not_for_you': [{'topic': r['label'], 'view': r['view'], 'voiced': voiced(r['last_said'], wall_now)} for r in cold],
             'meaning': GUIDE['rex_tastes']}
 
 
-def offered_keys(offered):
-    """The topic keys of a context part made by context()."""
-    return [topic_key(view['topic']) for view in (offered or {}).get('views', ())]
+def offered_keys(offered, own=None):
+    """Everything the reply could echo, including the general list on a question about Rex."""
+    views = list((offered or {}).get('views', ()))
+    for group in ('drawn_to', 'not_for_you'):
+        views.extend((own or {}).get(group, ()))
+    return list(dict.fromkeys(topic_key(view['topic']) for view in views))
 
 
 def note_shown(conn, exchange_id, keys, wall_now):
@@ -197,14 +202,15 @@ def note_shown(conn, exchange_id, keys, wall_now):
     conn.execute('DELETE FROM rex_preference_shown WHERE created_at<?', (wall_now - SHOWN_KEPT_DAYS * DAY,))
 
 
-def expressed(tastes, offered, heard, gestured=False):
+def expressed(tastes, offered, heard, gestured=False, own=None):
     """The offered views a heard line of his voiced: the topic is in his own words, or the one view on
     offer was answered with a gesture or a bare reaction. His own output only."""
-    keys = offered_keys(offered)
+    keys = offered_keys(offered, own)
     text = ' '.join((heard or '').lower().split())
     named = [key for key in keys if key in tastes and any(_mentions(text, alias) for alias in tastes[key]['aliases'])]
-    if not named and gestured and len(keys) == 1 and keys[0] in tastes:
-        named = keys
+    focused = offered_keys(offered)
+    if not named and gestured and len(focused) == 1 and focused[0] in tastes:
+        named = focused
     return named
 
 

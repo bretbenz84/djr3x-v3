@@ -566,7 +566,7 @@ class Session:
             if how:
                 context['rapport'] = how
             if views or how or own:
-                self.trace.emit('tastes_offered', turn_id=turn_id, topics=preferences.offered_keys(views),
+                self.trace.emit('tastes_offered', turn_id=turn_id, topics=preferences.offered_keys(views, own),
                                 rapport=sorted(k for k in (how or {}) if k != 'meaning'), own=bool(own))
         except Exception as exc:
             self.trace.emit('tastes_failed', turn_id=turn_id, error_type=type(exc).__name__)
@@ -579,8 +579,8 @@ class Session:
         try:
             wall = self.state.wall_clock()
             gestured = any(c.name in {'respond_with_gesture', 'react'} for c in calls)
-            keys = preferences.expressed(preferences.current(self.state.store, wall), context['rex_opinions'],
-                                         plain_text(heard), gestured)
+            keys = preferences.expressed(preferences.current(self.state.store, wall), context.get('rex_opinions'),
+                                         plain_text(heard), gestured, context.get('rex_tastes'))
             if keys:
                 with self.state.store.transaction() as conn:
                     preferences.note_said(conn, keys, wall)
@@ -2221,6 +2221,13 @@ class Session:
                     context['right_now'].setdefault('rex', {})['recent_acts'] = {
                         'acts': acts, 'meaning': GUIDE['right_now.rex.recent_acts']}
                     self.trace.emit('recent_acts', turn_id=turn_id, acts=acts)   # After the right_now row above.
+                if not opportunity and not game_on:
+                    sights, private_sights = self.state.actions.earlier_sights(memory_subject, self.trace.clock())
+                    if sights:
+                        context['right_now'].setdefault('rex', {})['earlier_sights'] = sights
+                        self.trace.emit('earlier_sights', turn_id=turn_id, sights=sights)
+                        if private_sights:
+                            memory_accessed[0] = self._audience_bound_output = True
             if memory_subject and latest_faces:
                 previous_memory_guard = cancel.guard
                 from .faces import fresh
@@ -3147,8 +3154,7 @@ class Session:
                             drive_noted = True
                             self.trace.emit('drive_result',turn_id=turn_id,**receipt)
                             with self._lock:
-                                self.state.actions.motion_observed({'status':receipt['status'],'stage':'complete','reason':receipt['reason'],
-                                                             'medium':receipt['medium'],'motion_status':receipt['status']})
+                                self.state.actions.drive_observed(receipt)
                             self.history.append({'role':'developer','content':
                                 'Drive controller receipt (firmware/odometry/IMU, not visual confirmation): '+json.dumps(receipt)})
                             cancel.check()
@@ -3881,13 +3887,13 @@ class Session:
                     receipt = record(self.state.store, turn_id, self.session_id, archive_context, *said,
                                      delivery, self.state.wall_clock())
                     self.trace.emit('conversation_memory_record', turn_id=turn_id, **receipt)
-                    if receipt.get('status') == 'recorded' and context.get('rex_opinions'):
+                    if receipt.get('status') == 'recorded' and (context.get('rex_opinions') or context.get('rex_tastes')):
                         # Which of his own views this reply had in front of it, kept with the exchange: a later
                         # reflection must not take his echo of one for a fresh experience of the subject.
                         from . import preferences
                         with self.state.store.transaction() as conn:
-                            preferences.note_shown(conn, turn_id, preferences.offered_keys(context['rex_opinions']),
-                                                   self.state.wall_clock())
+                            keys = preferences.offered_keys(context.get('rex_opinions'), context.get('rex_tastes'))
+                            preferences.note_shown(conn, turn_id, keys, self.state.wall_clock())
                 except Exception as exc:
                     self.trace.emit('conversation_memory_failed', turn_id=turn_id, error_type=type(exc).__name__)
             if not opportunity and delivery.status != 'rejected':
@@ -4052,7 +4058,7 @@ class Session:
                         self._joke_followup(heard, context, turn_id, calls, setback[0])
                     if not context.get('sentry') and not playing and not self.state.frozen:
                         self._talked_about(heard, context, turn_id)
-                        if context.get('rex_opinions'):
+                        if context.get('rex_opinions') or context.get('rex_tastes'):
                             self._tastes_voiced(heard, context, turn_id, calls)
                         self.state.rex_said_pet_names(heard)   # "What's the weirdest thing Toby does?"
                     if context.get('callouts'):

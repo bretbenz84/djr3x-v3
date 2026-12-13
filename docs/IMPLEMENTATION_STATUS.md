@@ -6,6 +6,22 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Remembering what he spotted during a search — December 12
+
+A successful `seek` can precede an interrupted approach. The session keeps its camera note
+even when the rest of the trip stops. Up to four notes from the last ten minutes reach
+ordinary replies in `right_now.rex.earlier_sights`, drawn from eight sightings kept separately
+from moves and chat. Private notes stay with their audience. The clock starts at the trip
+receipt. A sighting says nothing about arrival, contact or the current view. No photos are
+saved and no model call is added.
+
+In the December 12 run the locator saw the lit tree three times. The workshop reply looked
+at a new picture instead. Replaying the logged receipts through Actions now supplies the
+tree note at both later questions. Synthetic Session and action checks in
+`tests/test_drive_session.py` cover history loss, intervening moves, expiry, cancellation,
+a failed search, audience changes and clearing. Live reply choice remains untested. This
+covers successful searches with notes, not everything passing through the camera.
+
 ## [Laugh library](EMBODIMENT_PLAN.md#laugh-library) — December 12
 
 70 reviewed synthetic Rex recordings ship across 16 styles. Of 60 new
@@ -68,6 +84,23 @@ These timings do not measure real playback or mechanical response.
 The blocked-I/O suite ran 2,724 tests with 9 skips and no failures. After
 the final wording adjustment all 146 focused offline checks passed.
 
+## Reflection at normal live shutdown — December 12
+
+In session `8912df80` Rex voiced his opinions on sports cars and cats but neither counted.
+He improvised two more interests on follow-ups. Both lists now count toward what he was
+shown, and heard mentions count once. Follow-ups prioritize tastes he has yet to voice.
+The revised wording still needs a live conversation.
+
+The quiet timer and paid offline command are gone. After devices close, the live program
+can make one paid review per day before exit. The session must have eligible conversation.
+The newest 40 exchanges with one person take priority. The console and dashboard show
+the estimate and result. The offline command only previews. 47 focused blocked-I/O tests
+passed with synthetic exchanges and fake providers, including shutdown order, interruption,
+daily limits and follow-up context. The full suite ran 2,725 tests with 9 skips. After
+shutdown and cost refinements, 145 targeted tests ran with 4 skips. Neither run had
+failures. A read-only preview ending at the latest saved turn
+estimated $0.0492. No paid reflection or hardware test has run.
+
 ## First live run of reactions and tastes — December 12 (session `3fb3f1e5`)
 
 - **Wordless reactions never played.** The reply model chose `react` with `[laughs]` three times ("Chicken
@@ -120,14 +153,15 @@ some 400 ElevenLabs characters. One run per case or three: no measure of variety
 ## Rex's own tastes, rapport and the daily reflection — December 12
 
 All six stages of the [plan](REX_PREFERENCES_PLAN.md#what-was-built--december-12) are built in software.
-Nothing here has been heard or seen on the robot.
+See the later live reply evidence above.
 
 - **Everyday opinions** (on by default, `rex_opinions_enabled`): six reviewed opinions, a local lookup of
-  at most three per reply, no model call and nothing saved when a view is offered.
+  at most three relevant opinions alongside his general tastes. Offering a view needs no model call and
+  never creates an opinion.
 - **Rapport**: this visit's running score from the existing joke record; lasting rapport and win-over goals
   in the store, private to their person, removed with them.
-- **Daily reflection** (off by default, `reflection_enabled`): one paid review a day at most, in a ten-minute
-  quiet, within a monthly dollar limit; the state owner accepts or refuses each proposal.
+- **Daily reflection** (off by default, `reflection_enabled`): one paid review a day at most, at normal live
+  shutdown within a monthly allowance. The state owner accepts or refuses each proposal.
 - **Acquired tastes and favorites**, and the owner's `python -m r3x rex` commands.
 
 Evidence: 44 focused blocked-I/O checks with scripted reply and reflection models, temporary databases and
@@ -138,8 +172,7 @@ arms stayed out of it for a flooded campsite, an unrelated "exercise" and words 
 He chose words every time; no gesture was picked for a passing mention. A read-only count on a temporary
 copy of the real store: one person has saved conversation (2,147 exchanges; 970 voice-matched, 756 alone
 with them), so lasting rapport reaches only the owner today. The reflection model has never been called:
-what it proposes from real conversation is unmeasured. Estimated cost of one review on that store with
-`gpt-5.6-terra`: 3.5 cents.
+what it proposes from real conversation is unmeasured. The updated estimate above includes the persona and schema.
 
 ## Short replies and standalone laughter — December 12
 

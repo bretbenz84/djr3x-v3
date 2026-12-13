@@ -240,7 +240,12 @@ curl -L -o local/models/depth/depth-anything-v2-small-fp16.onnx \
      connected. Leave a port empty to run without that part (for example, leave `drive_port` empty to
      keep the wheels off while testing).
    - Optional features such as `face_expressions_enabled` and `place_recognition_enabled`.
-   - `reflection_enabled`: the paid daily reflection, off unless you turn it on.
+   - `reflection_enabled` is off by default. When enabled, Rex can make one paid review per day at
+     normal shutdown, after parking and before the program exits. Short sessions qualify if they saved
+     eligible conversation. The terminal and dashboard show the estimate and result. The program waits
+     for the review, so closing can take longer. Nothing runs while Rex is off.
+     `reflection_monthly_usd` defaults to $2.50. Check attempts with `python -m r3x rex runs`.
+     `python -m r3x rex reflect --dry-run` previews the cost locally.
 3. Run `.venv/bin/python -m r3x doctor` to check everything is in place.
 
 To have "wake up rex" and the menu-bar helper apps run all the time, see

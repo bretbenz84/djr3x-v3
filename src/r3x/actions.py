@@ -99,6 +99,8 @@ class Actions:
         # His moves, kept apart from the lines he said with a nod. Run 7813a081 (November 28): five such lines
         # in three and a half minutes pushed a dance he had been asked for out of the eight rows above.
         self.moves: deque[dict] = deque(maxlen=8)
+        # Turns and backing up can displace a sighting long before anyone asks about it.
+        self.sightings: deque[dict] = deque(maxlen=8)
 
     def begin(self, request_id: str, kind: str, purpose: str, source_turn_id: str, audience: str, now: float, *,
               did: str | None = None, why: str | None = None, own: bool = False, asked: str | None = None,
@@ -139,6 +141,29 @@ class Actions:
         self.moves.append({'did': did, 'why': why, 'own': True, 'general': True, 'person': None, 'ended_at': now,
                            'kind': 'own_move', 'executor': {'status': status, 'reason': reason}})
 
+    def drive_observed(self, receipt: dict) -> None:
+        self.motion_observed({'status': receipt['status'], 'stage': 'complete', 'reason': receipt['reason'],
+                              'medium': receipt['medium'], 'motion_status': receipt['status']})
+        if not self.active or self.active['kind'] != 'drive_base' or receipt.get('finished_at') is None:
+            return
+        # A stop can cancel the approach after a successful search. Only the completed
+        # search attests to seeing anything. A target or an odometry result cannot.
+        for step in receipt['steps']:
+            if (step.get('action'), step.get('status'), step.get('reason')) != ('seek', 'completed', 'found'):
+                continue
+            note = (step.get('note') or '').strip()
+            if note:
+                self.sightings.append({'at': receipt['finished_at'], 'source_turn_id': self.active['source_turn_id'],
+                                       'person': self.active.get('person'), 'note': note[:160]})
+
+    def earlier_sights(self, person: str | None, now: float) -> tuple[list[dict], bool]:
+        """Camera notes for this reply and whether any need the private audience guard."""
+        from .present import ago
+        rows = [row for row in self.sightings if row['person'] in (None, person)
+                and 0 <= now - row['at'] <= RECENT_ACTS_SECONDS][-4:]
+        return ([{'when': ago(now - row['at']), 'saw': row['note']} for row in rows],
+                any(row['person'] is not None for row in rows))
+
     def motion_observed(self, result: dict) -> None:
         self.observed(result)
         if self.active is not None:
@@ -178,4 +203,4 @@ class Actions:
         return acts
 
     def clear(self) -> None:
-        self.active=None;self.recent.clear();self.moves.clear()
+        self.active=None;self.recent.clear();self.moves.clear();self.sightings.clear()

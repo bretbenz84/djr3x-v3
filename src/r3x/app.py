@@ -298,6 +298,19 @@ class App:
     def close(self) -> None:
         self.owner.close()
 
+    def _finish_live(self, session_id, review):
+        """Keep the live lease, store and trace open until the last provider has closed."""
+        try:
+            if review is not None:
+                # Park hardware and stop all other providers before waiting on the network.
+                self.owner.close_only({p.capability.name for p in self.owner.providers
+                                       if p is not review.reflector})
+                if not any(r.outcome == 'failed' and r.operation in {'cancel', 'close'}
+                           for r in self.owner.results):
+                    review.at_shutdown(session_id)
+        finally:
+            self.close()
+
     def live(self, feed=None):
         """Run Rex until shutdown. feed: the optional dashboard's trace display (it wraps the
         terminal console); it is handed the composed owners just before listening starts."""
@@ -440,6 +453,7 @@ class App:
                 if self.drive:self.drive.note_head_motion(moving)   # Each frame keeps the neck angle it was taken at.
             self.robot.owner.on_camera_motion = camera_motion
         success = False
+        review = None
         import signal
         import threading
         def terminate(*_):
@@ -697,18 +711,12 @@ class App:
                     writer.trace = trace
                     session.joke_room = JokeRoom(writer, trace, trace.clock)
                 session.tastes_enabled = self.settings.rex_opinions_enabled
-                reflection_worker = None
                 reflector = next((p for p in optional if p.capability.name=='reflection'),None)
                 if reflector and 'reflection' in active:
-                    # One review a day at most, in a long quiet; the state owner decides what it changes.
-                    from .reflection import Reflection, ReflectionWorker
+                    from .reflection import Reflection
                     reflector.trace = trace
-                    reflection_worker = ReflectionWorker(
-                        Reflection(state, reflector, self.settings.reflection_monthly_usd, emit=trace.emit,
-                                   wall_clock=lambda: state.wall_clock()),
-                        trace.clock,
-                        quiet_for=lambda: trace.clock() - max(session.last_trusted_speech_at, session.last_interaction_at),
-                        busy=lambda: bool(output.drive and output.drive.motion_risk()))
+                    review = Reflection(state, reflector, self.settings.reflection_monthly_usd,
+                                        emit=trace.emit, wall_clock=lambda: state.wall_clock())
                 if self.cloner and 'voice_cloner' in active:
                     from .impersonation import ReferenceStore
                     self.cloner.trace = trace
@@ -797,13 +805,7 @@ class App:
                         camera=camera, objects=objects, places=places, robot=output.robot, leds=output.leds,
                         drive=output.drive, radar=self.radar,
                         sink=sink, log_path=str(log_path)))
-                if reflection_worker:
-                    reflection_worker.start()
-                try:
-                    runtime.run()
-                finally:
-                    if reflection_worker:
-                        reflection_worker.close()   # A call in flight is cancelled; shutdown never waits on it.
+                runtime.run()
                 success = True
         finally:
             if runtime and (any(w.is_alive() for w in runtime.workers) or getattr(runtime.mic, 'wedged', False) or
@@ -818,7 +820,7 @@ class App:
                            hardware_released=[r.capability for r in self.owner.results if r.operation=='close'])
                 self.workers_retained = True   # The caller ends the process now; nothing waits for them.
             else:
-                self.close()
+                self._finish_live(session_id, review if success else None)
                 if runtime and runtime.session.state.photo_memory:runtime.session.state.photo_memory.close()
                 memory.close()
                 trace.emit("shutdown", report=self.doctor())

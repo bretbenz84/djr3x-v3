@@ -478,15 +478,15 @@ class ClaudeReflector(ClaudeBrain):
         super().__init__(key, model)
         self.capability = Capability('reflection', 'Anthropic Messages',
             'daily review of saved conversation: proposals for his tastes and rapport', model,
-            ('httpx',), ('network; at most one call a day, in a long quiet',), required=False)
+            ('httpx',), ('network; at most one call a day, at live shutdown',), required=False)
 
     def reflect(self, facts, cancel):
         from ..contracts import Snapshot
-        from ..reflection import INSTRUCTIONS, schema
+        from ..reflection import CLAUDE_OUTPUT_TOKENS, INSTRUCTIONS, schema
         if self.client is None: raise ProviderFailure('ReflectorNotStarted')
         snapshot = Snapshot('reflection', 'reflection', 0, ())
         model = self.capability.model
-        request = {'model': model, 'max_tokens': 8000, 'stream': True, 'thinking': THINKING[model],
+        request = {'model': model, 'max_tokens': CLAUDE_OUTPUT_TOKENS, 'stream': True, 'thinking': THINKING[model],
                    'system': [{'type': 'text', 'text': claude_prompt.CHARACTER + '\n' + INSTRUCTIONS}],
                    'messages': [{'role': 'user', 'content': _blocks(facts)}],
                    'output_config': {'effort': 'medium', 'format': {'type': 'json_schema', 'schema': plain(schema())}}}

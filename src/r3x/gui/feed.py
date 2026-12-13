@@ -17,7 +17,7 @@ import time
 from uuid import uuid4
 
 from ..contracts import Cancellation
-from ..terminal import clean, settings_text
+from ..terminal import clean, reflection_text, settings_text
 from .lights import LightMirror
 
 TRANSCRIPT_LINES = 300   # V2 GUI_CONVERSATION_LOG_MAX_LINES
@@ -160,6 +160,8 @@ class DashboardFeed:
             elif event in {'operator_servos', 'operator_drive'}:
                 what = 'Manual servo override' if event == 'operator_servos' else 'Manual driving'
                 self.system(f"{what} {row.get('status')}.")
+            elif event in {'reflection_started', 'reflection_finished', 'reflection_skipped', 'reflection_failed'}:
+                self.system(reflection_text(row))
             elif event == 'shutdown_requested':
                 self.status = 'stopping'
                 self.activity = 'stopping'

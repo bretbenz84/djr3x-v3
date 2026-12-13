@@ -58,7 +58,7 @@ class Settings:
     # Rex's own tastes and his rapport with people (December 12; docs/REX_PREFERENCES_PLAN.md): the views he
     # holds on a few everyday subjects reach his replies when those subjects come up. No model call, no cost.
     rex_opinions_enabled: bool = True
-    # The daily reflection (same plan, stage 4): once a day at most, in a long quiet, the planner's model
+    # The daily reflection (same plan, stage 4): once a day at most, at live shutdown, the planner's model
     # reviews saved conversation and proposes changes to his tastes and rapport. Paid, so off until the owner
     # turns it on; reflection_monthly_usd is the most it may spend in a calendar month.
     reflection_enabled: bool = False

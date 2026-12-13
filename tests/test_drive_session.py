@@ -98,6 +98,43 @@ class DriveSessionTests(MemoryFixture):
     def rows(self, event):
         return [r for r in self.state.trace.rows if r['event'] == event]
 
+    def test_sighting_survives_other_moves_and_an_empty_transcript(self):
+        self.setup_drive(drive_call({**step('seek'), 'description': 'the lantern'}))
+        self.drive.look = lambda after: type('Image', (), {'frame_id': 'f', 'detail': 'high'})()
+        self.drive.locator = lambda *args, **kwargs: {
+            'found': True, 'x': .5, 'y': .5, 'width': .3, 'height': .6,
+            'confidence': 'high', 'note': 'glowing amber lantern'}
+        settle()
+        self.turn('Find the lantern.')
+        for _ in range(10):
+            self.state.actions.note_own_move('turned left', 'look around', self.clock(), 'completed')
+        self.session.history.clear()
+        before = len(self.brain.snapshots)
+        self.clock.now += 410
+        self.brain.call = 'I liked that warm glow.'
+        self.turn('What did you think of the lantern?')
+        rex = self.brain.snapshots[-1].context['right_now']['rex']
+        self.assertNotIn('lantern', str(rex['recent_acts']))
+        self.assertEqual(rex['earlier_sights'], [{'when': 'several minutes ago', 'saw': 'glowing amber lantern'}])
+        self.assertEqual(len(self.brain.snapshots) - before, 1)
+        self.clock.now += 200
+        self.turn('What about earlier?')
+        self.assertNotIn('earlier_sights', self.brain.snapshots[-1].context['right_now']['rex'])
+
+    def test_stop_preserves_only_a_completed_sighting_for_its_audience(self):
+        actions = self.state.actions
+        actions.begin('request', 'drive_base', 'look around', 'turn', 'room', 1., person='guest')
+        found = dict(action='seek', status='completed', reason='found', note='lit tree')
+        actions.drive_observed(dict(status='cancelled', reason='stop_requested', medium='drive_controller',
+                                    finished_at=10., steps=[dict(found, status='failed', note='no match'), found,
+                                                            dict(action='approach', status='cancelled')]))
+        self.assertEqual(actions.earlier_sights('guest', 410.),
+                         ([{'when': 'several minutes ago', 'saw': 'lit tree'}], True))
+        self.assertEqual(actions.earlier_sights('other', 410.), ([], False))
+        self.assertEqual(actions.earlier_sights(None, 410.), ([], False))
+        actions.clear()
+        self.assertEqual(actions.earlier_sights('guest', 410.), ([], False))
+
     def test_requested_move_speaks_first_then_drives_and_records_the_receipt(self):
         self.setup_drive(drive_call(step('move', meters=.5), text='Rolling forward!'))
         delivery = self.turn()
