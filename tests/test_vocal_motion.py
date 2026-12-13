@@ -71,6 +71,24 @@ class VocalMotionTests(unittest.TestCase):
     def values(self, channel, cycle=0):
         return [p[2] + 128*p[3] for p in self.cycles[cycle][1] if p[0] == 0x84 and p[1] == channel]
 
+    def test_standalone_laughs_have_distinct_head_accents_and_return_to_gaze(self):
+        from r3x.laughs import LAUGHS
+        from r3x.startup_audio import Prerecorded
+        winks = []
+        self.output._wink_eye = lambda delivery, turn: winks.append(delivery.status)
+        accents = set()
+        for tag in LAUGHS:
+            with self.subTest(tag=tag):
+                delivery = self.say(Prerecorded(f'[{tag}]', bytes(128)))
+                self.assertEqual(delivery.completed_reaction, tag)
+                self.assertEqual(self.values(0)[-1], self.neck)
+                self.assertEqual(self.values(1)[-1], HEAD_LIFT_NORMAL)
+                self.assertEqual(self.values(3)[-1], VISOR_OPEN)
+                self.assertTrue({p[1] for p in self.cycles[0][1]} <= {*HEAD, 3})
+                accents.add(tuple(tuple(self.values(ch)) for ch in (0,1,2,11)))
+        self.assertEqual(len(accents), 16)
+        self.assertEqual(winks, ['started'])
+
     def test_laugh_has_two_lifts_then_returns_to_listener_without_looping(self):
         delivery = self.say('[LAUGHS] You got me.', 2)
         self.assertEqual(delivery.completed_text, ['You got me.'])

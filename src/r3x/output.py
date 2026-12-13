@@ -9,12 +9,13 @@ import time
 
 from .contracts import Cancellation, Cancelled, ProviderFailure, Sink, TTS
 from .performance import Performance
-from .embodiment import Feeling, VocalCue, REACTION_SOUNDS, reaction_sound
+from .embodiment import Feeling, VocalCue, SYNTHESIZED_SOUNDS, reaction_sound
+from .laughs import REVIEWED
 from .leds import FEELING_LIGHTS, LightPerformance
 
 
 QUIET_TAGS = frozenset({'whispers', 'sighs', 'exhales'})
-TAGS = QUIET_TAGS.union(REACTION_SOUNDS, ('curious',), (item.value for item in VocalCue))
+TAGS = QUIET_TAGS.union(SYNTHESIZED_SOUNDS, ('curious',), (item.value for item in VocalCue if item.value not in REVIEWED))
 
 
 def speech_text(text: str) -> str:
@@ -31,6 +32,8 @@ def speech_text(text: str) -> str:
 
 def voice_motion(text: str) -> tuple[bool, VocalCue | None]:
     """Read only the leading tags retained by speech_text. Quiet overrides an accent."""
+    if (tag := reaction_sound(text)) in REVIEWED:
+        return False, VocalCue(tag)
     cue = None
     while text.startswith('['):
         tag, end, rest = text[1:].partition(']')
@@ -869,7 +872,9 @@ class OutputOwner:
                 prerecorded = getattr(text, 'pcm', None)   # Cached canned line (the ready line, an out-of-credit notice).
                 if prerecorded is not None:
                     text = text.text
-                text = speech_text(text)
+                # Only a validated standalone recording can carry this private playback tag.
+                if prerecorded is None or reaction_sound(text) not in REVIEWED:
+                    text = speech_text(text)
                 if not text:
                     if performance:
                         # Its words were already streamed ahead as plain phrases (October 14,
@@ -957,6 +962,8 @@ class OutputOwner:
                         except Exception as exc:
                             self._light_result(delivery,turn_id,light.request if light else None,'failed',
                                                str(exc) if isinstance(exc,ProviderFailure) else type(exc).__name__,pattern=line_feeling)
+                    if cue is VocalCue.KNOWING and not (light or performance or self._expressing or line_feeling or self._driving):
+                        self._wink_eye(delivery, turn_id)
                     with talking_lock:
                         playing = True
                         with self._resume_guard:

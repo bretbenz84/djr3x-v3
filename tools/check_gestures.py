@@ -7,7 +7,8 @@ Run: .venv/bin/python tools/check_gestures.py --live [--repeats 1] [--case NAME]
 Each case is one thing said to him. Printed for each: his answer, whether it went out with an expression
 and which (on respond_with_gesture, or on a save that carries his reply), its size, the lights that go with it, and any other tool he used. The flat and small-talk cases are there to
 show he still answers a plain line plainly. Whether an expression fits the line is for a person to
-judge. One model call per repeat of a case (about 20,000 input tokens, mostly cached after the first).
+judge. The after_two_doubts case seeds two simulated skeptical gestures. Budget about 60,000 input
+tokens per case before caching. A wordless reaction appears separately from the spoken answer.
 """
 import argparse
 import json
@@ -26,6 +27,7 @@ from r3x.leds import FEELING_LIGHTS
 from r3x.memory import Memory
 from r3x.output import OutputOwner
 from r3x.performance import SimulatedGesture
+from r3x.physical_attention import PhysicalGesture
 from r3x.scenario import SyntheticSink, SyntheticTTS
 from r3x.session import Session
 from r3x.settings import Secrets, Settings
@@ -36,6 +38,12 @@ from r3x.trace import Trace
 NS, VOICE = 'synthetic-gestures:1', (1., 0., 0.)
 # name: what is said to him. The feeling a person would expect is in the name; nothing checks it.
 CASES = {
+    'friendly_dig': 'Look who finally woke up. Did you need your beauty sleep, Rex?',
+    'affection': 'I missed having you around, you ridiculous little tin can.',
+    'shared_secret': 'If anybody asks, neither of us saw where that last cookie went. Deal?',
+    'lost_game': 'That was the last round. I beat you by one point, Rex.',
+    'dubious_excuse': 'The dog ordered those twelve pizzas all by himself. You believe me, right?',
+    'after_two_doubts': 'Admit it, Rex. You were rooting for me and I finally won!',
     'roast_request': 'Go on, roast my haircut.',
     'big_news': 'I just won the lottery. Two million dollars.',
     'sad_news': 'My dog died this morning.',
@@ -68,7 +76,10 @@ def run(case, folder):
             state = CoreState(store, SpeakerTracker(NS), trace)
             brain = reply_brain(Settings.load(ROOT / 'local' / 'settings.toml'), Secrets.load(ROOT / 'local'))
             brain.trace = trace; brain.start()
-            gestures = SimulatedGesture(trace.clock); gestures.start()
+            gestures = SimulatedGesture(trace.clock)
+            # Offer the robot's single target so the provider grounds an expression exactly as on Rex.
+            gestures.targets = PhysicalGesture.targets
+            gestures.start()
             output = OutputOwner(SyntheticTTS(), SyntheticSink(), trace, gestures=gestures)
             session = Session(uuid4().hex, brain, output, trace, state)
             def capture():
@@ -87,6 +98,9 @@ def run(case, folder):
             def faces(now):
                 return [{'track_id': 'face-sam', 'identity': sam, 'face_epoch': 0, 'at': now - .2,
                          'box': [.4, .3, .1, .2], 'face_width_px': 120, 'position': 'center', 'evidence': 'face_match'}]
+            if case == 'after_two_doubts':
+                # A controlled history for testing repetition advice across prompt revisions.
+                state.performances.extend({'primitive': 'skeptical', 'status': 'simulated'} for _ in range(2))
             result = session.process_turn(capture(), Transcript(said, -.01, True), session.revision, obs,
                                           faces=faces(trace.clock()), latest_faces=faces)
             session.close(); brain.close()
@@ -95,6 +109,7 @@ def run(case, folder):
             gesture = next((r['arguments'] for r in calls if r['name'] == 'respond_with_gesture'), None)
             shown = [r for r in rows if r.get('event') == 'gesture_delivery']   # A save can carry one too.
             return {'case': case, 'they_said': said, 'answer': ' '.join(result.completed_text),
+                    'completed_reaction': result.completed_reaction,
                     'expression': shown[0].get('primitive') if shown else gesture and gesture.get('primitive'),
                     'size': shown[0].get('intensity') if shown else gesture and gesture.get('intensity'),
                     # The lights that go with it (eyes, mouth and chest), None for the ordinary speaking lights.

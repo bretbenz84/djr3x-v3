@@ -151,6 +151,41 @@ class PromptCopyTests(unittest.TestCase):
         self.assertEqual(ClaudeBrain('c')._prompt('some_other_note', 'shared'), 'shared')
         self.assertEqual(OpenAIBrain('o')._prompt('agency_beat', 'shared'), 'shared')
 
+    def test_repeat_hint_uses_the_latest_three_successful_expressions_and_keeps_the_choice(self):
+        def receipt(name, status='pulses_reached'):
+            return {'primitive': name, 'status': status}
+
+        doubt = receipt('skeptical')
+        wink = receipt('wink')
+        laugh = receipt('laugh')
+        for model, hint in ((OpenAIBrain('o'), 'You have used skeptical twice'),
+                            (ClaudeBrain('c'), 'Your latest expression, skeptical')):
+            def request(rows, enabled=True):
+                return json.loads(self.payload(model, {'source_turn_id': 't', 'gesture_enabled': enabled,
+                                                       'attention': {'vision': {'targets': []}},
+                                                       'recent_performances': rows}))
+
+            repeated = [doubt, wink, receipt('lift'), receipt('laugh', 'failed'),
+                        receipt('skeptical', 'simulated'), receipt('nod', 'cancelled')]
+            payload = request(repeated)
+            self.assertIn(hint, str(payload['input']))
+            self.assertEqual(payload['tools'], request([])['tools'])
+            self.assertNotIn(hint, str(request(repeated, False)['input']))
+            for rows in ([receipt('skeptical', 'failed'), doubt], [doubt, wink, laugh, doubt],
+                         [doubt, doubt, wink], []):
+                self.assertNotIn(hint, str(request(rows)['input']))
+
+    def test_diabolical_laugh_is_offered_only_with_reviewed_audio(self):
+        for model in (OpenAIBrain('o'), ClaudeBrain('c')):
+            context = {'source_turn_id': 't'}
+            self.assertNotIn('[laughs diabolically]', self.payload(model, context))
+            context['reviewed_laughs'] = ['laughs diabolically', 'laughs sheepishly']
+            self.assertIn('[laughs diabolically]', self.payload(model, context))
+            self.assertIn('[laughs sheepishly]', self.payload(model, context))
+            self.assertNotIn('[laughs nervously]', self.payload(model, context))
+            context['trigger'] = 'conversation_lull'
+            self.assertNotIn('[laughs diabolically]', self.payload(model, context))
+
     def test_signature_reaction_is_offered_to_both_providers_only_when_rested(self):
         phrase = "I've got a very bad feeling about this!"
         for model in (OpenAIBrain('o'), ClaudeBrain('c')):

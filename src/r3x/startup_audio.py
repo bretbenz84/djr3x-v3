@@ -42,6 +42,7 @@ import wave
 
 from .contracts import Cancellation, Cancelled
 from .providers import Capability
+from .laughs import LAUGHS, REVIEWED, LaughLibrary
 
 ASSETS = Path(__file__).resolve().parents[2] / 'assets' / 'audio' / 'startup'
 
@@ -90,7 +91,9 @@ class LineCycle:
         said = [line for line in state.get(key, []) if line in lines] if isinstance(state.get(key), list) else []
         remaining = [line for line in lines if line not in said]
         if not remaining:
-            said, remaining = [], list(lines)
+            # A new shuffle must not open with the last take of the previous one.
+            remaining = [line for line in lines if line != said[-1]] or list(lines)
+            said = []
         choice = self.rng.choice(remaining)
         state[key] = said + [choice]
         try:
@@ -219,6 +222,7 @@ class StartupAudio:
         self.cycle = LineCycle(state_dir / 'startup-lines.json', rng)
         self._ready_line = None   # (text, fetching thread, its result) from start until it is said.
         self.cache = state_dir / 'startup-tts'
+        self.laughs = LaughLibrary(state_dir)
         self._cancel = Cancellation()
         self._thread = None
         self._shutdown_thread = None
@@ -394,14 +398,31 @@ class StartupAudio:
             self._thread.join(5.)
         return self._thread is None or not self._thread.is_alive()
 
-    def reaction(self, text: str) -> bytes | None:
-        """Saved audio for a short reaction (react), or None to have it synthesized as usual (owner,
-        December 12: a laugh should not wait for the voice service every time). Only in his own voice: a
-        speaking mode or a borrowed voice says it live. One not saved yet is saved in the background for
-        the next time; the six sounds are saved at startup."""
+    def _own_voice(self) -> bool:
         mode, borrowed = getattr(self.tts, 'speaking_mode', None), getattr(self.tts, 'borrowed', None)
-        if (mode and mode()) or (borrowed and borrowed()):
+        return not ((mode and mode()) or (borrowed and borrowed()))
+
+    def reviewed_laughs(self) -> tuple[str, ...]:
+        if not self._own_voice():
+            return ()
+        groups = self.laughs.groups()
+        return tuple(tag for tag in REVIEWED if tag in groups)
+
+    def reaction(self, text: str) -> bytes | None:
+        """Only Rex's own voice plays from disk. Never warm audition tags as speech."""
+        if not self._own_voice():
             return None
+        from .embodiment import reaction_sound
+        tag = reaction_sound(text)
+        if tag in LAUGHS:
+            recordings = self.laughs.recordings(tag)
+            if not recordings and tag == 'laughs hard':
+                return self.reaction('[laughs]')
+            if not recordings:
+                return None
+            take = self.cycle.pick(text, list(recordings))
+            self._emit(status='selected_laugh', text=text, take=take)
+            return recordings[take]
         data = self.cached(text)
         if data is None and (self._warm_thread is None or not self._warm_thread.is_alive()):
             self.warm((text,), busy=self._warm_busy)

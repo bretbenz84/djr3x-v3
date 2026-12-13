@@ -1340,6 +1340,7 @@ class CoreState:
                 if self.initiative.silent or not reaction_allowed(context or {}):
                     raise ValueError('ReactionUnavailable')
                 from .embodiment import reaction_sound
+                from .laughs import REVIEWED
                 from .signature_lines import BAD_FEELING, is_bad_feeling_reaction
                 phrase = call.arguments['phrase'].strip()
                 if is_bad_feeling_reaction(phrase):
@@ -1349,6 +1350,8 @@ class CoreState:
                     phrase = BAD_FEELING
                 elif sound := reaction_sound(phrase):
                     phrase = f'[{sound}]'
+                    if sound in REVIEWED and sound not in (context or {}).get('reviewed_laughs', ()):
+                        raise ValueError('ReactionUnavailable')
                 return ToolResult(request_id, 'ok', 'validated', revision, {'text': phrase})
             if call.name == 'respond_with_intent':
                 cancel.check()

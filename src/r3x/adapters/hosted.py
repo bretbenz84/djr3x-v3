@@ -238,6 +238,23 @@ def _error_code(response) -> str | None:
         return None
 
 
+LAUGH_INTENTS = {
+    'amused exhale': 'barely amused',
+    'laughs uncontrollably': 'rarely, you lose all composure',
+    'laughs playfully': 'playful delight',
+    'snort laughs': 'a punchline catches you off guard',
+    'laughs fondly': 'affection for a familiar quirk',
+    'laughs knowingly': 'a private joke you both get',
+    'snickers': 'suppressing mischief',
+    'laughs diabolically': 'playing the villain in a harmless scheme',
+    'laughs smugly': 'enjoying being proved right',
+    'laughs incredulously': 'amused disbelief',
+    'laughs nervously': 'you are unsure how this will go',
+    'laughs sheepishly': 'caught out yourself',
+    'laughs with relief': 'a worry has passed',
+}
+
+
 PROMPT_CACHE_KEY = 'r3x-reply'   # Every reply request shares the tools-and-persona prefix.
 # The voice rides last on every reply request, where the model weighs it most (see its use below).
 # October 24 (owner: "Rex appears to have no curiosity"): his questions belong on his own turns, about
@@ -1046,14 +1063,26 @@ class OpenAIBrain(HTTPProvider):
             if snapshot.context.get('gesture_enabled'):
                 # Owner, November 15: he rarely showed a feeling (no expression in 119 Claude replies; the
                 # wording had said to keep most lines plain). A feeling now goes out with its expression.
-                notes.append(self._prompt('showing_feeling', '\nShowing feeling: your body shows what you feel. When your line carries a feeling that someone watching would name (amusement, disbelief, pride, '
-                    'a jab landing or stinging, anger, astonishment, delight, warmth, disappointment), answer through respond_with_gesture with the '
-                    'expression that matches instead of plain text: laugh, skeptical, proud, deflated, angry, surprised, wiggle, sympathetic, perplexed, '
-                    'wink (kidding, and letting them in on it), tilt or nod. Your eyes, mouth and chest lights take the feeling by themselves. It is the same single reply with the same words. A plain answer to a plain question, small talk, and a line '
-                    'with only your everyday attitude in it stay plain text: an expression on every line stops meaning anything. A turn that '
-                    'needs another tool uses that tool instead; a save carries the feeling in its own expression field. Let the expression follow the feeling, so '
-                    'it changes from line to line. News about you that you did not already know (a gift, an upgrade, something made or '
-                    'done for you) is a jolt before it is anything else: surprised first, whatever the line then says.'))
+                notes.append(self._prompt('showing_feeling', (
+                    '\nShowing feeling: how did you take what just happened? Let your body give that away even '
+                    'when your words play it cool. Draw on relevant rex_opinions and the rapport offered for '
+                    'this person. Their distress comes first. A dry comeback can go with delight (wiggle), '
+                    'a shared joke (wink) or mock hurt (deflated). '
+                    'Reserve skeptical for genuine doubt. Laugh when something actually gets you. '
+                    'News you did not expect about yourself, a gift or an upgrade: surprised first. '
+                    'When a viewer could name the feeling, use respond_with_gesture for that same line. '
+                    'A routine answer (including arithmetic), small talk or everyday attitude stays plain text '
+                    'even with a wisecrack. If another tool is needed, '
+                    'use it instead. A save can carry the same reaction in its expression field.')))
+                from ..servo_poses import HEAD_EXPRESSIONS
+                recent = [row['primitive'] for row in snapshot.context.get('recent_performances', ())
+                          if row.get('status') in ('pulses_reached', 'simulated')
+                          and row.get('primitive') in HEAD_EXPRESSIONS][-3:]
+                if recent and recent[-1] in recent[:-1]:
+                    notes.append(self._prompt('repeated_expression', (
+                        '\nYou have used {expression} twice or more in your last three expressions. '
+                        'Consider another side of your reaction. Repeat it if it still fits best or was requested.'))
+                        .format(expression=recent[-1]))
             notes.append('\nPurposeful attention: a silent shift of attention is yours when it expresses a reason. Follow attention.mode, attention_targets and gesture_targets; unfocused gestures express without claiming gaze at an object. Held poses and drive stance take priority. Controller pulse receipts do not prove sight. Your own goal owns later beats. No face is required.')
         if snapshot.context.get('camera_continuity'):
             notes.append('\nThe camera moves with your head. Use camera_continuity plus visual_memory, actual heard remarks and working interests to distinguish a revisited view from a meaningful change. New frame/track IDs and missing/reappearing subjects never reset a question or joke. Similar views are not object identity; two similar objects may remain unresolved. An unresolved question or human reference can justify fresh inspection; reappearance alone normally calls for silence. For useful impersonal object/room descriptions select description_scope general so they survive turns away; people, ownership and private discussion remain audience scoped. General records and their spoken remarks/corrections must stay impersonal.')
@@ -1298,11 +1327,21 @@ class OpenAIBrain(HTTPProvider):
                 voice += (' You have already conceded or apologized this conversation (right_now.conversation.concessions). '
                           'No "You\'re right", "Sorry", "Fair", "I should\'ve" or "My mistake" anywhere in this reply: state the '
                           'fix or carry on, ideally with a comeback.')
+            if can_react and snapshot.context.get('reviewed_laughs'):
+                voice += self._prompt('laugh_choices', (
+                    ' For react alone, choose by what you feel and who you are sharing it with. '
+                    'A laugh can reward their line or let them continue. Never assume that a nervous '
+                    'laugh or a story about real distress invites laughter. Extra standalone choices: '))
+                voice += ', '.join(f'[{tag}] {self._prompt("laugh_" + tag, meaning)}'
+                                   for tag, meaning in LAUGH_INTENTS.items()
+                                   if tag in snapshot.context['reviewed_laughs']) + '.'
             if can_react:
                 voice += self._prompt('brief_reaction', (
                     ' When a reaction is enough, prefer react over a sentence or a comeback. A word or two '
                     'can express disbelief, warmth or agreement. If their joke gets you, try react with '
-                    'phrase [laughs] and leave the floor to them. When they set something up and wait for '
+                    'the laugh it earned: [chuckles] for a small smile, [laughs] for a good joke, '
+                    '[laughs hard] only when it really cracks you up. Leave the floor to them. '
+                    'When they set something up and wait for '
                     'your cue (they have news, a riddle, a knock-knock), react with the cue alone and let '
                     'them deliver it. Never react to a question or a request (December 12 probe: "What is '
                     'seven times eight?" got "Precisely."): a question gets its answer in words and a request '
@@ -1495,6 +1534,13 @@ class OpenAIBrain(HTTPProvider):
 
 class ElevenLabsTTS(HTTPProvider):
     sample_rate = 22050
+    DEFAULT_SEED = 1440639067
+
+    @classmethod
+    def reaction_seeds(cls, text: str) -> tuple[int, ...]:
+        """Vary live laughs in alternate voices. Ordinary speech keeps its fixed seed."""
+        offset = {'[chuckles]': 0, '[laughs]': 10, '[laughs hard]': 20}.get(text)
+        return () if offset is None else tuple(cls.DEFAULT_SEED + offset + i for i in range(5))
 
     def __init__(self, key: str, voice_id: str, mode_voices=None, mode_models=None):
         super().__init__()
@@ -1508,6 +1554,7 @@ class ElevenLabsTTS(HTTPProvider):
         # on"): their ElevenLabs copy's id while that mode is on, else None. It speaks on his own speech model.
         self.borrowed = lambda: None
         self._active = None
+        self._live_laugh_index = {}
         self.level = None   # (sample_rate, text) -> PCM leveler; live composition supplies V2's.
         self.capability = Capability("tts", "ElevenLabs", "Rex speech synthesis",
                                      "eleven_v4_turbo", ("httpx",), ("network",))
@@ -1528,13 +1575,19 @@ class ElevenLabsTTS(HTTPProvider):
         return self.mode_models.get(self.speaking_mode(mode), self.capability.model)
 
     def synthesize(self, text: str, cancel: Cancellation, mode: str | None = None):
-        return self._synthesize(text, cancel, lambda: (self.current_voice(mode), self.current_model(mode)))
+        # A cold cache, speaking mode or borrowed voice still gets different takes.
+        seed = self.DEFAULT_SEED
+        if seeds := self.reaction_seeds(text):
+            index = self._live_laugh_index.get(text, 0)
+            seed = seeds[index]
+            self._live_laugh_index[text] = (index + 1) % len(seeds)
+        return self._synthesize(text, cancel, lambda: (self.current_voice(mode), self.current_model(mode)), seed)
 
     def synthesize_own(self, text: str, cancel: Cancellation):
         """Rex's own voice whatever mode is on: saved lines are kept as his (startup_audio cache)."""
-        return self._synthesize(text, cancel, lambda: (self.voice_id, self.capability.model))
+        return self._synthesize(text, cancel, lambda: (self.voice_id, self.capability.model), self.DEFAULT_SEED)
 
-    def _synthesize(self, text: str, cancel: Cancellation, voice):
+    def _synthesize(self, text: str, cancel: Cancellation, voice, seed: int):
         if self.client is None:
             raise ProviderFailure("TTSNotStarted")
         cancel.check()
@@ -1542,10 +1595,10 @@ class ElevenLabsTTS(HTTPProvider):
         url = "https://api.elevenlabs.io/v1/text-to-speech/" + quote(voice_id, safe="") + "/stream"
         # A sound tag with nothing after it is refused as empty text (HTTP 400 input_text_empty; December 12,
         # three laughs at "chicken butt" were never heard). The trailing dots are accepted and add no word
-        # (all six sounds rendered and transcribed as the sound alone).
+        # (standalone sounds checked with the local recognizer).
         from ..embodiment import reaction_sound
         payload = {"text": text.strip() + " ..." if reaction_sound(text) else text, "model_id": model,
-                   "voice_settings": {"stability": 0.5}, "seed": 1440639067}
+                   "voice_settings": {"stability": 0.5}, "seed": seed}
         # V2's chosen v3 policy, kept for v4 Turbo (October 16): no previous_text, fixed natural stability/seed.
         deadline = time.monotonic() + 30
         received = 0

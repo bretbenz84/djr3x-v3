@@ -258,3 +258,6 @@ __marimo__/
 
 # VS Code line-counter extension output
 .VSCodeCounter/
+
+# Reviewed synthetic Rex laughs, never session recordings.
+!/assets/audio/laughs/[0-9][0-9].wav

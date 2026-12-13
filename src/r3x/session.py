@@ -333,6 +333,7 @@ class Session:
         self.on_shutdown = None   # The runtime's exit, for a shut_down the conversation owner chose.
         self.sentry = None        # sentry_guard.SentryGuard, when sentry mode can run (camera present).
         self.canned = None        # (text, cancel) -> PCM of a saved line (StartupAudio.speech), when live.
+        self.reviewed_laughs = None
         self.saved_reaction = None   # text -> PCM of a reaction said before, or None (StartupAudio.reaction).
         self._credit_said = {}    # Out-of-credit reason -> when its saved line was last said.
         self.model_switch = None  # claude.ModelSwitch: says once when the run moved from Claude to OpenAI.
@@ -1975,6 +1976,9 @@ class Session:
                     cancel_reason[0] = cancel_reason[0] or 'newer_speech_arrived'
                     cancel.event.set()
                 cancel.check()
+            if self.reviewed_laughs and self.saved_reaction and not opportunity:
+                if offered_laughs := self.reviewed_laughs():
+                    context['reviewed_laughs'] = offered_laughs
             if self.state and not self.state.frozen and (getattr(self.output, 'attention', None) is not None or getattr(self.output, 'gestures', None) is not None or getattr(self.output,'inspection',None) is not None):
                 with self._lock:
                     cancel.check()
@@ -3598,6 +3602,10 @@ class Session:
                                 pcm = self.saved_reaction(line)
                             except Exception:
                                 pcm = None
+                            from .laughs import REVIEWED
+                            from .embodiment import reaction_sound
+                            if not pcm and reaction_sound(line) in REVIEWED:
+                                raise ProviderFailure('SelectedLaughUnavailable')
                             if pcm:
                                 from .startup_audio import Prerecorded
                                 line = Prerecorded(line, pcm)

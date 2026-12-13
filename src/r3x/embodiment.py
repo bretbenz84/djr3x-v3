@@ -4,6 +4,8 @@ from enum import Enum
 from threading import Lock
 from typing import Callable, Literal
 
+from .laughs import BASIC, REVIEWED
+
 
 HOLD_SECONDS = 2.
 RECOVERY_SECONDS = 4.
@@ -39,10 +41,14 @@ class Feeling:
 
 
 # A tag can stand alone only when it names a sound. Delivery styles need words.
-REACTION_SOUNDS = {
-    'laughs': 'laugh', 'sighs': 'sigh', 'snorts': 'snort', 'groans': 'groan',
+OTHER_SOUNDS = {
+    'sighs': 'sigh', 'snorts': 'snort', 'groans': 'groan',
     'gasps': 'gasp', 'gasps dramatically': 'dramatic gasp',
 }
+
+
+SYNTHESIZED_SOUNDS = {**BASIC, **OTHER_SOUNDS}
+REACTION_SOUNDS = {**SYNTHESIZED_SOUNDS, **REVIEWED}
 
 
 def reaction_sound(text: str) -> str | None:
@@ -55,6 +61,21 @@ def reaction_sound(text: str) -> str | None:
 class VocalCue(Enum):
     """Local performance hints from explicit delivery tags, scoped to one phrase."""
     LAUGH = 'laughs'
+    CHUCKLE = 'chuckles'
+    BIG = 'laughs hard'
+    DIABOLICAL = 'laughs diabolically'
+    EXHALE = 'amused exhale'
+    UNCONTROLLED = 'laughs uncontrollably'
+    PLAYFUL = 'laughs playfully'
+    SNORT = 'snort laughs'
+    FOND = 'laughs fondly'
+    KNOWING = 'laughs knowingly'
+    SNICKER = 'snickers'
+    SMUG = 'laughs smugly'
+    DISBELIEF = 'laughs incredulously'
+    NERVOUS = 'laughs nervously'
+    SHEEPISH = 'laughs sheepishly'
+    RELIEF = 'laughs with relief'
     MISCHIEF = 'mischievously'
     SARCASM = 'sarcastic'
     EXCITEMENT = 'excited'

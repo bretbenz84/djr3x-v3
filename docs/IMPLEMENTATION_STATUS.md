@@ -6,6 +6,68 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## [Laugh library](EMBODIMENT_PLAN.md#laugh-library) — December 12
+
+70 reviewed synthetic Rex recordings ship across 16 styles. Of 60 new
+ElevenLabs auditions the owner kept 41. The five high giggles were rejected.
+Three of five lower playful replacements (92–94) joined the original 26.
+Qwen screened the auditions for words. The owner's listening choices decide
+which belong. Only the selected recordings travel with the code.
+
+The reply model chooses one standalone sound. Each style has a distinct
+playback-driven head accent. Knowing laughter can also wink. No extra model
+call. Full blocked-I/O suite during development ran 2,730 checks with 9 skips
+and no failures. Simulated delivery and pulse tests cannot establish comic
+timing, how well a model chooses a laugh or how it looks and sounds on Rex.
+
+## Short laughs — December 12
+
+[Three intensities](EMBODIMENT_PLAN.md#how-funny-was-it), five takes each.
+Fifteen paid ElevenLabs renders in Rex's voice yielded 15 distinct PCM files
+in his local cache. Chuckles ran 1.12–1.44 s, regular laughs 1.44–1.76 s and
+big laughs 2.88–3.60 s. Qwen3-ASR-1.7B-8bit transcribed only laughter.
+Fifty offline selections per intensity with fresh cache readers used every take
+each round without consecutive repeats. All 243 focused blocked-I/O checks
+passed with synthetic audio and motion. At this stage the three sizes shared a head cue.
+How the models size a real joke and how the clips sound and line up with motion
+on Rex still need live evaluation.
+
+[Diabolical laugh picker](EMBODIMENT_PLAN.md#laugh-library) added
+December 12. 245 focused blocked-I/O checks passed, including provider
+availability, selection, restart, replaced audio, disabling, exclusive pools
+and simulated completion. The live model's comic timing remains unmeasured.
+
+[Extra big laughs](EMBODIMENT_PLAN.md#laugh-library). Fifteen further
+paid ElevenLabs takes with different directions, rhythms and seeds ran
+1.76–5.52 seconds. The owner kept eleven. Four offline rotations of the
+12 big and four diabolical recordings kept the groups separate with no
+back-to-back repeats. All 246 focused blocked-I/O checks passed.
+
+## Choosing expressions — December 12
+
+[Expression guidance and repetition reminder](EMBODIMENT_PLAN.md#choosing-the-feeling--december-12).
+Paid comparison with [check_gestures](../tools/check_gestures.py), ten fictional
+scenarios once each before and after on OpenAI gpt-6-luna. Synthetic audio and
+motion. Skeptical went from two choices to zero. Losing by one point changed
+to deflated. A friend's win after two simulated skeptical looks changed to
+proud. Sympathy and surprise held. Both versions answered the dubious pizza
+excuse with a short spoken reaction. Proud also appeared on arithmetic, so
+the final wording distinguishes personal accomplishments from easy answers
+and other people's wins. That adjustment and Claude still need model checks.
+
+Five revised gesture proposals named unavailable targets in the general
+simulator. The probe now offers the robot's sole expression target, so the
+existing provider grounding supplies it. Replaying all eight revised gesture
+choices offline through grounding and the simulated session delivered all eight.
+No robot run. A single sample per case cannot establish typical frequency.
+
+Twenty model requests, 1,179,896 input tokens, none cached. Median / maximum
+seconds before and after for first model output were 0.705 / 0.942 and
+0.721 / 0.837, for first synthetic audio 0.769 / 0.947 and 0.774 / 0.840.
+These timings do not measure real playback or mechanical response.
+The blocked-I/O suite ran 2,724 tests with 9 skips and no failures. After
+the final wording adjustment all 146 focused offline checks passed.
+
 ## First live run of reactions and tastes — December 12 (session `3fb3f1e5`)
 
 - **Wordless reactions never played.** The reply model chose `react` with `[laughs]` three times ("Chicken
@@ -13,7 +75,7 @@ Documentation does not authorize new hardware operation or feature expansion.
   words after it). The owner heard about 45 seconds of nothing and said "You're awfully quiet today."
   The adapter now sends the tag followed by " ..."; all six sounds rendered live and the local recognizer
   heard a sound and no word in each (clips in `local/validation/reaction-sounds`). Not yet heard on Rex.
-- **Reactions play from disk.** The six sounds are saved at startup and any reaction is saved the first
+- **Reactions play from disk.** Missing non-laugh sounds are saved at startup and a spoken reaction is saved the first
   time it is said, in his own voice only; a speaking mode or borrowed voice says it live. In this run the
   voice service took 0.2–0.45 s to first audio per line.
 - **"Guess what." got a sentence.** OpenAI's per-turn reaction note now covers a setup that waits for his

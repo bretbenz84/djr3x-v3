@@ -78,6 +78,25 @@ multi-phrase reply, subtle intensity, recovery, supersession, failed playback,
 held joints, stop and restart. Live timing, visibility of each emotion,
 camera framing and microphone interference still need supervised evaluation.
 
+## Choosing the feeling — December 12
+
+In 19 saved December 1–12 sessions, the model chose skeptical 58 times in
+148 gesture proposals. Of the 76 successful gestures that would carry a
+posture under today's rules, 44 were skeptical and 26 were laughs. These
+are controller outcomes. The logs cannot say what a viewer saw.
+
+The [gesture tool](../src/r3x/semantics.py) used to suggest skeptical for
+a dry jab and for receiving a friendly dig. Both reply providers now ask
+how Rex took the moment. He can sound dry while delighted, proud or a little
+hurt. Skeptical is for real doubt. Relevant opinions and private rapport
+can color his reaction. Someone in distress comes first.
+
+When the latest expression occurs at least twice in the last three successful
+head expressions from the session's eight recent gesture receipts, the reply
+gets a short reminder to consider another feeling. Failed and cancelled
+attempts do not count. A repeat is fine when it fits or someone asks for it.
+The same model still chooses the words and gesture in one generation.
+
 ## Voice and body timing implemented December 12
 
 [OutputOwner](../src/r3x/output.py) reads explicit delivery tags at the start
@@ -116,7 +135,7 @@ When a person makes a remark that needs only a reaction, the reply model can
 call `react` with one field, `phrase`. It can choose one to four words (up to
 40 characters) such as “Wow!”, “I see”, “How rude!”, “Aww”, “Ha!” or “ha ha ha ha”.
 The tool groups examples by feeling and leaves room for Rex's own wording.
-For a wordless reply it can choose one of `[laughs]`, `[sighs]`, `[snorts]`,
+For a wordless reply it can choose `[chuckles]`, `[laughs]`, `[laughs hard]`, `[sighs]`, `[snorts]`,
 `[groans]`, `[gasps]` or `[gasps dramatically]`.
 The one longer exception is “I've got a very bad feeling about this!” when a
 harmless scheme sounds doomed. The existing signature-line record makes it
@@ -126,10 +145,10 @@ attempt leaves it available.
 OpenAI and Claude each get their own instructions. No extra generation, follow-up
 sentence or automatic response to a keyword is involved.
 
-Ordinary words go through speech as written. A wordless reply sends the tag
+Ordinary words go through speech as written. A synthesized sound sends the tag
 followed by " ..." to ElevenLabs, which refuses a tag with no text after it
 (first live run: three laughs were never heard). A reaction said before plays
-from disk in his own voice; the six sounds are saved at startup. Laughter uses the existing head cue and sighs keep movement
+from disk in his own voice. Startup fills missing non-laugh sounds. Sighs keep movement
 quiet. The other sounds use ordinary speech motion. No separate gesture is
 requested. Completed audio records the tag name in `completed_reaction` and
 returns gaze to the listener when available. The next turn gets a note about
@@ -140,8 +159,57 @@ gets no such note.
 synthetic playback and a motion stand-in. The earlier 278-session replay predates
 this tool. In the first live run OpenAI chose it three times, all
 `[laughs]`, and for "Guess what." chose a sentence; its note now covers a setup
-waiting for his cue. How each standalone sound comes through in Rex's voice and
-how the head motion lines up with it are still unheard.
+waiting for his cue.
+
+### Laugh library
+
+Run `.venv/bin/python tools/pick_laughs.py` with the dashboard dependencies.
+Each page groups five auditions by the intended sound. Listen, check **Keep**,
+choose a different feeling if needed and click **Save all pages**. Unchecking
+a take removes it from rotation. Each recording belongs to one style at a time.
+Playback in the picker never starts the robot or calls a service.
+
+The [library](../src/r3x/laughs.py) reads the reviewed mono WAVs and
+`assets/audio/laughs/choices.json`. The picker can also hear local auditions
+under `local/cache/laugh-auditions/`. Its saved choices in
+`local/cache/laugh-library.json` override the shipped list. Both lists tie
+each assignment to a digest of the audio. Replacing a clip requires review.
+The running program reads changes on subsequent turns.
+
+The reply model chooses a single sound through `react`. Its instructions
+consider the joke, the relationship and whether a laugh is welcome. A story
+about distress can deserve a serious response even when the speaker laughs.
+The three standard laugh tags remain available in speech. The other thirteen
+are standalone only and offered only with reviewed audio in Rex's own voice.
+The state owner checks the offer. Playback checks the recording again.
+There is no extra model request, keyword trigger or automatic laugh at a
+human laugh. Spoken “Ha!” and laughter embedded in speech keep the TTS path.
+
+| Choice | What Rex means | Movement at audio onset |
+| --- | --- | --- |
+| `[amused exhale]` | Barely amused | Small chin dip |
+| `[chuckles]` | Quiet enjoyment | Light bob |
+| `[laughs]` | That landed | Two lifts |
+| `[laughs hard]` | Very funny | Higher rock back and rebound |
+| `[laughs uncontrollably]` | Losing composure | Back, forward, two uneven rebounds |
+| `[laughs playfully]` | Playful delight | Two small alternating tilts and a settling beat |
+| `[snort laughs]` | A surprise punchline | Dip and pop up |
+| `[laughs fondly]` | Affection | Gentle lean and rise |
+| `[laughs knowingly]` | An inside joke | Small tilt and an eye wink with LEDs |
+| `[snickers]` | Suppressed mischief | Side glance and dip |
+| `[laughs diabolically]` | Theatrical villainy | Narrow visor, rising chin, rock back |
+| `[laughs smugly]` | Pleased with being right | Hold the chin high |
+| `[laughs incredulously]` | Amused disbelief | Recoil and tilt |
+| `[laughs nervously]` | Apprehension | Short look away and back |
+| `[laughs sheepishly]` | Caught out | Lower head and glance away |
+| `[laughs with relief]` | A worry has passed | Rise and settle |
+
+Each group shuffles independently across restarts. Selection reserves a take
+even if interrupted. Only completed audio counts as a reply. A single take
+can repeat. Big laughter can use regular laughter if no big takes remain.
+Speaking modes and borrowed voices use live TTS for the basic laughs only.
+Motion uses the existing playback, hold and cancellation rules. Short audio
+can interrupt an accent before it returns to gaze. Laughs add no lasting mood.
 
 ## Camera and microphone agreement — December 12
 

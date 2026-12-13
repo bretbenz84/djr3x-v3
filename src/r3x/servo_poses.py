@@ -865,19 +865,36 @@ def _feeling_lanes(current, held, neck, pitch, feeling, quiet):
     return tuple(lanes)
 
 
+# Opening visor, then head beats (degrees aside, lift offset, chin, tilt, dwell).
+# Each accent runs once at playback, returns to gaze and leaves both arms free.
+_VOCAL_BEATS = {
+    VocalCue.EXHALE: (5880, ((0, -25, -.045, 0, .08),)),
+    VocalCue.CHUCKLE: (5670, ((0, 75, .065, .04, .06), (0, -25, -.035, 0, .04))),
+    VocalCue.LAUGH: (5492, ((0, 180, .14, 0, .06), (0, 30, -.025, 0, .06), (0, 125, .10, 0, .06))),
+    VocalCue.BIG: (5492, ((0, 345, .23, -.05, .16), (0, 0, -.07, 0, .05), (0, 220, .16, .04, .08))),
+    VocalCue.UNCONTROLLED: (5492, ((0, 375, .24, .09, .12), (0, -210, -.18, -.12, .04),
+                                   (0, 120, .09, .06, .10), (0, -150, -.11, -.05, .05))),
+    VocalCue.PLAYFUL: (5530, ((0, 80, .04, .15, .04), (0, 50, .02, -.14, .04), (0, 65, .04, .08, .04))),
+    VocalCue.SNORT: (5492, ((0, -65, -.085, 0, .04), (0, 210, .18, .10, .10))),
+    VocalCue.FOND: (5740, ((0, -85, -.04, .18, .30), (0, 30, .04, .12, .08))),
+    VocalCue.KNOWING: (5950, ((0, 15, -.03, -.19, .22), (0, 40, .05, -.07, .06))),
+    VocalCue.SNICKER: (6050, ((4, -30, .02, .12, .11), (0, -110, -.09, .14, .12))),
+    VocalCue.DIABOLICAL: (6132, ((0, 100, .09, -.08, .25), (0, 320, .23, 0, .13), (0, 205, .12, 0, .06))),
+    VocalCue.SMUG: (5980, ((0, 330, .14, -.07, .36),)),
+    VocalCue.DISBELIEF: (5492, ((0, 200, .17, 0, .06), (0, 40, .01, .23, .19))),
+    VocalCue.NERVOUS: (5850, ((3, -60, -.05, .06, .09), (0, 30, .02, -.07, .06))),
+    VocalCue.SHEEPISH: (6010, ((4, -160, -.14, .13, .20), (0, -90, -.065, .05, .06))),
+    VocalCue.RELIEF: (5660, ((0, 100, .075, 0, .10), (0, -185, -.09, 0, .29))),
+    VocalCue.MISCHIEF: (6000, ((0, 0, -.035, .12, .28), (6, -65, -.06, .21, .22))),
+}
+
+
 def _vocal_accent(current, held, neck, pitch, cue):
-    """Two light laugh beats, or a conspiratorial pause and glance back to the listener."""
-    if cue is VocalCue.LAUGH:
-        poses = ((neck, 180, .14, 0., .06), (neck, 30, -.025, 0., .06),
-                 (neck, 125, .10, 0., .06), (neck, 0, 0., 0., .25))
-        visor = VISOR_SPEECH[0]
-    else:
-        # Glance toward the side with more travel. Never leave the ordinary sway range.
-        side = 1 if neck <= NECK_CENTER else -1
-        aside = neck + side * round(6 * NECK_PER_DEG)
-        poses = ((neck, 0, -.035, .12 * side, .28), (aside, -65, -.06, .21 * side, .22),
-                 (neck, 0, 0., 0., .35))
-        visor = 6000
+    side = 1 if neck <= NECK_CENTER else -1
+    visor, beats = _VOCAL_BEATS[cue]
+    poses = [(neck + side * round(angle * NECK_PER_DEG), lift, nod, tilt * side, dwell)
+             for angle, lift, nod, tilt, dwell in beats]
+    poses.append((neck, 0, 0., 0., .35 if cue is VocalCue.MISCHIEF else .25))
     lanes = []
     if not set(HEAD).intersection(held):
         at, head = dict(current), []
@@ -913,7 +930,7 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
     if feeling:
         return _feeling_lanes(current, held, current[0] if neck is None else neck,
                               pitch if pitch is not None else 0., feeling, quiet)
-    if not quiet and cue in (VocalCue.LAUGH, VocalCue.MISCHIEF):
+    if not quiet and cue in _VOCAL_BEATS:
         return _vocal_accent(current, held, current[0] if neck is None else neck, pitch or 0., cue)
     if quiet:
         held = set(held).union(ARM_HOLD)

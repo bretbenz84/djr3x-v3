@@ -89,19 +89,89 @@ class ReactionTests(MemoryFixture):
             saved = StartupAudio(self.voice, SyntheticSink(), Path(folder).resolve())
             self.session.saved_reaction = saved.reaction
             sent = lambda: [kw['json']['text'] for _, kw in self.voice.client.calls]
-            first = self.react('[laughs]')                       # Not saved yet: said live, saved behind it.
+            first = self.react('[sighs]')                       # Not saved yet: said live, saved behind it.
             saved._warm_thread.join(5)
-            self.assertEqual(sent(), ['[laughs] ...', '[laughs] ...'])
-            again = self.react('[laughs]')
-            self.assertEqual(sent(), ['[laughs] ...', '[laughs] ...'])   # No request for the second laugh.
+            self.assertEqual(sent(), ['[sighs] ...', '[sighs] ...'])
+            again = self.react('[sighs]')
+            self.assertEqual(sent(), ['[sighs] ...', '[sighs] ...'])   # No request for the second sigh.
             for result in (first, again):
-                self.assertEqual((result.status, result.completed_reaction), ('completed', 'laughs'))
-            self.assertEqual(self.motion.cues, [VocalCue.LAUGH, VocalCue.LAUGH])
+                self.assertEqual((result.status, result.completed_reaction), ('completed', 'sighs'))
+            self.assertEqual(self.motion.cues, [None, None])
             self.voice.mode_voices = {'pride': 'pride-voice'}
             self.voice.modes = lambda: ('pride',)
-            self.assertEqual(self.react('[laughs]').status, 'completed')
-            self.assertEqual(len(sent()), 3)                     # Another voice is on: not his saved laugh.
+            self.assertEqual(self.react('[sighs]').status, 'completed')
+            self.assertEqual(len(sent()), 3)                     # Another voice is on: not his saved sigh.
             saved.stop()
+
+    def test_every_reviewed_laugh_is_a_single_sound_with_no_synthesis(self):
+        import wave
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from r3x.laughs import LaughLibrary, LAUGHS, REVIEWED
+        from r3x.startup_audio import StartupAudio
+        from r3x.output import speech_text
+        with TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            audio = StartupAudio(self.voice, SyntheticSink(), root)
+            library = audio.laughs = LaughLibrary(root, root)
+            self.session.saved_reaction = audio.reaction
+            self.session.reviewed_laughs = audio.reviewed_laughs
+            choices = {f'{i:02}': tag for i, tag in enumerate(LAUGHS)}
+            takes = {n: bytes([int(n)])*128 for n in choices}
+            for n, pcm in takes.items():
+                with wave.open(str(root / (n+'.wav')), 'wb') as clip:
+                    clip.setparams((1, 2, 22050, 0, 'NONE', 'NONE'))
+                    clip.writeframes(pcm)
+            self.assertFalse(self.react('[laughs diabolically]').has_reply)
+            library.save(choices, takes)
+            self.assertEqual(set(audio.reviewed_laughs()), set(REVIEWED))
+            for n, tag in choices.items():
+                with self.subTest(tag=tag):
+                    line = f'[{tag}]'
+                    if tag in REVIEWED:
+                        self.assertEqual(speech_text(line+' Hi.'), 'Hi.')
+                    self.assertEqual(audio.reaction(line), takes[n])
+                    result = self.react(line)
+                    self.assertEqual((result.status, result.completed_text, result.completed_reaction),
+                                     ('completed', [], tag))
+                    self.assertEqual(self.motion.cues[-1], VocalCue(tag))
+            self.assertEqual(len(self.motion.cues), 16)
+            self.assertFalse(self.voice.client.calls)
+            self.voice.borrowed = lambda: 'borrowed'
+            self.assertFalse(audio.reviewed_laughs())
+            self.assertIsNone(audio.reaction('[laughs diabolically]'))
+            for _ in range(2):
+                self.assertEqual(self.react('[chuckles]').status, 'completed')
+            self.assertEqual(len({kw['json']['seed'] for _, kw in self.voice.client.calls}), 2)
+            self.voice.borrowed = lambda: None
+            library.save({}, takes)
+            self.assertFalse(audio.reviewed_laughs())
+            self.assertFalse(self.react('[laughs diabolically]').has_reply)
+
+    def test_shipped_laughs_and_saved_reassignments_rotate_across_restarts(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from r3x.laughs import LaughLibrary
+        from r3x.startup_audio import StartupAudio
+        with TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            library = LaughLibrary(root)
+            takes = library.recordings('laughs hard')
+            self.assertGreaterEqual(len(takes), 2)
+            self.assertEqual(set(takes), set(library.groups()['laughs hard']))
+            for tag in library.groups():
+                self.assertEqual(set(library.recordings(tag)), set(library.groups()[tag]))
+            chosen = list(takes)[:2]
+            library.save({n: 'laughs knowingly' for n in chosen}, takes)
+            def play():
+                return StartupAudio(self.voice, SyntheticSink(), root).reaction('[laughs knowingly]')
+            played = [play() for _ in range(6)]
+            self.assertEqual(set(played), {takes[n] for n in chosen})
+            self.assertTrue(all(a != b for a,b in zip(played, played[1:])))
+            self.assertFalse(self.voice.client.calls)
+            with self.assertRaises(ValueError):
+                library.save({chosen[0]: 'giggles'}, {chosen[0]: b'changed'})
+            self.assertEqual(set(library.recordings('laughs knowingly')), set(chosen))
 
     def test_replay_can_find_the_listener_again_after_a_wordless_laugh(self):
         from r3x.body_replay import Replay
