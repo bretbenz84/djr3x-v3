@@ -6,6 +6,65 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## What happened to him: a memory of his own experiences — December 12
+
+Owner, December 12 (session `3725e26f`): seven minutes after finding the Christmas tree and being
+stopped on his way to it, Rex could not say what he thought of it; he took a fresh look at a telescope.
+He held the search camera's notes, a saved room photo of the tree, three older photos of it and the
+owner's remark, in four places, and nothing tying them together. The owner approved the
+[five-stage design](OWN_THREAD_PROPOSAL.md#step-4-widened-a-memory-of-what-happened-to-him-december-12)
+the same day ("Build all of it without stopping"), with pictures kept under `local/`, looking back at
+them when asked, and the daily reflection reading experiences.
+
+What Rex does now, in software:
+
+- **Remembers what happened.** The state owner keeps one saved record (`experience.py`): events grouped
+  into experiences, each event with how he knows it (saw, did, told, worked out). Kept: a search that
+  found its target, a trip to another room, going after something that ended badly, a look a person asked
+  for, something new or missing in a view he knows, a first visit, waking up somewhere else. Small turns
+  and nudges are not kept. No model call is added; nothing here moves the store revision, so a reply in
+  flight is never cancelled by a note.
+- **Has it in front of him when it matters.** A request carries up to three experiences from the last
+  three hours and up to two older ones that share words with what was just said. Each shows his room
+  photos taken there at the time, and whether older photos already showed such a thing ("knew before").
+  An experience made in one person's private company is offered only with that person.
+- **Looks back.** A search's matched picture is kept under `local/experience-photos/`. Asked what
+  something looked like, `look_back` shows him up to two of his own pictures in a second generation; his
+  head does not move.
+- **Keeps reports as reports.** A person's words join an experience only when the reply that answered
+  them names it (`about_experience`), with who said them only when the voice was matched.
+- **Can drop one.** `forget_experience`; forgetting a person removes what happened in their company, what
+  they said about anything, and experiences that name them, with the kept pictures.
+- **Reflects on it.** With the daily reflection on, it reads experiences beside a person's exchanges, may
+  cite one for a taste, and may propose keeping up to three past the 14 days. Rapport and goals still
+  stand only on what was said to him.
+- **May bring one up.** His planner sees what happened this visit that nobody has talked about, and one
+  beat of his own may raise a weighty one, once, at most one in ten minutes.
+
+The search sightings list of the entry below is retired into this record.
+
+Evidence. The run's logged drive receipt replayed through the record against a private copy of the live
+database: at both workshop questions the request held the tree experience (1,101 characters) with the
+search note, "rolled 1.5 m toward it: stopped when told to stop", the room photo taken there ("Living
+room with a decorated Christmas tree, wall art and cat tree...") and "3 of your earlier pictures of this
+building show something like it; the latest, about 9 days before". Both kept photo files opened.
+Full blocked-I/O suite: 2,761 checks, 9 skipped, no failures; after the last change (a corrected or
+withdrawn look also corrects his record) the 2,231 checks that use the changed code passed again. 30 new
+checks in `tests/test_experience.py` and two in `tests/test_drive_session.py`, all with temporary
+databases, fake clocks and scripted reply and reflection models: what is kept and what fades, repeats,
+restart, the fortnight, private audiences, forgetting, twenty later experiences, the remark link
+(including an answered television line that links nothing), looking back with no fresh look, the kept
+picture and its removal, reflection keeping one and citing one for a taste, and the unremarked beat.
+
+Not done, and what cannot be claimed: no paid probe was run, so whether the reply models answer from an
+experience instead of taking a fresh look, use `look_back`, fill `about_experience`, or keep what he was
+told apart from what he saw is unmeasured, on OpenAI and on Claude. The reply tools gained one field and
+two tools were added, and the full action probe has not been rerun since. The added request size has not
+been timed against the four-second cutoff. The reflection's new section has not been read by a real
+model. Nothing has run on the robot. An experience in the tree run would carry no room name, because the
+room was not yet known where he stopped. A reply spoken as plain prose cannot link a remark. The planner
+is not woken by a new event; no planner call was added.
+
 ## Remembering what he spotted during a search — December 12
 
 A successful `seek` can precede an interrupted approach. The session keeps its camera note
@@ -22,9 +81,8 @@ tree note at both later questions. Synthetic Session and action checks in
 a failed search, audience changes and clearing. Live reply choice remains untested. This
 covers successful searches with notes, not everything passing through the camera.
 
-Proposed, not built: [a memory of what happened to him](OWN_THREAD_PROPOSAL.md#step-4-widened-a-memory-of-what-happened-to-him-proposal-december-12),
-five stages, each awaiting the owner's go-ahead. Its first stage would retire this list into one
-saved record. The same run showed he also held a saved photo of the tree and the owner's remark.
+Superseded the same day: the sightings list and `right_now.rex.earlier_sights` are retired into
+[his record of what happened](#what-happened-to-him-a-memory-of-his-own-experiences--december-12).
 
 ## [Laugh library](EMBODIMENT_PLAN.md#laugh-library) — December 12
 

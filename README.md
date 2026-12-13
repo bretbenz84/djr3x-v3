@@ -48,6 +48,12 @@ running.
 - Name a pet or an object and he remembers what it looks like.
 - He remembers what he's said lately, so he doesn't keep repeating the same topics, and he notices
   how long it has been since he last saw you.
+- He remembers what happened to him: something he went looking for and found, a trip to another room, a
+  trip that went wrong, a look you asked him to take, something new in a room he knows. Ask "what did you
+  think of the Christmas tree?" after he has left the room, or days later, and he answers from what he saw
+  and did, keeping what he saw apart from what he was only told. Ask what it looked like and he looks back
+  at the picture he kept. These memories last two weeks unless his daily reflection keeps one for good, and
+  "forget about that" drops one. (Software complete December 12; not yet run on the robot.)
 - He keeps the funny moments: a boast, a slip, something that went wrong. Later that evening, or next week,
   when something you say lines up with one, he brings it back as a joke. A joke of his that got a laugh can
   return as a running gag.
@@ -460,6 +466,7 @@ spell, pays full price to fill the cache.
 | [Conversation memory](docs/CONVERSATION_MEMORY.md) | What Rex remembers and how. |
 | [Proactive conversation](docs/PROACTIVE_CONVERSATION.md) | How Rex starts conversations and joins in. |
 | [Rex's tastes](docs/REX_PREFERENCES_PLAN.md) | His own opinions, how he gets on with each person, and the daily reflection. |
+| [Rex's own thread](docs/OWN_THREAD_PROPOSAL.md) | Why he did things, what he is up to, and his memory of what happened to him. |
 | [Impressions](docs/IMPERSONATION.md) | Voice impressions and cameos. |
 | [Jeopardy](docs/JEOPARDY.md) | The Jeopardy game. |
 | [Music](docs/MUSIC.md) | Playing music from Apple Music. |

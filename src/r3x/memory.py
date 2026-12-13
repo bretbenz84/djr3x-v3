@@ -181,6 +181,9 @@ class Memory:
         self.connection.executescript(rapport_schema)
         from .reflection import SCHEMA as reflection_schema
         self.connection.executescript(reflection_schema)
+        # What happened to him: events grouped into experiences (December 12).
+        from .experience import SCHEMA as experience_schema
+        self.connection.executescript(experience_schema)
         self.validate_schema()
 
     def validate_schema(self):
@@ -428,6 +431,11 @@ class Memory:
             if capture:
                 capture_ids.append(capture[0])
         self.remove_artifacts(conn,person_id,capture_ids=capture_ids)
+        # What happened to Rex that names them goes too; what happened in their company, and what they said
+        # about any of it, goes with their row (cascade). Kept pictures are swept by the state owner after.
+        from .experience import forget_person as forget_experiences
+        named = conn.execute("SELECT name, aliases FROM people WHERE id=?",(person_id,)).fetchone()
+        forget_experiences(conn, person_id, (named[0], *json.loads(named[1] or '[]')) if named else ())
         conn.execute("DELETE FROM people WHERE id=?",(person_id,))
         # Rex's rapport with them, goals about them and reflection runs over their talk went with the row
         # above. A taste of his own stands on what evidence is left, or goes; a review in flight over

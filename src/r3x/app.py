@@ -554,6 +554,7 @@ class App:
                         # No range sensors this run: the arms the wake left in stay in (owner, October 11).
                         trace.emit('arm_clearance', status='kept_parked', reason='drive_base_unavailable',
                                    arms=sorted(self.robot.kept_arms))
+                finds = None   # experience.Finds, when his search camera is on.
                 if self.drive and 'drive_base' in active:
                     output.drive = self.drive
                     from .motion_sounds import MotionSounds
@@ -569,7 +570,11 @@ class App:
                     if finder and camera and 'visual_locator' in active:
                         from .looking import fresh_look
                         finder.trace = trace
-                        self.drive.locator = finder.locate
+                        # What his search camera matches is held until the trip's receipt says which search
+                        # succeeded; that picture is then kept with the experience (owner, December 12).
+                        from .experience import Finds
+                        finds = Finds(trace.clock)
+                        self.drive.locator = finds.watching(finder.locate)
                         self.drive.router = finder.route   # Looks at the floor to get around what blocks an approach.
                         self.drive.look = lambda after: fresh_look(camera, after)
                         if places is not None:
@@ -585,6 +590,8 @@ class App:
                 state = CoreState(memory,SpeakerTracker(NAMESPACE),trace, face_invalidator=camera.invalidate if camera else None,
                                   require_microphone_hold=self.robot is not None)
                 state.observations,state.scene_observer=public,scene
+                state.finds = finds
+                state.experience_dir = self.paths.root / 'experience-photos'   # Kept under local/, never committed.
                 # Pride and AAVE modes (October 25): the voice, and for pride the lights and talking body,
                 # follow the state owner's modes; reads only, nothing here switches one.
                 if hasattr(tts, 'modes'):

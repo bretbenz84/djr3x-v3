@@ -132,6 +132,12 @@ class CoreState:
         self.last_inspection = None
         from .actions import Actions
         self.actions = Actions()
+        # What happened to him (experience.py): the search camera's last matches, where his kept pictures go
+        # (under local/, never committed), and what this run has already noted.
+        self.finds = None
+        self.experience_dir = None
+        self._experience_noted = set()
+        self._experience_beat_at = float('-inf')
         self.visual_selections = deque(maxlen=16)
         self.performances = deque(maxlen=8)
         from .attention import AttentionState
@@ -983,6 +989,167 @@ class CoreState:
                 self.store.advance(conn)
         return result
 
+    # ---- What happened to him (experience.py; docs/OWN_THREAD_PROPOSAL.md, step 4 widened, December 12).
+    def _experience_place(self):
+        """Where he stands, from the room evidence owner: ids, the room's name and whether it is sure."""
+        places = self.places
+        if places is None or not hasattr(places, 'where'):
+            return {}
+        try:
+            where = places.where()
+        except Exception:
+            return {}
+        return {'building_id': where.get('building_id'), 'room_id': where.get('room_id'),
+                'room': (getattr(places, 'rooms', None) or {}).get(where.get('room_id')),
+                'sure': where.get('room_sure'), 'spot_id': where.get('spot')}
+
+    def _experience_write(self, write):
+        """One write to his record. It never advances the store revision, so a reply being written keeps
+        the view it was built with, and it never raises into a turn: a failed note costs a memory, not a reply."""
+        if self.frozen or self.store.connection is None:
+            return None
+        try:
+            with self.store.transaction() as conn:
+                return write(conn)
+        except Exception as exc:
+            self.trace.emit('experience_failed', error_type=type(exc).__name__)
+            return None
+
+    def experience_trip(self, session_id, receipt):
+        """A finished drive, kept when it was a trip toward something (experience.trip decides)."""
+        from . import experience
+        active = self.actions.active
+        if not active or active.get('kind') != 'drive_base' or receipt.get('finished_at') is None:
+            return None
+
+        def picture(note):
+            image = self.finds.take(note) if self.finds is not None else None
+            return experience.save_picture(self.experience_dir, image) if image is not None else None
+
+        kept = self._experience_write(lambda conn: experience.trip(
+            conn, session_id=session_id, request_id=active['request_id'], receipt=receipt, why=active.get('why'),
+            asked=active.get('asked'), own=active.get('own'), person=active.get('person'),
+            place=self._experience_place(), wall=self.wall_clock(), picture=picture))
+        if kept:
+            self.trace.emit('experience_kept', experience_id=kept, kind='trip')
+        return kept
+
+    def experience_look(self, session_id, observation_id, description, uncertainty, question, person):
+        """A look a person asked for, whose description was just saved (visual_observations)."""
+        from . import experience
+        kept = self._experience_write(lambda conn: experience.look(
+            conn, session_id=session_id, observation_id=observation_id, description=description,
+            uncertainty=uncertainty, question=question, person=person, place=self._experience_place(),
+            wall=self.wall_clock()))
+        if kept:
+            self.trace.emit('experience_kept', experience_id=kept, kind='looks')
+        return kept
+
+    def experience_tick(self, session_id, context):
+        """Before a request is built: what the room evidence owner noticed since the last one, a first
+        visit to a place, waking up somewhere else. Old experiences and their pictures go once a run."""
+        from . import experience
+        if self.frozen or self.store.connection is None:
+            return
+        wall, place = self.wall_clock(), None
+        if 'swept' not in self._experience_noted:
+            self._experience_noted.add('swept')
+            self._experience_write(lambda conn: experience.expire(conn, wall))
+            try:
+                experience.sweep(self.store, self.experience_dir)
+            except OSError as exc:
+                self.trace.emit('experience_failed', error_type=type(exc).__name__)
+        news = self.places.changes_to_record() if self.places is not None and hasattr(self.places, 'changes_to_record') else ()
+        for item in news:
+            place = place or self._experience_place()
+            kept = self._experience_write(lambda conn: experience.change(
+                conn, session_id=session_id, new=item.get('new') or (), gone=item.get('gone') or (), place=place, wall=wall))
+            if kept:
+                self.trace.emit('experience_kept', experience_id=kept, kind='change')
+        where = context.get('place') or {}
+        woke = ((context.get('right_now') or {}).get('familiar') or {}).get('woke_up')
+        for mark, title, what in (
+                ('new_place', 'somewhere you have never been',
+                 'nothing here matched any place in your pictures when you arrived'
+                 if (where.get('place') or {}).get('never_seen_before') else None),
+                ('woke_up', 'waking up somewhere else',
+                 'you were switched off in one place and woke up in another; you do not know how you were moved'
+                 if woke else None)):
+            if what and mark not in self._experience_noted:
+                self._experience_noted.add(mark)
+                place = place or self._experience_place()
+                kept = self._experience_write(lambda conn: experience.place_event(
+                    conn, session_id=session_id, what=what, title=title, place=place, wall=wall))
+                if kept:
+                    self.trace.emit('experience_kept', experience_id=kept, kind='place')
+
+    def experience_told(self, experience_id, text, context, turn_id):
+        """The reply model tied the words it just answered to an experience it was offered: they join it
+        as told, with who said them only when the voice was matched."""
+        from . import experience
+        speaker = context.get('speaker') or {}
+        who = speaker.get('person_id') if speaker.get('state') == 'supported' else None
+        audience = (context.get('personal_memory') or {}).get('person_id')
+        kept = self._experience_write(lambda conn: experience.told(
+            conn, experience_id, text=text, told_by=who, person=audience, turn_id=turn_id, wall=self.wall_clock()))
+        if kept:
+            self.trace.emit('experience_told', experience_id=experience_id, turn_id=turn_id, attributed=who is not None)
+        return kept
+
+    def experience_aired(self, experience_ids, heard, raised=None):
+        """A heard line of his own named these offered experiences, or was the beat that raised one
+        (raised): they have been talked about."""
+        from . import experience
+        if not experience_ids or not heard:
+            return []
+
+        def write(conn):
+            done = experience.aired(conn, experience_ids, heard, self.wall_clock())
+            if raised in experience_ids and raised not in done:
+                conn.execute('UPDATE rex_experiences SET aired_at=? WHERE id=? AND aired_at IS NULL',
+                             (self.wall_clock(), raised))
+                done.append(raised)
+            return done
+        return self._experience_write(write) or []
+
+    def experience_images(self, experience_id, person):
+        """His kept pictures of one experience, as images for the reply model, with their labels."""
+        import base64
+        from . import experience
+        from .scene import SceneImage
+        rows = self.store.rows('SELECT * FROM rex_experiences WHERE id=? AND (person_id IS NULL OR person_id=?)',
+                               (experience_id, person))
+        if not rows:
+            return [], ()
+        photos_dir = getattr(self.places, 'photos_dir', None)
+        labels, images = [], []
+        for label, path in experience.pictures(self.store, rows[0], person, self.experience_dir, photos_dir):
+            try:
+                data = path.read_bytes()
+            except OSError:
+                continue
+            kind = 'jpeg' if path.suffix == '.jpg' else 'png'
+            labels.append(label)
+            images.append(SceneImage('experience:' + path.stem, label['taken_at'],
+                                     f'data:image/{kind};base64,' + base64.b64encode(data).decode(), 'high'))
+        return labels, tuple(images)
+
+    def experience_to_mention(self, person):
+        """One weighty experience of this visit nobody has said a word about, for one beat of his own."""
+        from . import experience
+        if self.frozen or self.store.connection is None:
+            return None
+        if self.trace.clock() - self._experience_beat_at < 600.:
+            return None   # At most one such beat in ten minutes.
+        row = experience.to_mention(self.store, person, self.wall_clock())
+        if row is None or ('mention:' + row['id']) in self._experience_noted:
+            return None
+        return row
+
+    def experience_mentioned(self, experience_id):
+        self._experience_noted.add('mention:' + experience_id)
+        self._experience_beat_at = self.trace.clock()
+
     def callback_told(self, session_id, person_id, moment):
         """A banked moment Rex brought back: it rests, so a callback stays a surprise."""
         from . import jokes
@@ -1308,7 +1475,7 @@ class CoreState:
         revision = self.store.revision
         try:
             validate(call.name,call.arguments)
-            if self.frozen and call.name not in {"recall","recall_conversations","personal_history","news_today","weather","search_web","calendar","systems_status","ask_question","ask_face_question","settle_question","remain_silent"}:
+            if self.frozen and call.name not in {"recall","recall_conversations","personal_history","news_today","weather","search_web","calendar","systems_status","ask_question","ask_face_question","settle_question","remain_silent","look_back"}:
                 raise ValueError("FrozenEvaluationDisallowsMutation")
             if call.name == 'house_devices':
                 # The house, not the store (owner, November 17): nothing is saved here, and a change counts
@@ -1829,6 +1996,9 @@ class CoreState:
             if not {r['observation_id'] for r in args['revisions']} <= {r['id'] for r in allowed}:
                 raise ValueError('VisualObservationUnavailable')
             records=visual_memory.revise(conn,args['revisions'],turn_id,transcript.text,self.wall_clock())
+            from . import experience
+            for entry in args['revisions']:   # His record of what happened points at these looks.
+                experience.look_corrected(conn, entry['observation_id'], entry['description'], entry['uncertainty'])
             return {'text':args['text'],'source_turn_id':turn_id,'records':records,
                     'meaning':'Revised old model interpretations using this user correction; no new image or verified personal fact.'},True
         if name == 'retract_visual':
@@ -1838,6 +2008,9 @@ class CoreState:
             if not set(args['observation_ids']) <= {r['id'] for r in allowed}:
                 raise ValueError('VisualObservationUnavailable')
             conn.executemany("UPDATE visual_observations SET status='retracted' WHERE id=?",[(key,) for key in args['observation_ids']])
+            from . import experience
+            for key in args['observation_ids']:   # A withdrawn look leaves his record of what happened too.
+                experience.look_corrected(conn, key)
             return {'text':args['text'],'source_turn_id':turn_id,
                     'records':[{'observation_id':key,'status':'retracted'} for key in args['observation_ids']],
                     'replacement_saved':False},True
@@ -2014,6 +2187,33 @@ class CoreState:
                     'meaning':('Saved as '+data['subject_name']+"'s interest, told by the speaker; news about it may be "
                                'offered while '+data['subject_name']+' is here.') if about else
                               'Saved as their own stated interest; fresh news about it may be offered while they are here.'},True
+        if name in {'look_back', 'forget_experience'}:
+            # His own record of what happened (experience.py). Only an experience this request was shown, and
+            # only for the audience it was shown to.
+            from . import experience
+            person = ((context or {}).get('personal_memory') or {}).get('person_id')
+            if args['experience_id'] not in experience.offered_ids((context or {}).get('experiences')):
+                raise ValueError('ExperienceNotOffered')
+            row = conn.execute('SELECT * FROM rex_experiences WHERE id=? AND (person_id IS NULL OR person_id=?)',
+                               (args['experience_id'], person)).fetchone()
+            if row is None:
+                raise ValueError('ExperienceGone')
+            if name == 'forget_experience':
+                experience.withdraw(conn, row['id'], person)
+                return {'experience_id': row['id'], 'what': row['title'], 'status': 'withdrawn',
+                        'meaning': 'Dropped from your memory of what happened; it will not be offered again.'}, True
+            row = dict(row)
+            kept = experience.pictures(self.store, row, person, self.experience_dir, getattr(self.places, 'photos_dir', None))
+            if not kept:
+                raise ValueError('NoPictureKept')
+            from .conversation_memory import gap
+            wall = self.wall_clock()
+            return {'experience_id': row['id'], 'experience': experience.render(self.store, row, person, wall),
+                    'pictures': [{'from': label['from'], 'note': label['note'], 'taken': gap(wall - label['taken_at'])}
+                                 for label, _ in kept],
+                    'meaning': ('The attached pictures are your own from then, in this order: memories, not what is in '
+                                'front of you now. Answer from what they show, as something you saw earlier; a thing in '
+                                'them may have moved or changed since.')}, False
         if name in {'recall_conversations','remember_episode','retract_episode'}:
             from . import conversation_memory as cm
             who = cm.subject(context or self.context())
@@ -2807,6 +3007,12 @@ class CoreState:
                     with self.store.transaction() as conn:
                         conn.execute("DELETE FROM voice_candidates WHERE track_id=?", (key,))
                     self.tracker.forget(e.person_id)
+        if name in {"forget_person", "forget_experience"}:
+            from . import experience
+            try:
+                experience.sweep(self.store, self.experience_dir)   # Kept pictures nothing points at any more.
+            except OSError as exc:
+                self.trace.emit('experience_failed', error_type=type(exc).__name__)
         if name=="forget_person":
             self.initiative.forget()
             self.tracker.forget(data["person_id"])

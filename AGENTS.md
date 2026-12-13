@@ -60,6 +60,14 @@ implemented. Update status and evidence when implementation actually lands.
   rapport when their voice was matched, or when they were the only one recognized and present; the second
   kind never names a speaker and feeds no voice or face learning. Told that someone does not like him, Rex
   gets a goal to win them over (October 20); the report is never evidence about that person.
+- What happened to Rex (owner rulings, December 12): the state owner keeps one record of events grouped into
+  experiences, each event with how he knows it (saw, did, told, worked out). Evidence stays with its owner;
+  the record points at it. A person's words join an experience only when the reply that answered them names
+  it, and stay a report: never evidence about the thing or the person, and never promoted to something he
+  saw. It names no speaker, feeds no voice or face learning, holds nothing a face showed, and is no fact
+  about anyone. Kept pictures live under `local/`. He may look back at his own pictures when asked. The
+  daily reflection may read experiences, cite them for a taste and propose keeping one; rapport and goals
+  still stand only on what was said to him.
 - Personal facts retain source turns, speaker attribution, subject, and status.
   An uncertain speaker does not silently become the mentioned person.
 - Ordinary replies retain one primary model generation. Do not add a mandatory

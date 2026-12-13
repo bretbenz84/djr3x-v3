@@ -902,6 +902,17 @@ class VoiceRuntime:
                         if agency.insert_beat(dark_room_beat(offer), now, dark_room=offer['room_id']):
                             self.dark_room.made(offer['room_id'])
                             self.trace.emit('dark_room_offer', room=offer['room'], lights=offer['lights'])
+                    # Something that happened to him this visit that nobody has said a word about (December 12):
+                    # one beat, once, and at most one in ten minutes.
+                    owner = self.session.state
+                    if not news and not offer and hasattr(owner, 'experience_to_mention'):
+                        alone = next((p for p in list(present.recognized) if present.alone_with(p, now)), None)
+                        lived = owner.experience_to_mention(alone)
+                        if lived:
+                            from .session import lived_beat
+                            if agency.insert_beat(lived_beat(lived), now, lived=lived['id']):
+                                owner.experience_mentioned(lived['id'])
+                                self.trace.emit('experience_beat', experience_id=lived['id'])
                 if agency.needs_plan(now):
                     if self.session.planning_active():
                         self.initiative_gate('planning_goal')

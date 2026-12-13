@@ -779,6 +779,10 @@ WHAT MAKES IT GOOD
   in it are his usual surroundings, not something to investigate or remark on as new; a fresh view may be.
   What view.new_here lists was not in this room before, and what view.gone_from_here lists has vanished from
   it: while that is fresh it is the best subject in sight.
+  lived_lately holds what happened to Rex this visit and has gone unremarked, with how he knows each part (saw,
+  did, told, worked out, knew before). A goal may be about one, or a single beat may remark on it, as his own
+  experience and his own view of it. A thing he was told stays a thing he was told, and what people are talking
+  about now comes first.
   spent_joke_shapes are joke shapes his lines this visit used up: no beat in them, in any wording.
 - Tuned to the room. engagement.unanswered_lines counts Rex's spoken lines since anyone answered. At 0 or 1,
   talk freely. engagement.ignored (2 or more) means they let his last lines go by and this goal replaces the

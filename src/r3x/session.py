@@ -48,6 +48,20 @@ def dark_room_beat(offer):
                                  it='them' if len(lights) > 1 else 'it')
 
 
+# Owner, December 12 (docs/OWN_THREAD_PROPOSAL.md, step 4 widened, stage 5): something happened to him this
+# visit and nobody, he included, said a word about it. One beat of his own may raise it, once. The beat names
+# only the entry: what happened reaches him through experiences, which keeps a private one with its audience.
+LIVED_BEAT = ('Something happened to you a little while ago that nobody, you included, has said a word about: the '
+              'experiences entry {experience_id}. If it is there and the moment still fits, say one thing of your own '
+              'about it now, as something you went through and have a view on, keeping what you saw apart from what '
+              'you were only told. If it is not shown, or people are busy with something else, stay silent.')
+
+
+def lived_beat(row):
+    """His next beat for an experience nobody has remarked on (state.experience_to_mention)."""
+    return LIVED_BEAT.format(experience_id=row['id'])
+
+
 def change_beat(news):
     """His next beat for what the room evidence owner just noticed (places.change_to_mention)."""
     return ' '.join(beat.format(things=', '.join(things)) for beat, things in
@@ -107,6 +121,12 @@ REPEAT_LINES = 6    # Rex's recent heard lines a planned beat must not repeat.
 REPEAT_RUN = 5      # Words in a row that count as repeating one of them.
 # October 16 (511ce677): after a look that took no picture he said the path was clear and
 # described a telescope that was not there.
+# Owner, December 12: he may look back at pictures of his own when asked (experience.py, look_back).
+LOOKED_BACK = ('The attached pictures are your own, from earlier: memories of what you saw then, not what is in front '
+               'of you now. Answer what they asked from what the pictures show, as something you saw earlier, in a '
+               'sentence or two. Do not describe the pictures as pictures or list what is in them.')
+LOOK_BACK_FAILED = ('The picture could not be opened. Answer from the notes in the result, and say lightly that the '
+                    'picture itself is not coming back to you; never describe what you cannot see.')
 LOOK_FAILED = ('The look failed: no picture was taken. Say plainly that you could not look just now. Do not '
                'describe, guess or confirm anything about what is there, and do not say a path is clear or blocked.')
 # November 19 (a5963bfa): an arm-park refusal is about Rex's own arm, never the room.
@@ -342,6 +362,7 @@ class Session:
         self.revision = 0
         self.history = TurnHistory()
         self._lock = threading.RLock()
+        self._experiences_offered = None   # The experiences part of the latest request (experience.py).
         self._processing = threading.Lock()
         self._cancel: Cancellation | None = None
         self._delivery = None
@@ -570,6 +591,61 @@ class Session:
                                 rapport=sorted(k for k in (how or {}) if k != 'meaning'), own=bool(own))
         except Exception as exc:
             self.trace.emit('tastes_failed', turn_id=turn_id, error_type=type(exc).__name__)
+
+    def _experiences(self, context, person, transcript, turn_id):
+        """Offer the reply what happened to him lately and what he lived through that the talk names
+        (experience.py). Local lookups, no model call, and a failure here never reaches the reply. Returns
+        whether anything offered belongs to a private audience."""
+        from . import experience
+        try:
+            with self._lock:
+                self.state.experience_tick(self.session_id, context)
+            said = transcript.text if transcript is not None and transcript.trusted else ''
+            recent = ' '.join(m['content'] for m in self.history_messages()[-4:]
+                              if m.get('role') in {'user', 'assistant'} and isinstance(m.get('content'), str))
+            names = {p['id']: p.get('name') for p in context.get('people', ()) if p.get('id')}
+            lived, private = experience.context(self.state.store, said, recent, person, self.state.wall_clock(), names)
+            if not lived:
+                return False
+            context['experiences'] = lived
+            self._experiences_offered = lived
+            self.trace.emit('experiences_offered', turn_id=turn_id,
+                            lately=[e['experience_id'] for e in lived.get('lately', ())],
+                            brought_up=[e['experience_id'] for e in lived.get('the_talk_brings_up', ())])
+            return private
+        except Exception as exc:
+            self.trace.emit('state_finalize_failed', turn_id=turn_id, error_type=type(exc).__name__)
+            return False
+
+    def _lived_lately(self, person):
+        from . import experience
+        try:
+            return experience.unaired(self.state.store, person, self.state.wall_clock())
+        except Exception as exc:
+            self.trace.emit('state_finalize_failed', error_type=type(exc).__name__)
+            return []
+
+    def _experiences_heard(self, heard, calls, transcript, context, turn_id, step=None):
+        """After a heard line: the words it answered join the experience its reply tool named, and an
+        offered experience his own line named has now been talked about."""
+        from . import experience
+        offered = experience.offered_ids(self._experiences_offered)
+        if not offered or self.state.frozen:
+            return
+        try:
+            about = next((c.arguments.get('about_experience') for c in calls
+                          if c.name in {'respond_with_intent', 'respond_with_gesture'} and c.arguments.get('about_experience')), None)
+            with self._lock:
+                if isinstance(about, str) and transcript is not None and transcript.trusted and transcript.text.strip():
+                    if about in offered:
+                        self.state.experience_told(about, transcript.text, context, turn_id)
+                    else:
+                        self.trace.emit('experience_not_offered', turn_id=turn_id, experience_id=about[:40])
+                aired = self.state.experience_aired(offered, heard, (step or {}).get('lived'))
+            if aired:
+                self.trace.emit('experience_aired', turn_id=turn_id, experience_ids=aired)
+        except Exception as exc:
+            self.trace.emit('state_finalize_failed', turn_id=turn_id, error_type=type(exc).__name__)
 
     def _tastes_voiced(self, heard, context, turn_id, calls):
         """A view of his that a heard line voiced has had its turn: only what was actually heard counts,
@@ -968,6 +1044,8 @@ class Session:
                      'meaning': 'Detector labels are coarse and miss photos, paintings and small things; the image shows more. '
                                 'Seek a described thing to drive to something without a target.'},
             'current_goal': agency.context(now),
+            # What happened to him this visit that nobody has talked about yet (experience.py, December 12).
+            'lived_lately': self._lived_lately(subject_person),
             'recent_goals': agency.goal_history(now),
             'engagement': agency.engagement(),
             'spent_joke_shapes': jokes.spent_shapes(self.history_messages()),
@@ -2221,13 +2299,11 @@ class Session:
                     context['right_now'].setdefault('rex', {})['recent_acts'] = {
                         'acts': acts, 'meaning': GUIDE['right_now.rex.recent_acts']}
                     self.trace.emit('recent_acts', turn_id=turn_id, acts=acts)   # After the right_now row above.
-                if not opportunity and not game_on:
-                    sights, private_sights = self.state.actions.earlier_sights(memory_subject, self.trace.clock())
-                    if sights:
-                        context['right_now'].setdefault('rex', {})['earlier_sights'] = sights
-                        self.trace.emit('earlier_sights', turn_id=turn_id, sights=sights)
-                        if private_sights:
-                            memory_accessed[0] = self._audience_bound_output = True
+                # What happened to him lately, and anything he lived through that the talk names (December 12).
+                self._experiences_offered = None
+                if not game_on and not context.get('sentry'):
+                    if self._experiences(context, memory_subject, None if opportunity else transcript, turn_id):
+                        memory_accessed[0] = self._audience_bound_output = True
             if memory_subject and latest_faces:
                 previous_memory_guard = cancel.guard
                 from .faces import fresh
@@ -3001,6 +3077,13 @@ class Session:
                             expected_revision = self.state.save_visual(description_call,followup.context,self.session_id,model,cancel)
                         visual_selected = data['request_id']
                         self.trace.emit('visual_description_saved',turn_id=turn_id,observation_id=visual_selected,model=model)
+                        if not opportunity:
+                            # A look a person asked for joins what happened to him; the description stays where it is.
+                            with self._lock:
+                                self.state.experience_look(self.session_id, visual_selected,
+                                    description_call.arguments.get('description'), description_call.arguments.get('uncertainty'),
+                                    inspection_request.question,
+                                    None if description_call.arguments.get('description_scope') == 'general' else self._memory_subject)
                         if description_call.arguments['text'] is not None:
                             visual_proposed_text=description_call.arguments['text']
                             put_phrase(phrases,description_call.arguments['text'],cancel)
@@ -3155,6 +3238,7 @@ class Session:
                             self.trace.emit('drive_result',turn_id=turn_id,**receipt)
                             with self._lock:
                                 self.state.actions.drive_observed(receipt)
+                                self.state.experience_trip(self.session_id, receipt)   # Kept when it was a trip toward something.
                             self.history.append({'role':'developer','content':
                                 'Drive controller receipt (firmware/odometry/IMU, not visual confirmation): '+json.dumps(receipt)})
                             cancel.check()
@@ -3720,6 +3804,20 @@ class Session:
                         followup=replace(followup,messages=(*followup.messages,{'role':'developer','content':
                             'Already said aloud before this result: '+json.dumps(streamed[call.call_id],ensure_ascii=False)+
                             '. Do not repeat it.'}))
+                    if result.outcome == 'ok' and call.name == 'look_back':
+                        # His own pictures from then go with the answer (owner, December 12); nothing is looked at now.
+                        from dataclasses import replace
+                        with self._lock:
+                            _, past = self.state.experience_images(result.data['experience_id'], self._memory_subject)
+                        if past:
+                            followup = replace(followup, images=past, messages=(*followup.messages, {'role': 'developer',
+                                'content': LOOKED_BACK}))
+                        else:
+                            setback[0] = True
+                            followup = replace(followup, messages=(*followup.messages, {'role': 'developer',
+                                'content': LOOK_BACK_FAILED}))
+                        self.trace.emit('experience_looked_back', turn_id=turn_id, experience_id=result.data['experience_id'],
+                                        image_count=len(past), image_bytes=sum(len(i.data_url) for i in past))
                     if result.outcome!='ok' and call.name in MEMORY_SAVES:
                         # The save was refused and its line unsaid, but what he felt about the news still
                         # shows, at once, while the line that replaces it is written (November 15, c36ecba3).
@@ -4060,6 +4158,7 @@ class Session:
                         self._talked_about(heard, context, turn_id)
                         if context.get('rex_opinions') or context.get('rex_tastes'):
                             self._tastes_voiced(heard, context, turn_id, calls)
+                        self._experiences_heard(heard, calls, None if opportunity else transcript, context, turn_id, agency_step)
                         self.state.rex_said_pet_names(heard)   # "What's the weirdest thing Toby does?"
                     if context.get('callouts'):
                         try:

@@ -98,12 +98,19 @@ class DriveSessionTests(MemoryFixture):
     def rows(self, event):
         return [r for r in self.state.trace.rows if r['event'] == event]
 
-    def test_sighting_survives_other_moves_and_an_empty_transcript(self):
+    def test_what_a_search_found_is_remembered_past_other_moves_and_the_ten_minutes(self):
+        # December 12 (3725e26f): seven minutes and nine small moves after finding the Christmas tree he could not
+        # say what he thought of it. The search is now an experience in his saved record (experience.py).
+        from r3x.experience import Finds
         self.setup_drive(drive_call({**step('seek'), 'description': 'the lantern'}))
-        self.drive.look = lambda after: type('Image', (), {'frame_id': 'f', 'detail': 'high'})()
-        self.drive.locator = lambda *args, **kwargs: {
+        wall = [1.78e9]
+        self.state.wall_clock = lambda: wall[0]
+        self.state.experience_dir = self.path.parent / 'experience-photos'
+        self.state.finds = Finds(self.clock)
+        self.drive.look = lambda after: SceneImage('f', self.clock(), 'data:image/png;base64,aGk=', 'high')
+        self.drive.locator = self.state.finds.watching(lambda *args, **kwargs: {
             'found': True, 'x': .5, 'y': .5, 'width': .3, 'height': .6,
-            'confidence': 'high', 'note': 'glowing amber lantern'}
+            'confidence': 'high', 'note': 'glowing amber lantern'})
         settle()
         self.turn('Find the lantern.')
         for _ in range(10):
@@ -111,29 +118,39 @@ class DriveSessionTests(MemoryFixture):
         self.session.history.clear()
         before = len(self.brain.snapshots)
         self.clock.now += 410
+        wall[0] += 410
         self.brain.call = 'I liked that warm glow.'
         self.turn('What did you think of the lantern?')
-        rex = self.brain.snapshots[-1].context['right_now']['rex']
-        self.assertNotIn('lantern', str(rex['recent_acts']))
-        self.assertEqual(rex['earlier_sights'], [{'when': 'several minutes ago', 'saw': 'glowing amber lantern'}])
-        self.assertEqual(len(self.brain.snapshots) - before, 1)
-        self.clock.now += 200
-        self.turn('What about earlier?')
-        self.assertNotIn('earlier_sights', self.brain.snapshots[-1].context['right_now']['rex'])
+        context = self.brain.snapshots[-1].context
+        self.assertNotIn('lantern', str(context['right_now']['rex']['recent_acts']))
+        lived, = context['experiences']['lately']
+        self.assertEqual((lived['what'], lived['their_words']), ('looking for the lantern', 'Find the lantern.'))
+        self.assertEqual(lived['events'], [{'how': 'saw', 'what': 'glowing amber lantern', 'picture': 'kept',
+                                            'sure': 'a note from your search camera; it can be wrong'}])
+        self.assertEqual(len(self.brain.snapshots) - before, 1)                 # One generation, no fresh look.
+        self.assertEqual(len(list(self.state.experience_dir.iterdir())), 1)     # The picture the search matched.
+        self.clock.now += 4 * 3600
+        wall[0] += 4 * 3600
+        self.session.history.clear()
+        self.turn('How are the wheels?')
+        self.assertNotIn('experiences', self.brain.snapshots[-1].context)       # Hours on, and nothing names it.
+        self.turn('That lantern, though.')
+        self.assertEqual(self.brain.snapshots[-1].context['experiences']['the_talk_brings_up'][0]['what'],
+                         'looking for the lantern')
 
-    def test_stop_preserves_only_a_completed_sighting_for_its_audience(self):
-        actions = self.state.actions
-        actions.begin('request', 'drive_base', 'look around', 'turn', 'room', 1., person='guest')
-        found = dict(action='seek', status='completed', reason='found', note='lit tree')
-        actions.drive_observed(dict(status='cancelled', reason='stop_requested', medium='drive_controller',
-                                    finished_at=10., steps=[dict(found, status='failed', note='no match'), found,
-                                                            dict(action='approach', status='cancelled')]))
-        self.assertEqual(actions.earlier_sights('guest', 410.),
-                         ([{'when': 'several minutes ago', 'saw': 'lit tree'}], True))
-        self.assertEqual(actions.earlier_sights('other', 410.), ([], False))
-        self.assertEqual(actions.earlier_sights(None, 410.), ([], False))
-        actions.clear()
-        self.assertEqual(actions.earlier_sights('guest', 410.), ([], False))
+    def test_a_stop_after_the_search_keeps_what_it_saw_and_says_how_the_rest_ended(self):
+        self.state.actions.begin('request', 'drive_base', 'look around', 'turn', 'room', 1., person=None,
+                                 asked='Find the tree.')
+        found = dict(action='seek', description='the tree', status='completed', reason='found', note='lit tree')
+        kept = self.state.experience_trip('session', dict(
+            status='cancelled', reason='stop_requested', medium='drive_controller', finished_at=10.,
+            steps=[dict(found, status='failed', note='no match'), found,
+                   dict(action='approach', target='sought', status='cancelled', reason='stop_requested', travelled_m=.8)]))
+        events = [(e['how'], e['what']) for e in self.store.rows('SELECT how, what FROM rex_events WHERE experience_id=?', (kept,))]
+        self.assertEqual(events, [('did', 'looked for the tree and did not find it'), ('saw', 'lit tree'),
+                                  ('did', 'rolled 0.8 m toward it: stopped when told to stop')])
+        self.state.actions.clear()
+        self.assertEqual(len(self.store.rows('SELECT id FROM rex_experiences')), 1)   # Clearing his moves leaves it.
 
     def test_requested_move_speaks_first_then_drives_and_records_the_receipt(self):
         self.setup_drive(drive_call(step('move', meters=.5), text='Rolling forward!'))

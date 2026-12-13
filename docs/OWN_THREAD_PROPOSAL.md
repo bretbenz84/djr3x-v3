@@ -3,8 +3,9 @@
 Status, November 28, 2026: **steps 1-3 are implemented in software**
 ([step 1](IMPLEMENTATION_STATUS.md#why-he-did-that-a-reason-with-every-move--november-28),
 [step 2](IMPLEMENTATION_STATUS.md#what-hes-up-to-his-own-thread-on-every-reply--november-28),
-[step 3](IMPLEMENTATION_STATUS.md#one-act-several-parts-moves-with-a-trip--november-28)); step 4 remains a proposal,
-widened on December 12 into [a memory of what happened to him](#step-4-widened-a-memory-of-what-happened-to-him-proposal-december-12). It
+[step 3](IMPLEMENTATION_STATUS.md#one-act-several-parts-moves-with-a-trip--november-28)). Step 4 was widened on December 12 into
+[a memory of what happened to him](#step-4-widened-a-memory-of-what-happened-to-him-december-12), also implemented in
+software; its planner-waking half, as first written below, is only partly built. It
 follows the owner's November 28 review request ("a missing intelligence that can tie everything
 together ... it's always reacting ... it can't really explain why it did so"). Each step needs
 the owner's go-ahead; the open decisions are listed at the end.
@@ -117,13 +118,14 @@ for first, or an arm move would be refused as busy.
 This is the step most likely to raise cost (more planner calls) and to bring back October's
 random subject changes. It should come last and be judged on a live run.
 
-## Step 4, widened: a memory of what happened to him (proposal, December 12)
+## Step 4, widened: a memory of what happened to him (December 12)
 
-Status: **design only, nothing here is built.** Written at the owner's request after the December 12
-Christmas tree run, and revised after an outside review the owner passed on the same day. Each stage
-needs the owner's go-ahead. The one piece that exists is the narrow repair in the
-[status document](IMPLEMENTATION_STATUS.md#remembering-what-he-spotted-during-a-search--december-12),
-which stage 1 would absorb.
+Status: **all five stages are implemented in software** (owner, December 12: "Build all of it without
+stopping"; [status](IMPLEMENTATION_STATUS.md#what-happened-to-him-a-memory-of-his-own-experiences--december-12)).
+Checked with synthetic data and a replay of the run's own receipt and photos only: no paid probe, no
+live model and no robot run yet. Written after the December 12 Christmas tree run and revised after an
+outside review the owner passed on the same day. The design below is as proposed; **[As built](#as-built)**
+at its end says where the code differs.
 
 ### What happened (session `3725e26f`, December 12)
 
@@ -282,6 +284,45 @@ is shown to cover each one.
    that he is told he got rather close. With stage 2 he can look at the picture again for detail instead
    of looking at the telescope.
 
+### As built
+
+The record is `src/r3x/experience.py`, two tables (`rex_experiences`, `rex_events`) written only through
+the state owner. Where it differs from the design above:
+
+- **What is stored.** Only kept events are written. Small moves stay in his in-memory record of recent
+  moves, which is unchanged; the search sightings list is gone. "Knew before" is never stored: it is read
+  from his older room photos each time an experience is shown.
+- **Grouping.** A trip's events share the request that started it. Looks a person asked for share one
+  experience per room, day and audience (the six latest). A repeated plain trip to the same room updates
+  one experience and counts the times. A general "one stay in a room" group across kinds was not built.
+- **Where it sits in a request.** One top-level `experiences` part with `lately` (up to three from the
+  last three hours) and `the_talk_brings_up` (up to two older ones sharing words with what was just said,
+  or failing that with the last few lines of talk). Not offered during a game or sentry mode.
+- **Room photos** are joined at reading time: those taken in the same building from a minute before to
+  two minutes after, the ones that name what he was after first. In the tree run the room was not yet
+  known where he stopped, so that experience carries no room; the photo's own description says living room.
+- **Stage 2.** The search camera's matched picture is held in memory (`experience.Finds`, in front of the
+  drive owner's locator, which is otherwise untouched) and written under `local/experience-photos/` when
+  the receipt confirms the search. `look_back` is offered only for an experience with a kept picture, shows
+  at most two, and never moves his head.
+- **Stage 3.** The field is `about_experience` on the two reply tools. A reply spoken as plain prose, with
+  no reply tool, cannot link a remark. His own heard line that names an offered experience marks it as
+  talked about.
+- **Corrections.** `forget_experience` drops a whole experience and its picture. Revising or withdrawing a
+  saved look (`revise_visual`, `retract_visual`) carries through to the event that points at it. Rewording
+  a search note was not built.
+- **Stage 4.** The reflection reads up to twelve unreviewed experiences made in that person's company or in
+  nobody's, beside their exchanges. A taste may cite one; rapport and goals may not. It may propose keeping
+  up to three per review, each with a summary; at most 200 are kept for good. Familiarity with a thing goes
+  no further than the "knew before" line.
+- **Stage 5.** The planner is shown this visit's experiences nobody has talked about (`lived_lately`). One
+  beat of his own may raise a weighty one (a search, a trip that went wrong, a new place) between one and
+  thirty minutes after it, once each and at most one in ten minutes; the beat may be let go. A planned step
+  that wakes on a new event, and bringing a planning call forward, were not built: no planner call was added.
+- **First visits and waking elsewhere** are noted once a run from what the room evidence owner reports.
+
+Not done: the paid probes named under Checks, the reply-latency measurement, and any live run.
+
 ### Checks
 
 - Stage 1: the logged receipts and photo rows of session `3725e26f` replayed through the record, with a
@@ -312,13 +353,10 @@ list, or get company there, so it stops being the default physical bit.
    arrival). Arms moving during the roll was not built; it would need a new ruling. The owner has not
    yet said which he meant.
 2. Step 4: acceptable that he raises more things unprompted, at some cost in planner calls?
-3. Experience memory, stage 1: go ahead with the record, the digest and matching to the talk?
-4. How long ordinary experiences are kept (proposed: 14 days), and whether one picture per kept sighting
-   may be saved. Kept pictures may show people, as room photos already do.
-5. Stage 2: is a second model call acceptable when he looks back at a picture of his own?
-6. Stage 4: may the daily reflection read experiences as well as exchanges, and propose tastes from them?
-   This widens the December 12 ruling, and an experience has no single person the way a batch of
-   exchanges does.
+
+Settled December 12, experience memory: pictures may be kept under `local/` (never committed); he may look
+back at his old pictures when asked; the daily reflection may read experiences; all five stages were built.
+Ordinary experiences are kept 14 days, the proposed default.
 
 Settled: steps 1-3 went ahead in order on November 28. Their paid probes cost about $1.45 together
 (figures per probe are in the status document). The first robot run that evening (steps 1 and 2 only; he was on

@@ -1839,6 +1839,15 @@ class Places:
             self.change_news = [n for n in self.change_news if now - n['at'] <= CHANGE_NEWS_S]
             return next((n for n in self.change_news if not n['queued']), None)
 
+    def changes_to_record(self):
+        """What he just noticed that his record of what happened has not taken in yet (the state owner asks
+        once a request, and writes it: experience.change)."""
+        with self.lock:
+            fresh = [n for n in self.change_news if not n.get('recorded')]
+            for item in fresh:
+                item['recorded'] = True
+            return [{'new': list(n['new']), 'gone': list(n['gone'])} for n in fresh]
+
     def change_open(self, things):
         """Whether a beat about these things still has something to say: nobody, he included, has got to it."""
         with self.lock:
