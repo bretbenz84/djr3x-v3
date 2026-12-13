@@ -22,6 +22,10 @@ tree note at both later questions. Synthetic Session and action checks in
 a failed search, audience changes and clearing. Live reply choice remains untested. This
 covers successful searches with notes, not everything passing through the camera.
 
+Proposed, not built: [a memory of what happened to him](OWN_THREAD_PROPOSAL.md#step-4-widened-a-memory-of-what-happened-to-him-proposal-december-12),
+five stages, each awaiting the owner's go-ahead. Its first stage would retire this list into one
+saved record. The same run showed he also held a saved photo of the tree and the owner's remark.
+
 ## [Laugh library](EMBODIMENT_PLAN.md#laugh-library) — December 12
 
 70 reviewed synthetic Rex recordings ship across 16 styles. Of 60 new
