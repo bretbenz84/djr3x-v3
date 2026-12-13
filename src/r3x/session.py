@@ -123,8 +123,10 @@ REPEAT_RUN = 5      # Words in a row that count as repeating one of them.
 # described a telescope that was not there.
 # Owner, December 12: he may look back at pictures of his own when asked (experience.py, look_back).
 LOOKED_BACK = ('The attached pictures are your own, from earlier: memories of what you saw then, not what is in front '
-               'of you now. Answer what they asked from what the pictures show, as something you saw earlier, in a '
-               'sentence or two. Do not describe the pictures as pictures or list what is in them.')
+               'of you now. Answer what they asked from what the pictures show and the notes in the result, in the '
+               'past tense, as something you saw earlier, in a sentence or two. A picture shows only the moment it was '
+               'taken: it cannot settle what happened after it, so what you did and what you were told stand as the '
+               'notes have them. Do not describe the pictures as pictures or list what is in them.')
 LOOK_BACK_FAILED = ('The picture could not be opened. Answer from the notes in the result, and say lightly that the '
                     'picture itself is not coming back to you; never describe what you cannot see.')
 LOOK_FAILED = ('The look failed: no picture was taken. Say plainly that you could not look just now. Do not '
@@ -3812,7 +3814,7 @@ class Session:
                         if past:
                             followup = replace(followup, images=past, messages=(*followup.messages, {'role': 'developer',
                                 'content': LOOKED_BACK}))
-                        else:
+                        elif result.data.get('pictures'):
                             setback[0] = True
                             followup = replace(followup, messages=(*followup.messages, {'role': 'developer',
                                 'content': LOOK_BACK_FAILED}))

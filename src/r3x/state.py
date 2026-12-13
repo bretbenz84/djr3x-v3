@@ -2204,10 +2204,15 @@ class CoreState:
                         'meaning': 'Dropped from your memory of what happened; it will not be offered again.'}, True
             row = dict(row)
             kept = experience.pictures(self.store, row, person, self.experience_dir, getattr(self.places, 'photos_dir', None))
-            if not kept:
-                raise ValueError('NoPictureKept')
             from .conversation_memory import gap
             wall = self.wall_clock()
+            if not kept:
+                # Nothing to show (December 13): the notes are the memory, and he answers from them.
+                return {'experience_id': row['id'], 'experience': experience.render(self.store, row, person, wall),
+                        'pictures': [],
+                        'meaning': ('No picture was kept of this. Answer from these notes as something you remember, '
+                                    'keeping what you saw apart from what you were told; never add a detail they do '
+                                    'not hold. No fresh look: it is not in front of you now.')}, False
             return {'experience_id': row['id'], 'experience': experience.render(self.store, row, person, wall),
                     'pictures': [{'from': label['from'], 'note': label['note'], 'taken': gap(wall - label['taken_at'])}
                                  for label, _ in kept],

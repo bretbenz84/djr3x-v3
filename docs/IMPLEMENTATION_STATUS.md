@@ -1,6 +1,6 @@
 # Current implementation status
 
-Updated December 12, 2026. This is the consolidated
+Updated December 13, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
@@ -56,14 +56,51 @@ restart, the fortnight, private audiences, forgetting, twenty later experiences,
 (including an answered television line that links nothing), looking back with no fresh look, the kept
 picture and its removal, reflection keeping one and citing one for a taste, and the unremarked beat.
 
-Not done, and what cannot be claimed: no paid probe was run, so whether the reply models answer from an
-experience instead of taking a fresh look, use `look_back`, fill `about_experience`, or keep what he was
-told apart from what he saw is unmeasured, on OpenAI and on Claude. The reply tools gained one field and
-two tools were added, and the full action probe has not been rerun since. The added request size has not
-been timed against the four-second cutoff. The reflection's new section has not been read by a real
-model. Nothing has run on the robot. An experience in the tree run would carry no room name, because the
-room was not yet known where he stopped. A reply spoken as plain prose cannot link a remark. The planner
-is not woken by a new event; no planner call was added.
+Paid probes, December 13 (owner: "Yes, run probes"; OpenAI `gpt-6-luna`, fictional Sam, text only, about
+$2 in all at an estimated rate). New probe `tools/check_experiences.py`: the tree night's record and talk,
+one question a case, with the record and without it.
+
+- Without the record (the night's setup) six of eight turns about the tree got a fresh look at the room
+  he stood in or a head turn: the failure, reproduced.
+- First round with the record: asked what he thought of the tree he looked back at his picture and gave
+  an opinion, but "What color were the lights on the tree?" and "Did you actually hit the tree?" still
+  took a fresh look, "You just ran into the Christmas tree." was answered in plain prose and so tied to
+  nothing, and one answer fetched his Star Tours history. Rewording the notes did not hold (three of six
+  look questions took a fresh look on the next round).
+- Changes made: the look tool now asks first whether the thing is in front of him or from an experience
+  (`seen_earlier`; an experience there runs as `look_back`, and with no kept picture he answers from the
+  notes); a found search says "looked for it and found it"; the experiences note says a report is tied
+  through the reply tool and that his past before this house is another matter; the note sent with his
+  old picture says a picture cannot settle what happened after it. OpenAI is sent a fixed tool list, so
+  the new field is part of the look tool for every request.
+- After the changes: ten of ten look questions used his record and none took a fresh look (four
+  questions, each asked two to four times). "Did you actually hit the tree?": "I saw the tree on my right,
+  but I can't tell from that moment whether I actually touched it. You told me I ran into it, and I
+  stopped when you said 'Stop.'" The remark was tied to the trip in two of two runs after the wording
+  change. The sports-car control never mentioned the tree (three of three). "Forget that whole Christmas
+  tree hunt" dropped it (three of three). Asked two days later, he recalled finding it and being stopped.
+- His unprompted line (two runs): in one the beat ran ("That Christmas tree is doing a lot of work for a
+  living room. I respect the commitment."); in the other an ordinary line had already named the tree, so
+  the beat was not queued.
+- The daily reflection (`gpt-5.6-terra`, one review, 1.9 cents): it read the experience and proposed
+  nothing to keep and no taste; the state owner marked the experience reviewed.
+- Full action probe, before and after: 48 of 50 on December 12 before this work, 48 of 50 after the
+  memory was built, 48 of 50 after the look tool gained its field. `grab_this` failed in all three;
+  the other miss was `hold_this` twice and "you can talk again, and raise your visor" once, which then
+  passed eight of eight.
+- Time from the request to the first thing returned, action probe: median 0.87 s before and 0.86 s
+  after, 90th percentile 2.2 s before and 1.9 s after (about 1,200 more input tokens a request). With
+  the record in front of the reply (44 turns), the median first return was 1.06 s against 0.95 s
+  without it (8 turns); 41 were 0.7-2.3 s and three were slower (3.2 s, 4.1 s and 9.1 s, the last on a
+  plain one-generation answer). A question that looks back takes a second generation: median 0.6 s more
+  after the lead-in line (23 turns), once 3.3 s.
+
+Not done, and what cannot be claimed: none of this ran on Claude or on the robot, and no line was heard
+aloud. Each case ran one to five times, so single misses are within run-to-run variation. The probe's
+picture is a drawing, and his room and current view are absent from it. The reflection ran once, on a
+five-exchange day. An experience in the tree run would carry no room name, because the room was not yet
+known where he stopped. A reply spoken as plain prose still cannot link a remark. The planner is not woken
+by a new event; no planner call was added.
 
 ## Remembering what he spotted during a search — December 12
 

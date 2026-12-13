@@ -122,8 +122,8 @@ random subject changes. It should come last and be judged on a live run.
 
 Status: **all five stages are implemented in software** (owner, December 12: "Build all of it without
 stopping"; [status](IMPLEMENTATION_STATUS.md#what-happened-to-him-a-memory-of-his-own-experiences--december-12)).
-Checked with synthetic data and a replay of the run's own receipt and photos only: no paid probe, no
-live model and no robot run yet. Written after the December 12 Christmas tree run and revised after an
+Checked with synthetic data, a replay of the run's own receipt and photos, and on December 13 paid text
+probes on OpenAI (results in the status document); not on Claude and no robot run yet. Written after the December 12 Christmas tree run and revised after an
 outside review the owner passed on the same day. The design below is as proposed; **[As built](#as-built)**
 at its end says where the code differs.
 
@@ -304,7 +304,10 @@ the state owner. Where it differs from the design above:
 - **Stage 2.** The search camera's matched picture is held in memory (`experience.Finds`, in front of the
   drive owner's locator, which is otherwise untouched) and written under `local/experience-photos/` when
   the receipt confirms the search. `look_back` is offered only for an experience with a kept picture, shows
-  at most two, and never moves his head.
+  at most two, and never moves his head. Since the December 13 probes the look tool asks first whether the
+  thing is in front of him or from an offered experience (`seen_earlier`): an experience there runs as a
+  look back, and one with no kept picture is answered from its notes. Wording alone had left three of six
+  such questions taking a fresh look.
 - **Stage 3.** The field is `about_experience` on the two reply tools. A reply spoken as plain prose, with
   no reply tool, cannot link a remark. His own heard line that names an offered experience marks it as
   talked about.
@@ -321,7 +324,8 @@ the state owner. Where it differs from the design above:
   that wakes on a new event, and bringing a planning call forward, were not built: no planner call was added.
 - **First visits and waking elsewhere** are noted once a run from what the room evidence owner reports.
 
-Not done: the paid probes named under Checks, the reply-latency measurement, and any live run.
+Not done: the same probes on Claude, and any live run. The December 13 probes on OpenAI and their
+latency figures are in the status document.
 
 ### Checks
 

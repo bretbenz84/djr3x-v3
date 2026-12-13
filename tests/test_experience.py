@@ -11,6 +11,7 @@ chooses to say about an experience, whether it looks back or links a remark, or 
 """
 import base64
 import json
+from types import SimpleNamespace
 from uuid import uuid4
 
 from r3x import experience, preferences
@@ -83,12 +84,13 @@ class RecordTests(ExperienceFixture):
         self.assertEqual((shown['what'], shown['whose_idea']), ('looking for Christmas tree', 'someone asked'))
         self.assertEqual(shown['their_words'], 'Find the Christmas tree and go to the Christmas tree.')
         events = [(e['how'], e['what']) for e in shown['events']]
-        self.assertEqual(events[0], ('saw', 'lit Christmas tree on right side'))
-        self.assertEqual(events[1], ('did', 'rolled 1.5 m toward it: stopped when told to stop'))
-        self.assertEqual(events[2], ('saw', 'a picture you took there then shows: ' + TREE_PHOTO))
-        self.assertEqual(events[3][0], 'knew before')
-        self.assertIn('1 of your earlier pictures', events[3][1])               # The kitchen names no tree.
-        self.assertIn('about 9 days before', events[3][1])
+        self.assertEqual(events[0], ('did', 'looked for Christmas tree and found it'))
+        self.assertEqual(events[1], ('saw', 'lit Christmas tree on right side'))
+        self.assertEqual(events[2], ('did', 'rolled 1.5 m toward it: stopped when told to stop'))
+        self.assertEqual(events[3], ('saw', 'a picture you took there then shows: ' + TREE_PHOTO))
+        self.assertEqual(events[4][0], 'knew before')
+        self.assertIn('1 of your earlier pictures', events[4][1])               # The kitchen names no tree.
+        self.assertIn('about 9 days before', events[4][1])
         self.assertNotIn('ran into', json.dumps(shown))                         # Nothing he was not told or shown.
         self.assertEqual(shown['when'], 'about 5 minutes ago')
 
@@ -117,7 +119,7 @@ class RecordTests(ExperienceFixture):
     def test_a_receipt_seen_twice_adds_nothing(self):
         tree = self.keep(TREE_RECEIPT, request='one')
         self.assertEqual(self.keep(TREE_RECEIPT, request='one'), tree)
-        self.assertEqual(len(self.one(tree)['events']), 2)
+        self.assertEqual(len(self.one(tree)['events']), 3)
 
     def test_looks_of_one_room_and_day_are_one_experience(self):
         place = {**HOME, 'room_id': 'w', 'room': 'workshop', 'sure': True}
@@ -311,6 +313,48 @@ class SessionTests(ExperienceFixture):
         self.assertIn('Tall, lit, a bit much.', ' '.join(delivery.completed_text))
         self.assertEqual([r for r in self.trace.rows if r['event'] == 'inspection_result'], [])
 
+    def test_a_look_at_the_thing_from_earlier_is_a_look_back_not_a_new_picture(self):
+        # December 13 (paid probe): "What color were the lights on the tree?" got a fresh look at the workshop.
+        bret = self.enroll('Bret')
+        tree = self.keep(TREE_RECEIPT, person=bret, picture=lambda note: experience.save_picture(
+            self.pictures, SceneImage('frame', 0., 'data:image/png;base64,' + PNG)))
+        self.wall += 404
+        self.start(ToolCall('look', 'inspect_view', {'say_first': 'Hmm.', 'seen_earlier': tree, 'direction': 'current',
+                                                     'question': 'What color are the lights?', 'next_opportunity': None}),
+                   'Warm white, mostly.')
+        self.session.output.inspection = SimpleNamespace(directions=('current',), close=lambda: None, cancel=lambda: None)
+        delivery = self.hear('What color were the lights on the tree?')
+        first, second = self.brain.snapshots
+        look = next(d for d in grounded_tools(first.context) if d['name'] == 'inspect_view')
+        self.assertEqual(look['parameters']['properties']['seen_earlier']['enum'], [None, tree])
+        self.assertEqual(list(look['parameters']['properties'])[:2], ['say_first', 'seen_earlier'])   # Asked before where.
+        self.assertEqual([i.data_url for i in second.images], ['data:image/png;base64,' + PNG])
+        self.assertIn('Warm white, mostly.', ' '.join(delivery.completed_text))
+        self.assertEqual([r for r in self.trace.rows if r['event'] in {'inspection_result', 'inspection_requested'}], [])
+        self.assertEqual([r['name'] for r in self.trace.rows if r['event'] == 'tool_result'][-1], 'look_back')
+
+    def test_a_look_back_with_no_picture_answers_from_the_notes(self):
+        bret = self.enroll('Bret')
+        tree = self.keep(TREE_RECEIPT, person=bret)
+        self.start(ToolCall('look', 'inspect_view', {'say_first': 'Hmm.', 'seen_earlier': tree, 'direction': 'current',
+                                                     'question': 'Did I hit it?', 'next_opportunity': None}),
+                   'I was told to stop, and I stopped.')
+        self.session.output.inspection = SimpleNamespace(directions=('current',), close=lambda: None, cancel=lambda: None)
+        delivery = self.hear('Did you actually hit the tree?')
+        second = self.brain.snapshots[-1]
+        result = json.loads(second.continuation[-1]['output'])
+        self.assertEqual((result['outcome'], result['data']['pictures'], second.images), ('ok', [], ()))
+        self.assertIn('No picture was kept', result['data']['meaning'])
+        self.assertIn('I was told to stop', ' '.join(delivery.completed_text))
+
+    def test_the_look_tool_asks_nothing_new_when_nothing_happened(self):
+        self.enroll('Bret')
+        self.start('Nothing much.')
+        self.session.output.inspection = SimpleNamespace(directions=('current',), close=lambda: None, cancel=lambda: None)
+        self.hear('What have you been doing?')
+        look = next(d for d in grounded_tools(self.brain.snapshots[-1].context) if d['name'] == 'inspect_view')
+        self.assertEqual(look['parameters']['properties']['seen_earlier']['enum'], [None])
+
     def test_an_experience_can_be_dropped_and_its_picture_goes(self):
         tree = self.keep(TREE_RECEIPT, picture=lambda note: experience.save_picture(
             self.pictures, SceneImage('frame', 0., 'data:image/png;base64,' + PNG)))
@@ -344,7 +388,7 @@ class SearchPictureTests(ExperienceFixture):
         tree = self.state.experience_trip('visit', TREE_RECEIPT)
         kept = list(self.pictures.iterdir())
         self.assertEqual(len(kept), 1)
-        self.assertEqual(self.one(tree)['events'][0]['picture'], 'kept')
+        self.assertEqual(self.one(tree)['events'][1]['picture'], 'kept')
         labels, images = self.state.experience_images(tree, None)
         self.assertEqual((labels[0]['from'], len(images)), ('your search camera', 1))
         at[0] += 500
@@ -375,7 +419,7 @@ class ReflectionTests(ExperienceFixture):
         self.state.experience_tick('later', {})                                 # Long past the fortnight.
         shown = self.offered('that Christmas tree', person=bret)[0]['the_talk_brings_up'][0]
         self.assertEqual(shown['looking_back'], 'I found the tree and got closer than I meant to.')
-        self.assertEqual(shown['events'][0]['what'], 'lit Christmas tree on right side')   # The events are untouched.
+        self.assertEqual(shown['events'][1]['what'], 'lit Christmas tree on right side')   # The events are untouched.
 
     def test_an_experience_is_read_once_and_fades_unless_kept(self):
         bret = self.enroll('Bret')

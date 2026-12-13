@@ -125,7 +125,8 @@ class DriveSessionTests(MemoryFixture):
         self.assertNotIn('lantern', str(context['right_now']['rex']['recent_acts']))
         lived, = context['experiences']['lately']
         self.assertEqual((lived['what'], lived['their_words']), ('looking for the lantern', 'Find the lantern.'))
-        self.assertEqual(lived['events'], [{'how': 'saw', 'what': 'glowing amber lantern', 'picture': 'kept',
+        self.assertEqual(lived['events'], [{'how': 'did', 'what': 'looked for the lantern and found it'},
+                                           {'how': 'saw', 'what': 'glowing amber lantern', 'picture': 'kept',
                                             'sure': 'a note from your search camera; it can be wrong'}])
         self.assertEqual(len(self.brain.snapshots) - before, 1)                 # One generation, no fresh look.
         self.assertEqual(len(list(self.state.experience_dir.iterdir())), 1)     # The picture the search matched.
@@ -147,7 +148,8 @@ class DriveSessionTests(MemoryFixture):
             steps=[dict(found, status='failed', note='no match'), found,
                    dict(action='approach', target='sought', status='cancelled', reason='stop_requested', travelled_m=.8)]))
         events = [(e['how'], e['what']) for e in self.store.rows('SELECT how, what FROM rex_events WHERE experience_id=?', (kept,))]
-        self.assertEqual(events, [('did', 'looked for the tree and did not find it'), ('saw', 'lit tree'),
+        self.assertEqual(events, [('did', 'looked for the tree and did not find it'),
+                                  ('did', 'looked for the tree and found it'), ('saw', 'lit tree'),
                                   ('did', 'rolled 0.8 m toward it: stopped when told to stop')])
         self.state.actions.clear()
         self.assertEqual(len(self.store.rows('SELECT id FROM rex_experiences')), 1)   # Clearing his moves leaves it.

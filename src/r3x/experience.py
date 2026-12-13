@@ -187,6 +187,7 @@ def trip(conn, *, session_id, request_id, receipt, why=None, asked=None, own=Fal
             note = _clean(step.get('note'), 160)
             if (status, reason) == ('completed', 'found') and note:
                 seen = True
+                _add(conn, experience_id, wall, 'did', f'looked for {subject or "it"} and found it', source=source)
                 _add(conn, experience_id, wall, 'saw', note, sure='a note from your search camera; it can be wrong',
                      source=source, picture=picture(note) if picture else None)
             else:
