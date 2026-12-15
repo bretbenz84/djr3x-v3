@@ -6,6 +6,31 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Companion behavior — December 15
+
+OpenAI reply and planning prompts now favor a specific reaction, a personal thread or
+room to finish. Prepared jokes are optional. The 45-second thought experiment still
+gets an opportunity. A deliberate `no_response_needed` ends it without a second request.
+A claim of ongoing background talk can still be reconsidered against elapsed quiet.
+
+With object detection running, the OpenAI planner can choose `view_changed` on a
+contribution or silent look. The existing observations and scheduler do the waiting.
+After 12 seconds of startup, a label needs five consistent frames, a current score
+of at least 0.6, and a 45-second gap since the previous qualifying sighting if any.
+People, pets, screens and common furniture are excluded. The cue expires in 12 seconds,
+requires evidence within four seconds and must follow the wait and latest human speech.
+It can reflect Rex moving his own head. It establishes neither arrival nor identity.
+Timeout skips this step without a generation. Other eligible steps can still run.
+
+The blocked-I/O suite ran 2,807 tests with 14 skips and no failures. Synthetic
+tests cover interruption, flicker, expiry, silence and all 72 ordered tool contracts.
+Offline replay of 431 saved detector samples from four sessions (642 seconds between
+first and last samples in total) yielded two qualifying sightings, both in one session.
+The replay reconstructed consecutive labels by track. It did not verify the objects,
+simulate planner decisions or count actual interruptions.
+[Paid text samples](PROMPT_CACHING.md#december-15-2026) measured ordinary replies only.
+[Robot acceptance](INITIAL_TEST_PROGRAM.md#december-15-companion-checks) remains open.
+
 ## Conversation and shared laughter — December 15
 
 OpenAI lull turns now use the configured planner model on standard service. Rex can ask

@@ -1034,7 +1034,7 @@ class Session:
                 'drive': context.get('drive'),
                 'inspection_directions': context.get('inspection_directions', [])},
             'place': context.get('place'),
-            'room': {'image_attached': bool(images),
+            'room': {'image_attached': bool(images), 'watch_view': getattr(self.state, 'objects', None) is not None,
                      'objects': [t for t in targets if t.get('kind') == 'object'],
                      'visual_memory': [r for r in context.get('visual_memory', []) if r.get('audience') == 'general'][:8],
                      # October 13: Max in Bret's arms was planned as "the cat": the detector says both.
@@ -1066,8 +1066,7 @@ class Session:
             'quiet': {'seconds_since_anyone_spoke': round(now - self.last_trusted_speech_at)
                           if self.last_trusted_speech_at > float('-inf') else None,
                       'lull': now - self.last_trusted_speech_at >= LULL_FRESH_TOPIC_SECONDS,
-                      'meaning': 'lull true: the conversation has died down; open something new rather than '
-                                 'continuing the last thing said.'},
+                      'meaning': 'Elapsed time only. They may still be thinking or taking a breath.'},
             'boundaries': context.get('participation', {}),
             'actual_actions': context.get('action_continuity', {}),
             'pending_question': context.get('pending_question'),
@@ -2468,6 +2467,16 @@ class Session:
                             agency_step = agency.step(self.trace.clock())
                     from . import curiosity
                     while agency_step:
+                        if agency_step['wake']['when'] == 'view_changed':
+                            # A preceding skipped step or an inline plan can bypass the scheduler.
+                            now = self.trace.clock()
+                            since = max(agency.record['beat_since'], self.last_trusted_speech_at)
+                            changes = self.state.present.changes_since(since, now)
+                            if not changes or now-agency.record['beat_since'] > agency_step['wake']['seconds']:
+                                agency_step = None
+                                delivery.status, delivery.medium = 'suppressed', 'none'
+                                return delivery
+                            context['right_now']['newly_in_view'] = changes
                         if (agency_step['kind'] == 'inspect'
                                 and self.trace.clock() - self.last_look_at < RECENT_LOOK_SECONDS):
                             # October 22 (0421a222): "one more peek", "one last look" at the same droid on top
@@ -2704,6 +2713,12 @@ class Session:
                        and len(calls) == 1 and calls[0].name == 'remain_silent' and not generated.strip() else None)
             from .proactive import HUMAN_FLOOR_SECONDS
             quiet = self.trace.clock() - self.last_trusted_speech_at
+            if silence and (agency_step['wake']['when'] == 'view_changed'
+                            or (agency_step.get('unanswered_lines') and not agency_step.get('wonder'))
+                            or (agency_step.get('wonder') and silence == 'no_response_needed')):
+                # A deliberate pause after noticing something or getting no response
+                # is final. Don't pay for a second opinion that pressures him to fill it.
+                silence = None
             if silence == 'no_response_needed' and agency_step.get('overtaken'):
                 # October 22: told to speak, moved-on beats still went silent (7 of 11 in 1072c10a, 2 of 4
                 # in 0421a222). Silence needs a real reason; asked once more, then it stands.
@@ -2715,8 +2730,7 @@ class Session:
                     'one short thing now that follows their latest words, in your own voice.'})))
                 repeated = (self._repeats_recent_line(calls[0])
                             if len(calls) == 1 and not generated.strip() else None)
-            elif ((silence in {'other_addressee', 'background_conversation'} or
-                   silence == 'no_response_needed' and agency_step.get('wonder')) and quiet >= HUMAN_FLOOR_SECONDS):
+            elif silence in {'other_addressee', 'background_conversation'} and quiet >= HUMAN_FLOOR_SECONDS:
                 # October 24 (b5ef657c): the "what if", due after two quiet minutes with the owner alone, was let
                 # go as talk between other people. Nobody talking is a fact of the clock, not a reading of
                 # words; asked once more, then the silence stands.
@@ -2725,7 +2739,7 @@ class Session:
                                 reasoning_effort=getattr(self.brain, 'reasoning_effort', None))
                 calls = generate(replace_snapshot(snapshot, messages=(*snapshot.messages, {'role': 'developer', 'content':
                     f'Nobody has said a word for {round(quiet)} seconds, so nobody is talking to each other now. '
-                    'Do this beat now, in your own voice; silence only if they are clearly busy or upset.'})))
+                    'Reconsider in light of that. If they need time or a change of subject would intrude, stay silent.'})))
                 repeated = (self._repeats_recent_line(calls[0])
                             if len(calls) == 1 and not generated.strip() else None)
             if (not repeated and agency_step and not agency_step.get('wonder') and not agency_step.get('new_thing')

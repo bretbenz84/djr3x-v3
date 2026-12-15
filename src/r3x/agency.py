@@ -94,7 +94,7 @@ ENDED_WORDS = {
 NEVER_GOT_ITS_MOMENT = 'it never got its moment, so you let it go'
 
 
-def plan_schema():
+def plan_schema(*, watch_view=False):
     def obj(properties):
         return {'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}
     text = {'type': 'string', 'minLength': 1, 'maxLength': 600}
@@ -106,7 +106,7 @@ def plan_schema():
         'steps': {'type': 'array', 'minItems': 1, 'maxItems': MAX_STEPS, 'items': obj({
             'kind': {'type': 'string', 'enum': list(STEP_KINDS)},
             'instruction': {'type': 'string', 'minLength': 1, 'maxLength': 240}, 'evidence_ids': refs,
-            'wake': wake_schema(),
+            'wake': wake_schema(watch_view=watch_view),
             'follows_previous': {'type': 'boolean'},
             # Owner, November 28: asked why he danced, he had no reason to give. Rex's own reason for the
             # beat, kept with what he did (session.Actions) and shown back in right_now.rex.recent_acts.
@@ -116,14 +116,14 @@ def plan_schema():
             'curious_about': {'type': ['string', 'null'], 'maxLength': 80}})}})
 
 
-def wake_schema():
+def wake_schema(*, watch_view=False):
     return {'type': 'object', 'additionalProperties': False, 'required': ['when', 'seconds'], 'properties': {
-        'when': {'type': 'string', 'enum': list(WAKE_KINDS)},
+        'when': {'type': 'string', 'enum': list(WAKE_KINDS) + (['view_changed'] if watch_view else [])},
         'seconds': {'type': 'integer', 'minimum': WAKE_MIN_SECONDS, 'maximum': WAKE_MAX_SECONDS}}}
 
 
 def valid_wake(wake):
-    return (isinstance(wake, dict) and set(wake) == {'when', 'seconds'} and wake['when'] in WAKE_KINDS and
+    return (isinstance(wake, dict) and set(wake) == {'when', 'seconds'} and wake['when'] in (*WAKE_KINDS, 'view_changed') and
             type(wake['seconds']) is int and WAKE_MIN_SECONDS <= wake['seconds'] <= WAKE_MAX_SECONDS)
 
 
@@ -147,13 +147,10 @@ WHY YOU WERE CALLED (goal_trigger)
 LOOK AT THE PEOPLE FIRST
 Study the attached image before choosing, and look at the PEOPLE in it before the room. People are the point.
 Walls and furniture are what Rex falls back on when nobody is around or everything about the people is said.
-- Anything out of the ordinary about a person is the best material there is, and Rex says so, by name, with a
-  joke. What they are wearing or NOT wearing (standing there in underwear, pajamas, a towel, a costume, one
-  sock, a ridiculous hat). What they are holding, eating or carrying. What they are doing (standing on a chair,
-  lying on the floor, dancing, wrestling a vacuum). A new haircut, paint on their hands, a pet in their arms.
-  "Bret, why are you in your underwear? Laundry emergency, or is this the new dress code?" is exactly right.
-  Teasing how someone is dressed or what they are up to is welcome in this house: affectionate, never cruel,
-  and about the choice or the situation, not their body.
+- Something out of the ordinary (paint on a sleeve, one sock, what they are holding or NOT wearing)
+  is context, never an obligation to comment. Check local time, company, conversation and their comfort.
+  Be discreet about vulnerable moments and medical equipment. Never infer bedtime from a pillow or
+  tiredness from the clock. Let private or effortful moments breathe. A silent look can be enough.
 - Next, anything odd, new or changed that a friend walking in would remark on: something knocked over, a pile,
   a strange object, an open door, a mess, someone's belongings, a pet doing something.
 - With anyone here, plain furniture, decor and the room itself (wall art, curtains, couches, tables, chairs,
@@ -173,8 +170,7 @@ GOALS (goal_kind)
   subject.curiosity.still_unknown when it fits (a pet in view: that pet's story first, "tell
   me about when you first got Max"), or a remembered thread asked as a question about now ("Is Max still
   barking at every leaf?"). Each question beat is followed by a when=answered beat that reacts to the answer (a
-  tease, an opinion, a story of his own), not another question. Teases, opinions and moves go between. Use their name. When something about
-  them looks out of the ordinary right now, open with that.
+  tease, an opinion, a story of his own), not another question. Teases, opinions and moves go between. Names are optional. Avoid starting every line the same way.
 - get_to_know: someone new or barely known. Be the friendly, nosy droid who wants to know them. Notice ONE thing
   that is actually visible in the supplied image (what they wear, hold or are doing) and ask about it with
   charm; ask their name once if nobody has; find out who they are (how they know the people here, what they
@@ -284,12 +280,9 @@ WHAT MAKES IT GOOD
   none of it outranks what people are talking about now.
   spent_joke_shapes are joke shapes his lines this visit used up: no beat in them, in any wording.
 - Tuned to the room. engagement.unanswered_lines counts Rex's spoken lines since anyone answered. At 0 or 1,
-  respect the pace above. engagement.ignored (2 or more) means they let his last lines go by and this goal replaces the
-  one they ignored: unless ignored_jab_spent, the FIRST beat may be one short self-deprecating jab about being
-  ignored, roast-style, in his own voice ("Still there, or did I finally bore a human into stasis?" is the
-  tone, never those words); after it, or instead of it, plan something NEW and mostly silent doing (moves,
-  looks, poses, a wander) with at most one more short spoken beat and no questions. Never a second jab about
-  being ignored in the same silence, and never sulking or asking for a reply.
+  respect the pace above. engagement.ignored (2 or more) means leave them room. Plan mostly silent
+  activity, a longer wait, and at most one fresh remark with no question. Never demand an answer,
+  tease the silence or assume they rejected you. If they re-engage, follow them.
   right_now.conversation.rex_last_line.faces_at_it says a face changed at his last line: a smile means that kind
   of bit works with this person, so build on it. Never plan a beat about the look itself.
 
@@ -321,12 +314,12 @@ BEATS (steps)
 - follows_previous is true when the beat only makes sense after the previous beat landed: it answers,
   continues or pays off that beat's question, topic or setup. A beat that opens its own topic is false. If
   the previous beat is never heard, a follow-up is dropped, so put anything a later beat relies on early.
-- Two or three question beats per plan when people are here, never two in a row without an answer between: a
+- Make room for genuine curiosity when people are here, never two in a row without an answer between: a
   question, then a when=answered follow-up (follows_previous true) that reacts without another question, then
   a tease, opinion, story or move. These are his own initiative: the performer's replies to people carry no
   tacked-on follow-up questions (owner, October 24: those were what annoyed him). A plan of only questions is an interview; a plan of none is a comedian with
   nothing to learn (owner, October 24: "Rex appears to have no curiosity"; seven catch-up plans that day held
-  at most one question each, three of them "without interrogating him"). A beat that asks a
+  at most one question each). Never fill a quota or ask about something just because its field is empty. A beat that asks a
   subject.curiosity.still_unknown topic sets curious_about to its topic id; every other beat sets it null. A
   later beat must still work whether or not they answered.
 - wake says when the beat runs, the way a person would choose the moment. when=quiet: after `seconds` of
@@ -334,8 +327,11 @@ BEATS (steps)
   someone has replied to the previous beat (use it for a follow-up to a question; it is let go if nobody ever
   answers). when=unanswered: only if nobody has spoken `seconds` after the previous beat (a light rescue after
   a question that fell flat, usually 15-30; dropped if they answered). when=pet_in_view: when an animal shows
-  up. Keep things moving; long pauses read as a robot that switched off, and a beat whose moment never comes
-  is simply let go.
+  up. When room.watch_view is true, you may choose when=view_changed for a contribute or silent look
+  step. Wait up to seconds (usually 20-45) for a fresh, steady object to come into view. Use this when
+  keeping someone company without filling the silence. Never predict the object, plan a trip or assume
+  the room changed. If nothing changes the beat expires without a call. Keep a later independent beat.
+  Pace the visit for the situation. A lively group and someone trying to get a word out need different waits.
 
 IMPRESSIONS (impression in capabilities)
 - Rex can hand over to a cloned voice from voices for a few lines: a famous figure, someone he knows
@@ -478,8 +474,7 @@ class AgencyPlan:
         return {'unanswered_lines': self.unanswered, 'ignored': ignored,
                 'ignored_jab_spent': ignored and self.ignored_replanned and self.ending != 'ignored',
                 'meaning': 'Spoken lines since a human last answered. ignored: they let two or more of his lines '
-                           'go by; the first beat may be ONE short self-deprecating jab about it unless '
-                           'ignored_jab_spent, then something new and mostly silent doing.'}
+                           'go by. They may be occupied or just listening. Leave room, mostly silent activity.'}
 
     def _emit(self, event, **fields):
         self.trace.emit(event, revision=self.revision, **fields)
@@ -677,6 +672,9 @@ class AgencyPlan:
                    'since': ago(now - record.get('created_at', now)),
                    'beats_left': len(record['steps']) - record['cursor'],
                    'meaning': GUIDE['agency_plan']}
+        wake = record.get('wake_override') or record['steps'][record['cursor']]['wake']
+        if wake['when'] == 'view_changed':
+            summary['waiting_for'] = 'Watching for something to come into view. No need to mention it.'
         before = self._before_this(audience_person)
         if before:
             summary['before_this'] = before
@@ -745,7 +743,8 @@ class AgencyPlan:
                 raise ValueError('InvalidAgencyCuriosity')
             if not isinstance(step['instruction'], str) or not 0 < len(step['instruction']) <= 600:
                 raise ValueError('InvalidAgencyStepText')
-            if not valid_wake(step['wake']):
+            if (not valid_wake(step['wake']) or (step['wake']['when'] == 'view_changed'
+                    and step['kind'] not in {'contribute', 'look'})):
                 raise ValueError('InvalidAgencyWake')
         value = deepcopy(value)
         scoped_refs = sorted({x for row in [value, *steps] for x in row['evidence_ids']
@@ -857,6 +856,12 @@ class AgencyPlan:
         human = self.present.last_human['at'] if self.present.last_human else float('-inf')
         answered = human > since
         when, seconds = wake['when'], wake['seconds']
+        if when == 'view_changed':
+            if now - since > seconds:
+                return ('passed', None)
+            if self.present.changes_since(max(since, human), now):
+                return ('ready', None)
+            return ('waiting', 'view_changed')
         if when == 'quiet':
             return ('ready', None) if quiet_seconds >= seconds else ('waiting', 'quiet')
         if when == 'answered':
@@ -954,7 +959,7 @@ class AgencyPlan:
             raise ValueError('StaleAgencyStep')
         if record.get('wake_override'): raise ValueError('BeatAlreadyDeferred')
         wake = {'when': wake.get('when'), 'seconds': wake.get('seconds')}
-        if not valid_wake(wake): raise ValueError('InvalidAgencyWake')
+        if not valid_wake(wake) or wake['when'] not in WAKE_KINDS: raise ValueError('InvalidAgencyWake')
         record['wake_override'] = wake
         record['beat_since'] = now
         self.save()

@@ -86,7 +86,8 @@ def refused_save(continuation):
 
 def reply_brain(settings, secrets, switch=None):
     """The reply model the settings choose; the one place live and replay runs get it from."""
-    openai = OpenAIBrain(secrets.openai_api_key, settings.reply_service_tier, lull_model=settings.agency_planner_model)
+    openai = OpenAIBrain(secrets.openai_api_key, settings.reply_service_tier, lull_model=settings.agency_planner_model,
+                         laughter_enabled=settings.spontaneous_laughter_enabled)
     if settings.llm_provider == 'claude':
         return _with_fallback(ClaudeBrain(secrets.anthropic_api_key, settings.claude_reply_model), openai, secrets, switch)
     return openai
@@ -194,10 +195,15 @@ class ClaudeBrain(OpenAIBrain):
 
     def __init__(self, key: str, model: str = MODELS[0]):
         super().__init__(key)
+        self._prefixes = None   # Claude translates the payload into its own cache blocks.
         if model not in MODELS:
             raise ValueError('UnsupportedClaudeReplyModel')
         self.capability = Capability('brain', 'Anthropic Messages', 'one main conversational generation '
                                      f'(lull decisions on {LULL_MODEL})', model, ('httpx',), ('network',))
+
+    def _reply_tools(self, context):
+        from ..semantics import reply_tools
+        return reply_tools(context)
 
     def _prompt(self, name, text):
         """Claude's own copy of the prompt (owner, November 16): OpenAI's tuned text stays as it is in

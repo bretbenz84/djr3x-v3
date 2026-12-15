@@ -80,7 +80,9 @@ class Objects:
                 match=matches[0][1] if matches and matches[0][0]>.3 and (len(matches)==1 or matches[0][0]-matches[1][0]>.1) else None
                 if match:old.remove(match)
                 row={**d,'target_id':match['target_id'] if match else 'object-'+uuid4().hex,'at':frame.at,
-                     'samples':match['samples']+1 if match else 1}
+                     'samples':match['samples']+1 if match else 1,
+                     # A track can keep its id while the detector changes its mind.
+                     'label_samples':match['label_samples']+1 if match and match['label']==d['label'] else 1}
                 rows.append(row)
             appeared=any(r['samples']==2 for r in rows)
             self.rows,self.frame=describe_positions(rows),frame

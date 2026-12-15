@@ -192,8 +192,8 @@ class AdapterTests(unittest.TestCase):
         self.assertFalse(payload["store"])
         self.assertEqual(payload["input"][0]["content"], "original")
         # October 23: the same static tools on every reply request keep the cached prefix; none offered.
-        from r3x.semantics import TOOLS
-        self.assertEqual((payload["tools"], payload["tool_choice"]), (list(TOOLS), "none"))
+        from r3x.adapters.openai_tools import catalog
+        self.assertEqual((payload["tools"], payload["tool_choice"]), (list(catalog(False)), "none"))
         self.assertEqual(payload["prompt_cache_key"], "r3x-reply")
         self.assertTrue(response.closed)
 

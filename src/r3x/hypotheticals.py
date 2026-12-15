@@ -22,13 +22,16 @@ QUIET_SECONDS = 45.      # Owner, October 23: nobody talking, Rex included, this
 OPEN_SECONDS = 180.      # A reply this soon after it may take it up.
 ASKED_BEFORE = 12        # Recent heard questions offered as spent.
 
-INSTRUCTION = ('The room has gone quiet for a while. Spark it with ONE short, imaginative "what if" for the people '
+INSTRUCTION = ('The room has gone quiet. First check whether a question belongs here. If they are catching their '
+    'breath, speaking with difficulty, thinking, busy, upset or talking to others, or a new topic would '
+    'interrupt their story, use remain_silent. Otherwise pick up a detail from this visit if it fits. '
+    'Try ONE short, imaginative "what if" for the people '
     'here, the way a friend says "Do you ever think about...": a fun hypothetical about the world, people or droids, '
     'or one of their interests given a twist when you know one. One or two sentences ending in the question, and stop '
     'at the question mark: no punchline, example or answer of your own after it, and no second question. Vary how it '
     'opens. Light, '
     'never grim: nothing about death, illness, disasters, politics or their private lives, and nothing in '
-    'hypotheticals.asked_before. Use remain_silent only when they are clearly busy, upset or talking to each other.')
+    'hypotheticals.asked_before.')
 
 
 def record(conn, person_id, text, now):

@@ -62,11 +62,12 @@ class QuietRoomTests(QuietStretchFixture):
         self.assertEqual([r['text'] for r in self.store.rows('SELECT text FROM hypotheticals_asked')], [LOTTERY])
         self.assertLess(self.session.proactive_hold_until, self.trace.at)
 
-    def test_a_what_if_let_go_for_no_reason_is_asked_once_more(self):
+    def test_a_deliberate_pause_is_final_even_when_room_is_quiet(self):
         self.setup_owner(); self.script('no_response_needed', LOTTERY)
         self.tick(100)
         self.tick(self.trace.at + 46)
-        self.assertEqual([r['text'] for r in self.store.rows('SELECT text FROM hypotheticals_asked')], [LOTTERY])
+        self.assertEqual(len(self.wonders()), 1)
+        self.assertFalse(self.store.rows('SELECT text FROM hypotheticals_asked'))
 
     def test_still_let_go_it_holds_nothing_and_keeps_the_plans_own_follow_up(self):
         self.setup_owner(); self.script('other_addressee', 'other_addressee')

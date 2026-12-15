@@ -68,3 +68,18 @@ class ObjectTests(unittest.TestCase):
         clock[0]+=9.;update('later')
         self.assertEqual(observer.snapshot(),())
         with self.assertRaisesRegex(ValueError,'ObjectTargetExpired'):observer.inspect(dog)
+
+    def test_a_label_flip_on_an_old_track_needs_five_consistent_frames_to_wake(self):
+        from r3x.present import Present
+        present = Present()
+        now = 100
+        detection = dict(label='cup', box=[.1,.1,.2,.2], score=.95)
+        detector = SimpleNamespace(capability=Capability('test','fake','test',None,()), detect=lambda f:[detection])
+        objects = Objects(SimpleNamespace(session_id='s'), detector, clock=lambda:now)
+        for now in range(100, 121):
+            if now >= 116:
+                detection['label'] = 'bottle'
+            objects.observe(Frame(str(now), 'fake', 's', now, 2, 2, bytes(12)))
+            present.saw_things(objects.snapshot(), now)
+            changes = present.changes_since(100, now)
+            self.assertEqual([c['label'] for c in changes], ['bottle'] if now == 120 else [])

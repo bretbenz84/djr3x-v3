@@ -59,6 +59,10 @@ NEWCOMER_SEEN_SECONDS = 20.
 NEWCOMER_AFTER_SECONDS = 60.
 NEWCOMER_FRAME_GAP = 1.     # A longer gap between stranger views adds only this much.
 # A detector drops and relabels animals (dog, cat, nothing) from one frame to the next.
+# Screens show moving faces, and furniture does not move: its box only shifts with the detector.
+# Replay of 278 sessions, December 12: 4 of 72 glances were at a couch that "moved".
+BACKGROUND_LABELS = frozenset({'person', 'tv', 'laptop', 'couch', 'chair', 'bed', 'bench', 'dining table', 'potted plant',
+                     'refrigerator', 'oven', 'microwave', 'sink', 'toilet'})
 PET_LABELS = frozenset({'dog', 'cat'})
 PET_RECALL_SECONDS = 10.    # A pet seen this recently is still targetable between detections.
 PET_GAP_SECONDS = 4.        # Dropouts shorter than this are the same sighting.
@@ -72,6 +76,9 @@ THINGS_KEPT = 8             # Recently seen object labels kept for the picture.
 # on end. A thing joins the picture only once the detector has seen it this many looks running
 # (about seven seconds); pets keep their own, separate path.
 STEADY_SAMPLES = 5
+# Changes are about the view, never proof that something just entered the room.
+VIEW_GAP = 45.   # A brief occlusion or a lost track must not reannounce the object.
+VIEW_FRESH = 12. # Let an interruption or a human turn overtake it.
 # October 14 live run (e1f8b2c6): with only his last line in the picture, Rex owned one clock
 # mistake four times in five minutes. His last few heard lines are kept as "already said".
 RECENT_LINES = 6
@@ -110,7 +117,7 @@ def quiet_meaning(seconds):
     if seconds < 3: return 'conversation is active'
     if seconds < 10: return 'a short pause: people may still be thinking'
     if seconds < 45: return 'a lull'
-    if seconds < 180: return 'a long quiet stretch: the last topic has gone cold'
+    if seconds < 180: return 'a long quiet stretch'
     return 'nobody has talked for minutes'
 
 
@@ -244,6 +251,9 @@ class Present:
         self.audience_seen = None        # (person_id, at): last evidenced private audience.
         self.company_at = float('-inf')  # When more than one person was last in evidence.
         self.pets = Pets()
+        self.view_started = None
+        self.view_changes = deque(maxlen=4)
+        self.steady_at = {}  # label -> last steady detection, independent of picture eviction.
         self.things = {}         # label -> {'at', 'position'} for recently seen objects.
         self.last_human = None   # {'person_id', 'at'}
         self.last_rex = None     # {'text', 'at', 'question', 'own_initiative'}
@@ -477,15 +487,36 @@ class Present:
         ranking phrase "only detected object of this category" was reaching every prompt)."""
         with self.lock:
             self.pets.observe(rows, now)
+            if self.view_started is None:
+                self.view_started = now
+            self.steady_at = {k:v for k,v in self.steady_at.items() if now-v <= VIEW_GAP}
             for row in rows:
                 if row.get('recently_seen') or not row.get('label') or row['label'] in PET_LABELS:
                     continue
                 if (row.get('samples') or 0) < STEADY_SAMPLES and row['label'] not in self.things:
                     continue   # A flicker is not a thing in the room yet.
-                self.things[row['label']] = {'at': row.get('at', now), 'position': across_view(row)}
+                label, at = row['label'], row.get('at', now)
+                previous = self.things.get(label)
+                if previous and at <= previous['at']:
+                    continue
+                if (label not in BACKGROUND_LABELS and row.get('score', 1.) >= .6
+                        and (row.get('label_samples', row.get('samples')) or 0) >= STEADY_SAMPLES
+                        and 0 <= now-at <= 4):
+                    last = self.steady_at.get(label, float('-inf'))
+                    if at-self.view_started >= VIEW_FRESH and at-last >= VIEW_GAP:
+                        self.view_changes.append((at, label))
+                    self.steady_at[label] = at
+                self.things[label] = {'at': at, 'position': across_view(row)}
             while len(self.things) > THINGS_KEPT:
                 oldest = min(self.things, key=lambda k: self.things[k]['at'])
                 self.things.pop(oldest)
+
+    def changes_since(self, since, now):
+        """Only a fresh, steady observation can wake a waiting plan. No person inference."""
+        with self.lock:
+            return [{'label': label, 'noticed': ago(now-at), 'where': self.things[label]['position']}
+                    for at, label in self.view_changes if since < at <= now and now-at <= VIEW_FRESH
+                    and label in self.things and 0 <= now-self.steady_at.get(label, float('-inf')) <= 4]
 
     def pet_arrival(self, session_id, now, speech_marker, faces=()):
         with self.lock:
@@ -597,8 +628,7 @@ class Present:
                                                'the next point with a comeback or simply carry on.')
             if self.unanswered:
                 conversation['unanswered_lines'] = (f'{self.unanswered} of his own lines in a row went unanswered: '
-                                                    'people are busy or not in the mood to chat. One light '
-                                                    'self-deprecating jab about it is fair, once; never sulking.')
+                                                    'they may be occupied or listening. Give them space.')
             earlier = list(self.recent_rex)[:-1] if self.last_rex else list(self.recent_rex)
             if earlier:
                 conversation['his_earlier_lines'] = {
@@ -617,6 +647,9 @@ class Present:
                 calendar = calendar_note(wall.date())   # Owner, November 27: holidays near today.
                 if calendar:
                     picture['calendar'] = calendar
+            changes = self.changes_since(self.view_started or 0, now)
+            if changes:
+                picture['newly_in_view'] = changes
             new = self.someone_new(now)
             if new:
                 picture['someone_new'] = new

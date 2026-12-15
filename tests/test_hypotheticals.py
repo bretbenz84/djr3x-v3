@@ -99,12 +99,11 @@ class QuietStretchTests(QuietStretchFixture):
         self.assertFalse([r for r in self.trace.rows if r['event'] == 'agency_question_stacked'])
 
     def test_let_go_in_silence_it_is_not_recorded_or_asked_again_that_stretch(self):
-        # October 24 (b5ef657c): let go without a reason, it is asked once more; then the silence stands.
-        self.setup_owner(wonder_lines=(None, None))
+        self.setup_owner(wonder_lines=(None,))
         self.tick(100)
         self.tick(self.trace.at + 46)
         self.tick(self.trace.at + 60)
-        self.assertEqual(len(self.wonders()), 2)
+        self.assertEqual(len(self.wonders()), 1)
         self.assertEqual(self.store.rows('SELECT * FROM hypotheticals_asked'), [])
 
     def test_a_reply_soon_after_can_take_it_up(self):

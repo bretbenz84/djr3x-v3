@@ -27,11 +27,12 @@ sys.path.insert(0, str(ROOT))
 import httpx
 
 from r3x.adapters.hosted import PERSONA
+from r3x.adapters.openai_tools import catalog
 from r3x.output import Phrases
-from r3x.semantics import TOOLS
 from r3x.settings import Secrets
 from r3x.tool_text import TextField
 
+TOOLS = catalog(False)
 MODEL, PACE = 'gpt-6-luna', 4.
 NO_REASONING = ('gpt-4',)   # Non-reasoning families reject the reasoning parameter.
 HUMAN_TOOLS = sorted(d['name'] for d in TOOLS if d['name'] not in {'wait_for', 'revise_agency_plan', 'describe_view'})

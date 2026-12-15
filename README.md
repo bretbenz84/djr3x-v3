@@ -66,7 +66,10 @@ running.
   stranger, go look at something interesting in the room, or liven up a quiet moment.
 - He's curious about people and pets, asks them about their lives now and then, and remembers the
   answers.
-- If you ignore him he moves on, usually with a joke at his own expense.
+- A pause can mean someone is still thinking. Rex can leave room for them. With object detection
+  running, his OpenAI planner can also wait for something to come into view. He might glance over,
+  say something if it fits, or keep it to himself. [Live listening checks](docs/INITIAL_TEST_PROGRAM.md#december-15-companion-checks)
+  are pending.
 - He has tastes of his own. Mention camping and he lets you know what he thinks of sleeping on the ground;
   ask why and he explains. He keeps his opinion out of it when someone is upset or the talk is between
   other people. With the daily reflection switched on (`reflection_enabled`, a few cents a day), he can

@@ -733,6 +733,10 @@ def grounded_tools(context):
             # spoke, like letting go: a beat nobody has talked over still has its planned moment.
             if not context['agency_step'].get('deferred'):
                 names = names | {'wait_for'}
+        if ((context['agency_step'].get('wake') or {}).get('when') == 'view_changed'
+                or (context['agency_step']['kind'] in {'contribute', 'gesture'}
+                    and context['agency_step'].get('unanswered_lines', 0) > 0)):
+            names.add('remain_silent')
         if context['agency_step'].get('wonder'):
             names = names | {'remain_silent'}   # A "what if" after a long quiet may be let go: they are busy or upset.
         if context['agency_step'].get('lived'):
@@ -977,6 +981,9 @@ def ground(name, args, offered):
         return value
     if not isinstance(args, dict):
         raise ValueError('ToolFieldsMismatch')
+    if name in LAUGH_REPLIES and 'if_they_laugh' not in definition['parameters']['properties']:
+        # The installed OpenAI schema stays stable when the turn cannot arm a laugh.
+        args = {k:v for k,v in args.items() if k != 'if_they_laugh'}
     return apply(definition['parameters'], args)
 
 

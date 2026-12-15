@@ -120,3 +120,82 @@ class WakeTests(memory_tests.MemoryFixture):
         self.assertEqual(finished[0]['revision_reason'], 'moment_passed')
         self.assertNotIn('Rule on the late hour.', self.instructions())
         self.assertIn('Opine about midnight projects.', self.instructions())
+
+
+class ViewWaitTests(memory_tests.MemoryFixture):
+    setup_owner = WakeTests.setup_owner
+    tick = WakeTests.tick
+    reply_from_someone = WakeTests.reply_from_someone
+
+    def start_watch(self, seconds=35):
+        self.setup_owner([beat('Notice a change if it matters.', 'view_changed', seconds),
+                          beat('Leave time to answer.', 'answered', 5)])
+        self.rows = []
+        self.state.objects = SimpleNamespace(snapshot=lambda **kwargs: self.rows)
+        self.tick(100)
+        self.assertTrue(self.planner.requests[0]['room']['watch_view'])
+        self.assertFalse(self.executor.snapshots)
+
+    def observe(self, label, at, samples=6, **extra):
+        self.rows = [dict(label=label, at=at, samples=samples, box=[.12, .4, .1, .1], **extra)]
+        self.tick(at)
+
+    def test_a_new_sighting_wakes_once_and_can_be_kept_to_himself(self):
+        self.start_watch()
+        self.observe('cup', 103)   # startup view
+        self.observe('bottle', 113, samples=1)
+        self.observe('couch', 113.3)
+        self.observe('bottle', 113.6, score=.32)
+        self.observe('person', 114)
+        self.observe('book', 115, recently_seen=True)
+        self.assertFalse(self.executor.snapshots)
+        self.executor.choose = lambda *_: iter([ToolCall('s', 'remain_silent', {'reason':'no_response_needed'})])
+        self.observe('bottle', 117)
+        self.tick(119)
+        self.assertEqual(len(self.executor.snapshots), 1)
+        context = self.executor.snapshots[0].context
+        self.assertEqual(context['right_now']['newly_in_view'],
+                         [{'label':'bottle', 'noticed':'just now', 'where':'on his left'}])
+        self.assertIn('remain_silent', {t['name'] for t in grounded_tools(context)})
+        self.assertFalse([r for r in self.trace.rows if r['event'] in ('phrase_completed','turn_failed')])
+        self.assertEqual(self.state.agency.record['outcomes'][0]['status'], 'skipped')
+        self.assertEqual(self.state.agency.unanswered, 0)
+
+    def test_human_floor_then_change_overtaken_by_speech(self):
+        self.start_watch()
+        self.reply_from_someone(114)
+        self.observe('bottle', 115)
+        self.assertFalse(self.executor.snapshots)
+        self.reply_from_someone(116)
+        self.observe('bottle', 123)
+        self.assertFalse(self.executor.snapshots)
+        self.observe('book', 124)
+        self.assertEqual(len(self.executor.snapshots), 1)
+        self.assertEqual([c['label'] for c in self.executor.snapshots[0].context['right_now']['newly_in_view']], ['book'])
+
+    def test_timeout_never_generates_an_answer_to_nothing(self):
+        self.start_watch(18)
+        self.tick(119)
+        self.assertFalse(self.executor.snapshots)
+        self.assertEqual(self.state.agency.record['outcomes'][0]['revision_reason'], 'moment_passed')
+
+    def test_obsolete_sighting_cannot_start_a_late_reply(self):
+        self.start_watch()
+        self.state.present.saw_things([dict(label='cup', samples=5, at=115)], 115)
+        self.tick(124)
+        self.assertFalse(self.executor.snapshots)
+        self.assertNotIn('newly_in_view', self.state.present.describe(124))
+
+    def test_wait_schema_only_offered_with_observations(self):
+        from r3x.agency import plan_schema
+        for watch in (True, False):
+            schema = plan_schema(watch_view=watch)
+            wake = schema['properties']['steps']['items']['properties']['wake']
+            self.assertEqual('view_changed' in wake['properties']['when']['enum'], watch)
+
+    def test_short_occlusion_is_ignored_but_a_steady_return_can_wake(self):
+        from r3x.present import Present
+        present = Present()
+        for at, samples in [(100, 5), (117, 5), (170, 1), (177, 5)]:
+            present.saw_things([dict(label='cup', samples=samples, at=at)], at)
+            self.assertEqual(bool(present.changes_since(100, at)), at == 177)

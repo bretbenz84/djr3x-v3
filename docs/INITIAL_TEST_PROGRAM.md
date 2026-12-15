@@ -1,5 +1,30 @@
 # Initial test program and acceptance plan
 
+### December 15 companion checks
+
+For the next supervised robot run, use ordinary conversation and note times for later review.
+No exact line is required. A quiet choice and a missed signal sound alike, so check the trace.
+
+1. Tell Rex a story with an unusual detail. Leave him an opening, correct one assumption,
+   then finish the story. Listen for a specific reaction, room to answer and evidence the
+   correction changed his reply. Try a dry tease and then a serious change of subject.
+2. Pause mid-thought, finish later, then let a completed topic sit for 45 seconds. See
+   whether he allows time to breathe and avoids an unrelated question or commentary
+   about the silence. Try again with company and check that private details stay private.
+3. Ask where he hears you from, move to another side and ask again. Compare the words
+   with direction evidence. Include an ambiguous sample where uncertainty is appropriate.
+4. If the planner chooses `view_changed` (see `agency_beat_waiting`), bring a distinct
+   object into view for several seconds. Try a second wait without a change and another
+   interrupted by speech. Look for a relevant response, glance or deliberate pass, no
+   repeated announcements. Mark this untested if the planner never chooses the wait.
+5. Laugh back after Rex laughs, build it, then speak. Check audible escalation, easing off,
+   and whether speech wins. Compare detector events and delivered audio before drawing
+   conclusions about why he did or did not join in.
+
+Compare request-to-first-output with first audible speech, interruptions and playback
+underruns. Check per-model receipts and [prompt measurements](PROMPT_CACHING.md#december-15-2026).
+The text probe did not exercise the microphone, camera, planner, laughter detector or voice.
+
 ### December 14 shared laughter
 
 [Shared laughter](SPONTANEOUS_LAUGHTER.md) has a blocked-I/O session test with a streamed

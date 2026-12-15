@@ -90,3 +90,36 @@ produces one uncached call.
   historical baseline comparison is no longer exact.
 - Live conversation has not been rerun on this change. The hosted semantic suites were
   rerun on September 19; results are in [persona consolidation](PERSONA_REWRITE.md).
+
+## December 15, 2026
+
+OpenAI replies now use a shorter character prompt and shorter descriptions for verbose
+tools and repeated fields. The ordered JSON contracts, identifier grounding and allowed
+subsets are preserved. With shared laughter installed, the two reply schemas keep
+`if_they_laugh` across requests. On an ineligible turn Rex is asked to leave it null
+and local grounding discards any value. Claude keeps its own tool descriptions.
+
+The report groups `model_usage` receipts by model under `tokens_by_model`. A receipt with
+an explicit zero cached count contributes to `zero_cache_reads`. Separately,
+`reply_prefix_changes` compares OpenAI requests with the last request on that model.
+It records the earliest difference among tools, instructions, static context plus
+lasting memory, and history. It excludes the current notes and continuation. Neither
+the local comparison nor the routing key proves that the provider served a cache hit.
+
+### Synthetic text measurements
+
+Nine fictional prompts per run on Luna Fast, low reasoning, one reply tool required,
+same padded synthetic history, no images, shared laughter off. The baseline came from
+the earlier model comparison. Each row drops the first request. All eight remaining
+requests in each run reported cache reads. Times in seconds are median / slowest.
+
+| Run | Median input tokens | First output delta | First speakable phrase | Complete |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier | 69,310 | 0.643 / 1.071 | 0.815 / 1.093 | 1.125 / 1.434 |
+| Shorter prompt | 56,063 | 0.904 / 1.399 | 0.992 / 1.614 | 1.523 / 2.037 |
+| Revised voice reminder | 56,127 | 0.598 / 1.193 | 0.677 / 1.404 | 1.159 / 1.735 |
+
+The final run reused cached input even on its first request. Input was about 19% smaller.
+These small sequential runs cannot establish a latency improvement or predict monthly
+spend. A few lines still sounded generic. Neither the pace of spoken replies nor the
+quality of proactive conversation has been accepted on hardware.

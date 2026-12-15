@@ -53,6 +53,7 @@ def report(path: Path) -> dict:
     images,image_bytes = 0,0
     observation_receipts = Counter()
     token_usage = Counter()
+    by_model, prefixes = {}, {}
     tools_proposed = Counter()
     primary,continuations,underruns = 0,0,0
     directions = Counter()
@@ -86,9 +87,16 @@ def report(path: Path) -> dict:
             primary += row.get("primary_calls",1)
             continuations += int(row.get("purpose")=="tool_result_continuation")
         if row["event"]=="tool_proposed":tools_proposed[row.get("name","unknown")] += 1
+        if row["event"]=="reply_prefix":
+            prefixes.setdefault(row['model'], Counter())[row['change']] += 1
         if row["event"]=="model_usage":
+            usage = by_model.setdefault(row.get('model') or 'unknown', Counter())
+            usage['receipts'] += 1
+            if 'cached_tokens' in row and not row['cached_tokens']:
+                usage['zero_cache_reads'] += 1
             for key in ("input_tokens","cached_tokens","cache_write_tokens","output_tokens","reasoning_tokens","total_tokens"):
                 token_usage[key]+=row.get(key,0)
+                usage[key]+=row.get(key,0)
         if row["event"]=="observation_delivered":observation_receipts[row["kind"]]+=1
         if row["event"]=="observation_refresh" and row.get("outcome")=="failed":
             failures.append({k:row[k] for k in ("event","source","error_type") if k in row})
@@ -132,6 +140,7 @@ def report(path: Path) -> dict:
             "conversation_intentions": {"transitions":dict(intent_transitions), "rejections":dict(intent_rejections)},
             "model_calls_by_model":dict(model_names),"agency_step_outcomes":dict(agency_steps),
             "model_calls_by_purpose":dict(purposes),"scene_image_inputs":images,"scene_image_bytes":image_bytes,
+            "tokens_by_model":by_model, "reply_prefix_changes":prefixes,
             "observation_deliveries":dict(observation_receipts),"reported_model_tokens":dict(token_usage),"tools_proposed":dict(tools_proposed),
             "proactive_outcomes":[{'kind':key[0],'status':key[1],'medium':key[2],
                                     'heard_complete_phrases':key[3],'count':count}

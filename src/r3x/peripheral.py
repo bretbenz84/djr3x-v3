@@ -6,7 +6,7 @@ from threading import Lock
 
 from .drive_space import image_bearing, neck_pulse, NECK_PULSES_PER_DEG
 from .faces import PERSON_MIN_PX, VISIBLE_FACE_MAX_AGE
-from .present import PET_LABELS
+from .present import BACKGROUND_LABELS, PET_LABELS
 
 # The existing face and object workers sample about every .5 and 1.5 seconds.
 OBJECT_AGE = 2.25
@@ -15,10 +15,6 @@ MOTION_DEG = 9.         # Larger than small idle sway and detector jitter.
 GLANCE_DEG = 22.        # A glance toward something, never a promise to centre it.
 COOLDOWN = 12.
 HABITUATION = 60.
-# Screens show moving faces, and furniture does not move: its box only shifts with the detector.
-# Replay of 278 sessions, December 12: 4 of 72 glances were at a couch that "moved".
-IGNORED = frozenset({'person', 'tv', 'laptop', 'couch', 'chair', 'bed', 'bench', 'dining table', 'potted plant',
-                     'refrigerator', 'oven', 'microwave', 'sink', 'toilet'})
 NOTICED_SECONDS = 120.   # How long a glance stays in his sense of the moment.
 
 
@@ -90,7 +86,7 @@ class PeripheralAttention:
                     if face and row.get('face_width_px') is not None and row['face_width_px'] < PERSON_MIN_PX:
                         continue
                     label = 'face' if face else row.get('label')
-                    if not face and (not label or label in IGNORED or row.get('score', 0.) < .6):
+                    if not face and (not label or label in BACKGROUND_LABELS or row.get('score', 0.) < .6):
                         continue
                     bearing, y = image_bearing(box, neck_deg), box[1] + box[3]/2
                     track = row.get('track_id' if face else 'target_id')

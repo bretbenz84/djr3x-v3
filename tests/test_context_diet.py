@@ -204,3 +204,65 @@ class LastingMemoryTests(memory_tests.MemoryFixture):
         self.assertNotIn('episodes', rest['personal_memory'])
         self.assertEqual(split_memory({'personal_memory': {'person_id': None}})[1], '')
         self.assertEqual(split_memory({})[1], '')
+
+
+class StableCatalogTests(unittest.TestCase):
+    def test_every_ordered_schema_survives_compression(self):
+        from r3x.adapters.openai_tools import catalog
+        from r3x.semantics import reply_tools
+
+        def contract(obj):
+            if isinstance(obj, dict):
+                return [(k, contract(v)) for k, v in obj.items()
+                        if k != 'description' or not isinstance(v, str)]
+            if isinstance(obj, (tuple, list)):
+                return list(map(contract, obj))
+            return obj
+
+        for enabled in (True, False):
+            original = reply_tools({'shared_laughter': enabled})
+            full = json.dumps(original)
+            compact = catalog(enabled)
+            self.assertEqual(contract(original), contract(compact))
+            self.assertLess(len(json.dumps(compact)), .85 * len(full))
+            self.assertEqual(json.dumps(original), full)
+
+    def test_installed_shared_laughter_keeps_tools_stable_but_permission_is_per_turn(self):
+        from r3x.adapters.claude import reply_brain
+        from r3x.settings import Settings, Secrets
+        from r3x.semantics import ground, grounded_tools
+        brain = reply_brain(Settings(spontaneous_laughter_enabled=True), Secrets(openai_api_key='fixture'))
+        requests = []
+        for active, enabled in ((True, True), (False, True), (False, False)):
+            brain.client = Client(Response([{'type':'response.completed'}]))
+            ctx = {'attention':{'vision':{'targets':[]}}, 'gesture_enabled':True, 'shared_laughter':active, 'source_turn_id':'t'}
+            snap = Snapshot('s', 't', 0, ({'role':'user', 'content':'Hello'},), context=ctx, tools_enabled=enabled)
+            list(brain.reply(snap, Cancellation()))
+            payload = brain.client.calls[0][1]['json']
+            requests.append(json.dumps(payload['tools']))
+            if enabled:
+                args = ground('respond_with_gesture', {'if_they_laugh':'laugh_along'}, grounded_tools(ctx))
+                self.assertEqual('if_they_laugh' in args, active)
+            else:
+                self.assertEqual(payload['tool_choice'], 'none')
+        self.assertEqual(len(set(requests)), 1)
+
+    def test_local_prefix_comparison_is_separate_from_receipts(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from r3x.adapters.openai_tools import prefix_stats
+        from r3x.trace import report
+        previous, rows = {}, []
+        for model, history in [('a', ['private']), ('b', []), ('a', ['private', 'more']), ('a', ['new'])]:
+            payload = dict(model=model, tools=[], instructions='fixed')
+            rows.append(dict(event='reply_prefix', model=model, **prefix_stats(previous, payload, [], history)))
+        self.assertNotIn('private', json.dumps(rows))
+        rows.append(dict(event='model_usage', model='a', input_tokens=15, cached_tokens=0))
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'trace'
+            path.write_text('\n'.join(map(json.dumps, rows)))
+            summary = report(path)
+        self.assertEqual(summary['reply_prefix_changes']['a'],
+                         dict(first_request=1, history_extended=1, history_replaced=1))
+        self.assertEqual(summary['tokens_by_model']['a']['zero_cache_reads'], 1)
+        self.assertNotIn('b', summary['tokens_by_model'])

@@ -6,6 +6,15 @@ and [operations guide](docs/CORE_OPERATIONS.md). Live microphone/speaker/camera 
 held-out group acceptance remain open. Requirements, proposed future work, and
 unmeasured thresholds are distinguished below; the full robot is outside this build.
 
+### Conversation during a pause
+
+The planner can choose a bounded wait for a change in view on an existing goal. The local
+scheduler checks for fresh evidence and the usual opportunity to participate. It cannot
+choose the words, assign identity or authorize movement. The conversation owner may let
+the moment pass. Elapsed silence alone says nothing about the person's wishes. Ordinary
+replies retain all available senses and one primary generation. See the [December 15
+checks](docs/INITIAL_TEST_PROGRAM.md#december-15-companion-checks).
+
 ## Decision status
 
 | Status | Decision |
