@@ -6,6 +6,26 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Requested jokes — December 15
+
+The background comedy writer, pending batches and separate feedback calls are retired.
+With the OpenAI writer enabled, the conversation model can select `tell_joke` for a human
+request. The session calls `gpt-6.2-sol` at Fast once with the request, up to six preceding
+exchanges in the same audience scope (400 characters per message) and premises to avoid.
+The brief omits developer messages, profiles, images and tool receipts. The output owner
+plays Sol's words directly. Only a completed joke is eligible for a told record or a
+shared laugh. On failure the reply model gets a rejection. Roasts keep the configured
+planner model and reply tier. Existing callbacks remain available. The primary model's
+`note_bit` can keep a landed private premise for later without a separate writer.
+
+The full offline run covered 2,804 tests with 14 skips and no failures. All 35 focused
+joke and laughter checks passed, including two added during the full run for a follow-up
+request and interrupted playback. One paid fictional two-turn run with simulated audio
+verified Luna Fast on each turn,
+no writer for ordinary chat, and a single Sol Fast request (479 input and 56 output
+tokens) after "Got any jokes about that?". The line used the parrot and doorbell from
+the previous turn. Real audio, latency on the robot and humor quality still need listening.
+
 ## Morning follow-up — December 15
 
 The offline suite ran 2,812 tests with 14 skips and no failures. All 209 focused
@@ -27,7 +47,7 @@ checks passed with the final wording. No hardware was operated.
 ## Companion behavior — December 15
 
 OpenAI reply and planning prompts now favor a specific reaction, a personal thread or
-room to finish. Prepared jokes are optional. The 45-second thought experiment still
+room to finish. The later on-demand change above retired prepared jokes. The 45-second thought experiment still
 gets an opportunity. A deliberate `no_response_needed` ends it without a second request.
 A claim of ongoing background talk can still be reconsidered against elapsed quiet.
 
@@ -1115,7 +1135,7 @@ record, office talk or showbiz talk, against a sixth before November 10.
   past and treating the talk as his act). One change: a song someone asks for is the music tool (November 18).
   Claude's copy in `adapters/claude_prompt.py` is untouched; the operating rules and tools after the character
   keep everything added since.
-- **Writer's room:** with `llm_provider = "openai"` and `joke_writer_enabled` (default on), `gpt-5.6-terra`
+- **Writer's room (historical, superseded December 15):** with `llm_provider = "openai"` and `joke_writer_enabled` (default on), `gpt-5.6-terra`
   writes two or three joke angles and `gpt-6-luna` may use one on its next line (`joke_material`,
   `used_material`). At most every 45 s and 30 calls an hour, never in front of a reply, not in sentry mode
   or a game. On Claude there is no writer.

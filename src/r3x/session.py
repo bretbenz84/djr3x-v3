@@ -406,9 +406,10 @@ class Session:
         self.last_trusted_speech_at = float("-inf")
         self.resolved_audio_at = float("-inf")
         self.motion_committed = False  # Wheels were handed a plan in the current turn.
-        self.joke_room = None    # jokes.JokeRoom: optional material written beside the conversation.
+        self.human_turns = 0  # Arrival retries expire on the next trusted human turn.
+        self.joke_writer = None  # Only invoked for an explicit request.
         self.tastes_enabled = True   # His own opinions and his rapport with people reach replies (settings.rex_opinions_enabled).
-        self.human_turns = 0     # Trusted human turns this session, for material freshness.
+
         self.preparing_plan = False
         self.agency_scope = None
         self._memory_subject = None  # Person whose private memory the current output uses.
@@ -471,30 +472,46 @@ class Session:
                 return plain_text(message['content']).rstrip().endswith('?')
         return False
 
-    def _joke_followup(self, heard, context, turn_id, calls=(), setback=False):
-        """Record a writer's-room bit that was used (October 17: the reply names the piece, used_material).
-        After a turn that went wrong (a refused move, a failed look, a rejected tool) whatever was written
-        beside it is dropped, since the writer then wrote about Rex's own failures."""
+    def _requested_joke(self, call, context, request, cancel, turn_id):
+        """One Sol call, outside the session lock. Only the output owner delivers its words."""
+        from . import jokes
+        from .contracts import Cancelled, ToolResult
+        if not context.get('joke_available') or call.arguments.get('requested') is not True:
+            raise ProviderFailure('JokeNotOffered')
+        brief = jokes.joke_brief(request, self.history.turns, context.get('humor') or {})
+        revision = self.state.store.revision
+        cancel.check()
+        self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='requested_joke',
+                        model=jokes.JOKE_MODEL)
+        try:
+            item = self.joke_writer.joke(brief, cancel)
+            cancel.check()
+            result = ToolResult(call.call_id, 'ok', 'JokeWritten', revision, item)
+        except Cancelled:
+            raise
+        except Exception as exc:
+            self.trace.emit('joke_failed', turn_id=turn_id, error_type=type(exc).__name__)
+            result = ToolResult(call.call_id, 'rejected', 'JokeUnavailable', revision,
+                                {'meaning': 'The requested joke was unavailable. Say so briefly in your own voice.'})
+        self.trace.emit('tool_result', name=call.name, request_id=call.call_id, outcome=result.outcome,
+                        reason=result.reason, revision=revision)
+        return result
+
+    def _joke_followup(self, heard, context, turn_id, calls, material):
         from . import jokes
         person = (context.get('personal_memory') or {}).get('person_id')
         named = next((c.arguments.get('used_material') for c in calls
                       if c.name in {'respond_with_intent', 'respond_with_gesture'}), None)
-        item = self.joke_room.used(heard, premise=named if isinstance(named, str) else None)
-        if item:
-            self.state.bit_told(self.session_id, person, item['premise'], heard)
-            self.trace.emit('joke_recorded', turn_id=turn_id, premise=item['premise'], reaction='told',
-                            named=bool(named))
-        # A moment he brought back (December 4): his writers' callback piece, the moment the reply named,
-        # or one his heard words plainly reached for. It rests after that.
-        moment = (item or {}).get('callback_to') or jokes.callback_named(
-            context.get('callbacks'), heard, named if isinstance(named, str) else None)
+        for item in material:
+            if heard == item['line'] or jokes.overlaps(heard, item['line']):
+                self.state.bit_told(self.session_id, person, item['premise'], heard)
+                self.trace.emit('joke_recorded', turn_id=turn_id, premise=item['premise'], reaction='told')
+                break
+        moment = jokes.callback_named(context.get('callbacks'), heard, named if isinstance(named, str) else None)
         if moment and self.state.callback_told(self.session_id, person, moment):
-            self.trace.emit('callback_told', turn_id=turn_id, moment=moment, written=bool((item or {}).get('callback_to')))
-        if setback:
-            self.joke_room.discard()
-            self.trace.emit('joke_writer_skipped', turn_id=turn_id, reason='setback_turn')
+            self.trace.emit('callback_told', turn_id=turn_id, moment=moment)
 
-    def _roast(self, call, context, cancel, turn_id):
+    def _roast(self, call, context, cancel, turn_id, material):
         """The jabs for a roast someone asked for, written now by the writer's room from what Rex knows about
         that person (owner, December 2). What he knows is used only for the person he is privately talking
         with or someone recognized here: a roast is said to their face, never a way to read out an absent
@@ -522,9 +539,10 @@ class Session:
         brief = jokes.roast_brief(person['name'] if person else None, self.history_messages(), context.get('right_now'),
                                   {**(context.get('humor') or {}), **({'callouts': due} if due else {})}, known)
         self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='roast', facts=len(known),
-                        model=getattr(getattr(self.joke_room.writer, 'capability', None), 'model', None))
+                        model=getattr(getattr(self.joke_writer, 'capability', None), 'model', None))
         try:
-            items = self.joke_room.roast(brief, jokes.audience_key(memory.get('person_id')), self.human_turns, cancel)
+            items = self.joke_writer.roast(brief, cancel)
+            material.extend(items)
         except Cancelled:
             raise
         except Exception as exc:
@@ -545,31 +563,6 @@ class Session:
         self.trace.emit('tool_result', name=call.name, request_id=result.request_id, outcome=result.outcome,
                         reason=result.reason, revision=result.revision, data=result.data)
         return result
-
-    def _ask_writer(self, context, transcript, turn_id):
-        """Ask the writer's room for material the moment a person's words are heard, beside the reply.
-
-        November 28: until now it was asked after Rex's reply had finished playing. Of 354 batches
-        (October 15 - November 9) 12% were used: each was written about the exchange that had just ended,
-        and a sixth were not ready when the person spoke again. Asked here, with their newest words, it is
-        ready about two seconds later, while Rex is still answering. The reply never waits for it."""
-        from . import jokes
-        memory = context.get('personal_memory') or {}
-        person = memory.get('person_id')
-        known = [f"{r.get('predicate')}: {r.get('value')} (told {r.get('told')}"
-                 + (f"; {r['planned_time']})" if r.get('planned_time') else ')')
-                 for r in memory.get('interests_and_facts', []) if person]
-        # Callouts with a callback due are the writer's to build on too (owner, October 25).
-        due = [{k: e[k] for k in ('about', 'famous_for', 'angles', 'off_limits')}
-               for e in (context.get('callouts') or {}).get('here', ()) if e.get('riff_now')]
-        history = self.history_messages()
-        facts = jokes.summary(history, context.get('right_now'),
-                              [], {**(context.get('humor') or {}), **({'callouts': due} if due else {})}, known,
-                              just_said=transcript.text, callbacks=context.get('callbacks'))
-        if self.joke_room.ask(facts, jokes.audience_key(person), self.human_turns, about=transcript.text[:200],
-                              rex_line=jokes.last_line(history), person_id=person):
-            self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='joke_material',
-                            model=getattr(getattr(self.joke_room.writer, 'capability', None), 'model', None))
 
     def _tastes(self, context, person, transcript, turn_id, views=True):
         """Offer the reply his own views on what is being talked about (at most three, looked up locally) and
@@ -1822,6 +1815,7 @@ class Session:
         phrases = None
         finishing = False   # Words already streamed to the voice finish although the turn failed.
         laugh_choice = None
+        requested_material = []
         setback = [False]   # A refused move, failed look or rejected tool this turn: no joke material.
         action_outcome = None
         impression = None
@@ -2270,9 +2264,12 @@ class Session:
                     context['web_search_available'] = True
                 if not opportunity and getattr(self.state, 'systems_status', None) is not None:
                     context['systems_status_available'] = True
-                if (not opportunity and self.joke_room is not None and hasattr(getattr(self.joke_room, 'writer', None), 'roast')
-                        and not context.get('sentry') and not context.get('jeopardy')):
-                    context['roast_available'] = True   # An asked roast is written by the writer's room.
+                if (not opportunity and self.joke_writer and not game_on and not context.get('sentry')
+                        and transcript.trusted and not self.state.initiative.silent):
+                    if hasattr(self.joke_writer, 'roast'):
+                        context['roast_available'] = True
+                    if hasattr(self.joke_writer, 'joke'):
+                        context['joke_available'] = True
                 if not opportunity and getattr(self.state, 'house', None) is not None:
                     house = self.state.house.offer()   # The house's devices: a person's turns only.
                     if house:
@@ -2285,32 +2282,15 @@ class Session:
                 from . import conversation_memory
                 context["personal_memory"] = conversation_memory.context(
                     self.state.store, context, self.session_id, self.state.wall_clock())
-                # His own material with this audience, and anything the writer's room has for the
-                # moment (October 14 plan, step 4). Running gags follow the private audience only.
                 from . import jokes
                 humor_person = context["personal_memory"].get('person_id')
                 humor_audience = jokes.audience_key(humor_person)
-                if self.joke_room is not None:
-                    # What the writer noted beside the last exchange: how his line landed, a moment to keep.
-                    for kept in self.state.writer_notes(self.session_id, self.joke_room.take_notes()):
-                        self.trace.emit('writer_note_kept', turn_id=turn_id, **kept)
                 humor = jokes.context(self.state.store, humor_person, humor_audience, self.state.wall_clock())
                 spent = jokes.spent_shapes(self.history_messages())
                 if spent:
                     humor = {**humor, 'spent_shapes': spent, 'meaning': GUIDE['humor']}
                 if humor: context['humor'] = humor
-                material = self.joke_room.offer(humor_audience, self.human_turns) if self.joke_room and not game_on else None
                 arriving = opportunity and opportunity.kind in {'visual_arrival', 'unseen_presence'}
-                if material and not arriving:
-                    context['joke_material'] = material
-                    # What it was written about, and whether a person has spoken since: a reply uses it only
-                    # while the talk is still there; his own beat in the quiet after is where it fits best.
-                    about, spoken_since = self.joke_room.about(self.human_turns)
-                    context['joke_material_for'] = {'their_words': about,
-                                                    'they_have_spoken_since': bool(spoken_since or not opportunity),
-                                                    # What they have said now, to set beside it (December 12).
-                                                    'their_words_now': transcript.text[:200] if transcript is not None
-                                                    and transcript.trusted and not opportunity else None}
                 if not game_on and not arriving and not context.get('sentry') and not self.state.frozen:
                     offered_back = jokes.callbacks(self.state.store, self.session_id, humor_person, humor_audience,
                                                    self.state.wall_clock())
@@ -2318,9 +2298,6 @@ class Session:
                 # Standing celebrity bits people asked for, for whoever is around (owner, October 25).
                 offered = self.state.callout_context(context)
                 if offered: context['callouts'] = offered
-                if (self.joke_room is not None and not opportunity and not game_on and not context.get('sentry')
-                        and transcript is not None and transcript.trusted and transcript.text.strip()):
-                    self._ask_writer(context, transcript, turn_id)   # No paid writer for the guard or a game.
                 # Messages left with him for someone here (owner, November 25).
                 messages = self.state.relay_context(context)
                 if messages: context['messages'] = messages
@@ -2404,6 +2381,10 @@ class Session:
                 cancel.guard = memory_audience_valid
             from .conversation_intent import audience as intent_audience
             request_audience = intent_audience(context)
+            if (not planning_only and self.joke_writer and not game_on and not context.get('sentry')
+                    and (opportunity or transcript.trusted)):
+                person = (context.get('personal_memory') or {}).get('person_id')
+                self.history.turns[-1].audience = ('private', person) if person else ('room', request_audience)
             # People first: a person's words he still owes an answer take the lull, not his own goal.
             owed_answer = (opportunity is not None and not planning_only and not sentry_kind
                            and opportunity.kind == 'reconsideration' and self._unanswered_turn is not None)
@@ -2871,6 +2852,11 @@ class Session:
                     from dataclasses import replace
                     call = replace(call, arguments={**call.arguments, 'text': None})
                 self.trace.emit("tool_proposed",turn_id=turn_id,call_id=call.call_id,name=call.name,arguments=dict(call.arguments))
+                if call.name == 'tell_joke':
+                    memory_accessed[0] = self._audience_bound_output = True
+                    if opportunity or not transcript.trusted or self.state.initiative.silent:
+                        raise ProviderFailure('JokeNotOffered')
+                    result = self._requested_joke(call, context, utterance, cancel, turn_id)
                 with self._lock:
                     cancel.check()
                     if (call.name in {"recall_conversations","remember_episode","retract_episode"}
@@ -2915,8 +2901,11 @@ class Session:
                                 self.state.agency.defer(agency_step, call.arguments, self.trace.clock())
                             agency_deferred = True
                             result = ToolResult(call.call_id,'ok','BeatDeferred',self.state.store.revision)
+                        elif call.name == 'tell_joke':
+                            if result.outcome == 'ok':
+                                requested_material.append({'premise':result.data['premise'], 'line':result.data['text']})
                         elif call.name == 'roast':
-                            result = self._roast(call, context, cancel, turn_id)
+                            result = self._roast(call, context, cancel, turn_id, requested_material)
                         elif call.name == 'inspect_view':
                             inspection_request = self.state.propose_inspection(call,context,cancel)
                             from .contracts import ToolResult
@@ -3770,7 +3759,7 @@ class Session:
                     cancel.valid = lambda: (previous_valid() and self.state.store.revision==selected_revision
                         and self.state.calendar_today().isoformat()==selected_day)
                     put_phrase(phrases,result.data['text'],cancel)
-                elif result.outcome=="ok" and call.name in {"conversation_feedback","respond_with_intent","react"}:
+                elif result.outcome=="ok" and call.name in {"conversation_feedback","respond_with_intent","react","tell_joke"}:
                     if call.call_id not in streamed:   # Streamed words are already queued.
                         line = result.data['text']
                         if call.name == 'react' and self.saved_reaction:
@@ -4245,6 +4234,9 @@ class Session:
                             and delivery.completed_reaction in PLAYFUL_REACTIONS
                             and delivery.completed_reaction == reaction_sound(call.arguments['phrase'])):
                         laugh_choice = 'laugh_along'
+                    elif (call.name == 'tell_joke' and requested_material and delivery.completed_text
+                          and ' '.join(delivery.completed_text).split() == requested_material[0]['line'].split()):
+                        laugh_choice = 'laugh_along'
                     elif laugh_choice and (not delivery.completed_text or
                             ' '.join(delivery.completed_text).split() != plain_text(call.arguments['text']).split()):
                         laugh_choice = None
@@ -4260,9 +4252,9 @@ class Session:
                                                 answering=(context.get('speaker') or {}).get('speaker_id') or self._memory_subject,
                                                 started=delivery.first_audio_at)
                     playing = self.state.jeopardy.active or bool(context.get('jeopardy'))
-                    if self.joke_room is not None and not context.get('sentry') and not playing:   # No paid writer for the guard or a game.
-                        self._joke_followup(heard, context, turn_id, calls, setback[0])
                     if not context.get('sentry') and not playing and not self.state.frozen:
+                        self._joke_followup(heard, context, turn_id, calls,
+                                            requested_material if delivery.status == 'completed' else ())
                         self._talked_about(heard, context, turn_id)
                         if context.get('rex_opinions') or context.get('rex_tastes'):
                             self._tastes_voiced(heard, context, turn_id, calls)

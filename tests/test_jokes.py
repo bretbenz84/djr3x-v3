@@ -1,12 +1,10 @@
 """Humor bookkeeping and the writer's room; scripted models and temporary stores only."""
 import json
-import threading
-import time
 import unittest
 
 from r3x import jokes
 from r3x.contracts import ToolCall
-from r3x.jokes import JokeRoom, WRITE_EVERY_S, overlaps
+from r3x.jokes import overlaps
 from uuid import uuid4
 from r3x.contracts import Capture, Transcript
 from r3x.output import OutputOwner
@@ -15,70 +13,16 @@ from r3x.session import Session
 from tests.test_memory_core import MemoryFixture, observation
 
 
-class Clock:
-    def __init__(self): self.now = 1000.
-    def __call__(self): return self.now
-
-
-class Trace:
-    def __init__(self): self.rows = []
-    def emit(self, event, **fields): self.rows.append({'event': event, **fields})
-
-
 class Writer:
-    def __init__(self, items=None, gate=None):
-        self.items = items if items is not None else [{'premise': 'his salad alibi',
-                                                       'line': 'So the salad was just your alibi for the fries.'}]
-        self.gate, self.facts = gate, []
-    def write(self, facts, cancel):
-        self.facts.append(facts)
-        if self.gate: self.gate.wait(5)
-        return [dict(i) for i in self.items]
+    def __init__(self):
+        self.briefs = []
+
+    def joke(self, brief, cancel):
+        self.briefs.append(json.loads(brief))
+        return {'premise':'his salad alibi', 'text':'So the salad was just your alibi for the fries.'}
 
 
-def wait_for(room):
-    for _ in range(200):
-        if room.thread is None or not room.thread.is_alive(): return
-        time.sleep(.005)
-
-
-class JokeRoomRules(unittest.TestCase):
-    def test_material_is_paced_fresh_for_its_audience_and_used_once(self):
-        clock, trace = Clock(), Trace()
-        room = JokeRoom(Writer(), trace, clock)
-        self.assertTrue(room.ask('{}', 'person:bret', 1)); wait_for(room)
-        self.assertFalse(room.ask('{}', 'person:bret', 2))               # Not again this soon.
-        self.assertEqual(room.offer('person:bret', 2)[0]['premise'], 'his salad alibi')
-        self.assertIsNone(room.offer('general', 2))                       # Written for someone else.
-        self.assertTrue(room.offer('person:bret', 4))                     # A command or two in between: still on offer.
-        self.assertIsNone(room.offer('person:bret', 5))                   # Three turns later: stale.
-        self.assertEqual(room.about(2), (None, True))                     # A person has spoken since it was written.
-        self.assertEqual(room.used('Ha. So the salad was just your alibi for the fries, Bret.')['premise'],
-                         'his salad alibi')
-        self.assertIsNone(room.offer('person:bret', 2))                   # Used up.
-        clock.now += WRITE_EVERY_S + 1
-        self.assertTrue(room.ask('{}', 'person:bret', 3))
-
-    def test_one_piece_of_a_batch_is_said_and_the_rest_goes_with_it(self):
-        # Owner, December 6 (run 9e1af4dc): after one chair joke, the next reply was another line about the
-        # chair while he asked why Rex had turned away from him.
-        room = JokeRoom(Writer([{'premise': 'the chair plot', 'line': 'A chair does not just appear.'},
-                                {'premise': 'his invisible decor', 'line': 'Your decor is in witness protection.'}]),
-                        Trace(), Clock())
-        room.ask('{}', 'person:bret', 1); wait_for(room)
-        self.assertEqual(len(room.offer('person:bret', 2)), 2)
-        self.assertEqual(room.used('Sure, a chair does not just appear.')['premise'], 'the chair plot')
-        self.assertIsNone(room.offer('person:bret', 2))
-
-    def test_a_failed_writer_never_reaches_the_conversation(self):
-        class Broken:
-            def write(self, facts, cancel): raise RuntimeError('boom')
-        trace = Trace()
-        room = JokeRoom(Broken(), trace, Clock())
-        room.ask('{}', 'general', 1); wait_for(room)
-        self.assertIsNone(room.offer('general', 1))
-        self.assertEqual(trace.rows[-1]['event'], 'joke_writer_failed')
-
+class JokeRules(unittest.TestCase):
     def test_use_is_judged_on_rex_s_own_wording(self):
         self.assertTrue(overlaps('Well, the salad was your alibi all along.', 'So the salad was your alibi for the fries.'))
         self.assertFalse(overlaps('How was the drive home?', 'So the salad was your alibi for the fries.'))
@@ -110,15 +54,21 @@ class HumorInConversation(MemoryFixture):
 
     def test_a_used_bit_is_recorded_and_a_landed_one_becomes_a_running_gag(self):
         self.setup_memory()
-        room = JokeRoom(Writer(), self.state.trace, self.state.trace.clock)
-        brain = self.scripted('Bold order.', 'So the salad was just your alibi for the fries.',
+        writer = Writer()
+        brain = self.scripted('Bold order.', ToolCall('j', 'tell_joke', {'requested':True}),
                               ToolCall('n', 'note_bit', {'premise': 'his salad alibi', 'reaction': 'landed',
                                                          'text': 'I will be bringing that up again.'}))
-        session = self.session('evening', brain); session.joke_room = room
+        session = self.session('evening', brain)
+        session.joke_writer = writer
         self.turn(session, 'I ordered a salad.')
-        wait_for(room)
-        self.turn(session, 'Then I ate everybody else\'s fries.')
-        self.assertEqual(brain.snapshots[1].context['joke_material'][0]['premise'], 'his salad alibi')
+        self.assertFalse(writer.briefs)
+        result = self.turn(session, 'Tell me a joke about that.')
+        self.assertEqual(result.completed_text, ['So the salad was just your alibi for the fries.'])
+        self.assertEqual(len(brain.snapshots), 2)  # No rewrite of the punchline.
+        self.assertEqual(len(writer.briefs), 1)
+        self.assertEqual(writer.briefs[0]['conversation'], [
+            {'role':'user','content':'I ordered a salad.'}, {'role':'assistant','content':'Bold order.'}])
+        self.assertEqual(writer.briefs[0]['request'], 'Tell me a joke about that.')
         told = self.store.rows("SELECT premise,reaction,person_id FROM joke_record")
         self.assertEqual([(r['premise'], r['reaction'], r['person_id']) for r in told],
                          [('his salad alibi', 'told', self.person)])
@@ -144,10 +94,9 @@ class HumorInConversation(MemoryFixture):
                 return [{'premise': 'radios he never fixes', 'line': 'You own forty radios and the only thing they receive is dust.'},
                         {'premise': 'his music taste', 'line': 'Your record shelf is a museum nobody asked to tour.'}]
         writer = Roaster()
-        room = JokeRoom(writer, self.state.trace, self.state.trace.clock)
         brain = self.scripted(lambda s: ToolCall('r', 'roast', {'say_first': 'Oh, gladly.', 'person_id': None}),
                               'You own forty radios and the only thing they receive is dust.')
-        session = self.session('evening', brain); session.joke_room = room
+        session = self.session('evening', brain); session.joke_writer = writer
         result = self.turn(session, 'Rex, I would like you to roast me.')
         from r3x.semantics import grounded_tools
         self.assertIn('roast', {d['name'] for d in grounded_tools(brain.snapshots[0].context)})
@@ -175,7 +124,7 @@ class HumorInConversation(MemoryFixture):
         writer = Roaster()
         session = self.session('evening', self.scripted(
             lambda s: ToolCall('r', 'roast', {'say_first': 'Ooh.', 'person_id': 'nobody-with-this-id'}), 'A jab.'))
-        session.joke_room = JokeRoom(writer, self.state.trace, self.state.trace.clock)
+        session.joke_writer = writer
         self.turn(session, 'Roast my cousin.')
         self.assertEqual((writer.brief['target'], writer.brief['known_about_them']), ('someone new, name unknown', []))
 
@@ -188,112 +137,86 @@ class HumorInConversation(MemoryFixture):
         self.assertNotIn('roast', {d['name'] for d in grounded_tools(brain.snapshots[0].context)})
         self.assertNotIn('roast', {d['name'] for d in grounded_tools({'roast_available': True, 'trigger': 'conversation_lull'})})
 
-    def test_a_reply_never_waits_for_the_writer(self):
+    def test_only_human_requests_can_reach_sol(self):
+        from r3x.semantics import grounded_tools
+        for extra in ({'trigger':'conversation_lull'}, {'trigger':'visual_arrival'}, {'sentry':True}):
+            self.assertNotIn('tell_joke', {t['name'] for t in grounded_tools(dict(joke_available=True, **extra))})
         self.setup_memory()
-        gate = threading.Event()
-        room = JokeRoom(Writer(gate=gate), self.state.trace, self.state.trace.clock)
-        session = self.session('evening', self.scripted('Bold order.', 'Sure.')); session.joke_room = room
-        self.turn(session, 'I ordered a salad.')
-        started = time.monotonic()
-        result = self.turn(session, 'With extra croutons.')                   # The writer is still busy.
-        self.assertLess(time.monotonic() - started, 2.)
-        self.assertEqual(result.completed_text, ['Sure.'])
-        gate.set(); wait_for(room)
+        brain = self.scripted('No.', 'That was a groaner.', ToolCall('b','tell_joke',{'requested':True}))
+        session = self.session('evening', brain)
+        self.turn(session, 'Very funny.')
+        self.assertNotIn('tell_joke', {t['name'] for t in grounded_tools(brain.snapshots[0].context)})
+        session.joke_writer = Writer()
+        self.turn(session, 'Want to hear a joke?')
+        self.assertFalse(session.joke_writer.briefs)
+        self.assertIn('tell_joke', {t['name'] for t in grounded_tools(brain.snapshots[1].context)})
+        self.turn(session, 'Actually, you go first.')
+        self.assertEqual(len(session.joke_writer.briefs), 1)
+        self.assertEqual([r['purpose'] for r in self.state.trace.rows if r['event']=='model_request'
+                          and r.get('primary_calls')==0], ['requested_joke'])
 
-    def test_material_the_reply_names_is_recorded_without_matching_words(self):
-        # October 17 review: 44 batches were written since October 15 and one use was detected,
-        # by word overlap alone. The reply now says which piece it used.
+    def test_another_one_includes_previous_punchline_and_spent_premise(self):
         self.setup_memory()
-        room = JokeRoom(Writer(), self.state.trace, self.state.trace.clock)
-        brain = self.scripted('Bold order.', ToolCall('r', 'respond_with_intent', {
-            'text': 'Nothing in common with the written line, Alex.', 'intent_update': None,
-            'used_material': 'his salad alibi'}))
-        session = self.session('evening', brain); session.joke_room = room
-        self.turn(session, 'I ordered a salad.')
-        wait_for(room)
-        self.turn(session, "Then I ate everybody else's fries.")
-        told = self.store.rows("SELECT premise,reaction FROM joke_record")
-        self.assertEqual([(r['premise'], r['reaction']) for r in told], [('his salad alibi', 'told')])
-        self.assertIsNone(room.offer(jokes.audience_key(self.person), session.human_turns))   # Spent.
+        brain = self.scripted(*(ToolCall(str(i),'tell_joke',{'requested':True}) for i in range(2)))
+        session = self.session('evening', brain)
+        session.joke_writer = Writer()
+        self.turn(session,'Tell me a joke about lunch.')
+        self.turn(session,'Another one.')
+        first, second = session.joke_writer.briefs
+        self.assertEqual(second['request'],'Another one.')
+        self.assertEqual(second['conversation'][-1]['content'],'So the salad was just your alibi for the fries.')
+        self.assertEqual(second['avoid']['bits_told_lately'],['his salad alibi'])
 
-    def test_material_written_beside_a_turn_that_went_wrong_is_dropped(self):
-        # October 17 review: the writer wrote about Rex's own refused moves and corrections.
+    def test_writer_failure_returns_one_rejection_and_no_joke_record(self):
         self.setup_memory()
-        gate = threading.Event()
-        room = JokeRoom(Writer(gate=gate), self.state.trace, self.state.trace.clock)
-        brain = self.scripted(lambda s: (time.sleep(.05), ToolCall('x', 'retract_claim', {'claim_id': 'no-such-claim', 'text': None,
-                                                                         'source_turn_id': s.context['source_turn_id']}))[1],
-                              'My mistake.')
-        session = self.session('evening', brain); session.joke_room = room
-        gate.set()
-        result = self.turn(session, 'Forget what I said about the salad.')
-        self.assertEqual(result.completed_text, ['My mistake.'])
-        self.assertIsNone(room.offer(jokes.audience_key(self.person), session.human_turns))   # Dropped.
+        from r3x.contracts import ProviderFailure
+        class Broken(Writer):
+            def joke(self, brief, cancel):
+                self.briefs.append(brief)
+                raise ProviderFailure('NetworkUnavailable')
+        brain = self.scripted(ToolCall('j','tell_joke',{'requested':True}), 'That one got away from me.')
+        session = self.session('evening',brain)
+        session.joke_writer = Broken()
+        result = self.turn(session, 'Tell me a joke.')
+        self.assertEqual(result.completed_text,['That one got away from me.'])
+        self.assertEqual(len(session.joke_writer.briefs),1)
+        self.assertEqual(json.loads(brain.snapshots[-1].continuation[-1]['output'])['reason'],'JokeUnavailable')
+        self.assertFalse(self.store.rows('SELECT * FROM joke_record'))
 
-    def test_the_writer_starts_on_their_newest_words_before_rex_has_answered(self):
-        # November 28: asked after the reply had played, its material was a turn behind (12% of 354 batches used).
+    def test_cancel_discards_late_joke(self):
         self.setup_memory()
-        gate = threading.Event()
-        writer = Writer(gate=gate)
-        room = JokeRoom(writer, self.state.trace, self.state.trace.clock)
-        asked = []
-        brain = self.scripted(lambda s: asked.append(list(writer.facts)) or 'Bold order.')
-        session = self.session('evening', brain); session.joke_room = room
-        self.turn(session, 'I ordered a salad.')
-        self.assertEqual(len(asked[0]), 1)                       # Already asked when the reply model was called.
-        facts = json.loads(asked[0][0])
-        self.assertEqual(facts['they_just_said'], 'I ordered a salad.')
-        self.assertNotIn('Bold order.', json.dumps(facts))       # Rex's answer is not something it waited for.
-        gate.set(); wait_for(room)
-        self.assertEqual(room.offer(jokes.audience_key(self.person), session.human_turns)[0]['premise'], 'his salad alibi')
-        self.assertIn('never write the obvious first comeback', jokes.WRITER_INSTRUCTIONS)
+        session = self.session('evening', self.scripted(ToolCall('j','tell_joke',{'requested':True})))
+        class Late(Writer):
+            def joke(self, brief, cancel):
+                session.cancel()
+                return super().joke(brief,cancel)
+        session.joke_writer = Late()
+        result = self.turn(session, 'Another one.')
+        self.assertFalse(result.completed_text)
+        self.assertFalse(self.store.rows('SELECT * FROM joke_record'))
 
-    def noting(self, **notes):
-        class Noting(Writer):
-            def write(inner, facts, cancel):
-                inner.facts.append(facts)
-                return {'items': [dict(i) for i in inner.items], **notes}
-        return Noting()
-
-    def test_the_writers_note_makes_a_landed_line_a_running_gag_and_keeps_the_moment(self):
-        # December 4: the reply model noted a landed bit once in 513 lines, so nothing ever came back.
-        self.setup_memory()
-        writer = self.noting(last_line={'reaction': 'landed', 'premise': 'his salad alibi'},
-                             moment='Alex ordered a salad and ate everyone else\'s fries')
-        writer.items = []
-        room = JokeRoom(writer, self.state.trace, self.state.trace.clock)
-        brain = self.scripted('So the salad was your alibi.', 'Careful, laughing encourages me.', 'Noted.')
-        session = self.session('evening', brain); session.joke_room = room
-        self.turn(session, 'I ordered a salad, then ate the fries.')
-        wait_for(room)
-        self.assertEqual(self.store.rows('SELECT * FROM joke_record'), [])      # No line of his to judge yet.
-        self.clock += 60; room.calls.clear()
-        self.turn(session, 'Ha! Okay, that was good.')
-        wait_for(room)
-        self.assertEqual(json.loads(writer.facts[1])['rex_last_line'], 'So the salad was your alibi.')
-        self.turn(session, 'Anyway.')
-        kept = self.store.rows('SELECT premise,line,reaction,person_id FROM joke_record')
-        self.assertEqual([(r['premise'], r['line'], r['reaction'], r['person_id']) for r in kept],
-                         [('his salad alibi', 'So the salad was your alibi.', 'landed', self.person)])
-        self.assertEqual([r['moment'] for r in self.store.rows('SELECT moment FROM callback_moments')],
-                         ["Alex ordered a salad and ate everyone else's fries"])      # Kept once, not once a turn.
-        later = self.scripted('Hello again.')
-        self.clock += 86400
-        self.turn(self.session('next-day', later), 'Morning, Rex.')
-        self.assertEqual(later.snapshots[0].context['humor']['running_gags'], ['his salad alibi'])
-        self.assertEqual([m['moment'] for m in later.snapshots[0].context['callbacks']['last_time']],
-                         ["Alex ordered a salad and ate everyone else's fries"])
+    def test_brief_stops_at_audience_change_and_excludes_receipts(self):
+        from r3x.history import TurnHistory
+        history = TurnHistory()
+        for scope, line in [('private','old secret'), ('guest','other person'), ('private','current topic'),
+                            ('private','tell a joke')]:
+            history.begin_turn()
+            history.turns[-1].audience = scope
+            history.append(dict(role='developer',content='unshared'))
+            history.append(dict(role='user',content=line))
+            history.append(dict(type='function_call_output',output='unshared'))
+        brief = json.loads(jokes.joke_brief('tell a joke',history.turns,{}))
+        self.assertEqual(brief['conversation'],[dict(role='user',content='current topic')])
 
     def test_a_moment_comes_back_once_it_is_earlier_tonight_and_rests_when_used(self):
         self.setup_memory()
         moment = 'Alex called himself a beautiful man, unprompted'
-        room = JokeRoom(self.noting(moment=moment), self.state.trace, self.state.trace.clock)
-        room.writer.items = []
+        with self.store.transaction() as conn:
+            jokes.bank(conn,'evening',self.person,jokes.audience_key(self.person),moment,self.clock)
         brain = self.scripted('And modest.', 'Sure.', ToolCall('r', 'respond_with_intent', {
             'text': 'Says the man who needed no prompting.', 'intent_update': None, 'used_material': moment}), 'Right.')
-        session = self.session('evening', brain); session.joke_room = room
+        session = self.session('evening', brain)
         self.turn(session, 'I am a beautiful man.')
-        wait_for(room)
         self.turn(session, 'Anyway.')
         self.assertNotIn('callbacks', brain.snapshots[1].context)                # Still just the talk.
         self.clock += jokes.CALLBACK_AFTER_S + 1
@@ -319,15 +242,11 @@ class HumorInConversation(MemoryFixture):
                 self.assertTrue(jokes.bank(conn, 'earlier-visit', self.person, audience, text, self.clock - 86400))
             self.assertFalse(jokes.bank(conn, 'earlier-visit', self.person, audience,
                                         'Alex swore off late-night online shopping again', self.clock))   # Kept already.
-        piece = {'premise': 'the shopping vow', 'line': 'So the vow lasted until the first sale.',
-                 'callback_to': 'Alex swore off late-night online shopping'}
-        room = JokeRoom(Writer(items=[piece]), self.state.trace, self.state.trace.clock)
-        brain = self.scripted('Of course you did.', 'So the vow lasted until the first sale.')
-        session = self.session('evening', brain); session.joke_room = room
-        self.turn(session, 'I bought a kayak at two in the morning.')
-        wait_for(room)
-        self.assertEqual(len(json.loads(room.writer.facts[0])['callbacks']['last_time']), 3)   # The writer sees the bank.
-        self.turn(session, 'It was on sale.')
+        brain = self.scripted(ToolCall('r', 'respond_with_intent', {
+            'text':'So the vow lasted until the first sale.', 'intent_update':None,
+            'used_material':'Alex swore off late-night online shopping'}))
+        session = self.session('evening',brain)
+        self.turn(session,'I bought a kayak at two in the morning.')
         used = self.store.rows('SELECT moment FROM callback_moments WHERE uses=1')
         self.assertEqual([r['moment'] for r in used], ['Alex swore off late-night online shopping'])
         self.assertEqual(jokes.callbacks(self.store, session.session_id, self.person, audience, self.clock + 10), {})
@@ -356,76 +275,26 @@ class HumorInConversation(MemoryFixture):
         self.assertEqual(self.store.rows('SELECT * FROM callback_moments'), [])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
-class WriterSummary(unittest.TestCase):
-    def test_the_writer_gets_the_hour_what_is_around_and_what_is_known_about_them(self):
-        # October 14 (e1f8b2c6): from the conversation alone it wrote "Brett checking in".
-        picture = {'local_time': 'Wednesday evening, 6:24 PM, October 14', 'pet': {'seen': 'just now', 'in_view': True},
-                   'things_seen': [{'thing': 'pet', 'seen': 'just now', 'where': 'left'}], 'people_here': [{'name': 'Bret'}]}
-        facts = json.loads(jokes.summary([{'role': 'user', 'content': 'Hi.'}], picture, [], {},
-                                         ['likes: astrophotography']))
-        self.assertEqual(facts['local_time'], picture['local_time'])
-        self.assertEqual(facts['known_about_them'], ['likes: astrophotography'])
-        self.assertTrue(facts['around_them']['pet']['in_view'])
-        self.assertIn('never compliments', jokes.WRITER_INSTRUCTIONS)
-
-    def test_the_writers_answer_keeps_material_and_only_notes_that_say_something(self):
-        answer = jokes.writer_result({'items': [{'premise': 'p', 'line': 'l', 'callback_to': ''},
-                                                {'premise': 'q', 'line': 'm', 'callback_to': ' the  kayak '}],
-                                      'last_line': 'unclear', 'last_line_premise': '', 'moment': ''})
-        self.assertEqual(answer, {'items': [{'premise': 'p', 'line': 'l'}, {'premise': 'q', 'line': 'm', 'callback_to': 'the kayak'}],
-                                  'last_line': None, 'moment': None})
-        self.assertEqual(jokes.writer_result({'items': [], 'last_line': 'landed', 'last_line_premise': 'the kayak',
-                                              'moment': 'x y z'})['last_line'], {'reaction': 'landed', 'premise': 'the kayak'})
-
-    def test_his_writers_lines_ride_last_on_the_request_as_a_reply_or_as_his_own_topper(self):
-        from r3x.adapters.hosted import OpenAIBrain
-        brain = OpenAIBrain('k')
-        material = [{'premise': 'the kayak', 'line': 'Two in the morning is when the kayaks find you.'}]
-        reply = brain._humor_notes({'joke_material': material, 'joke_material_for': {
-            'their_words': 'I bought a kayak.', 'they_have_spoken_since': True}})
-        beat = brain._humor_notes({'joke_material': material, 'joke_material_for': {
-            'their_words': 'I bought a kayak.', 'they_have_spoken_since': False}})
-        for note in (reply, beat):
-            self.assertIn('Two in the morning is when the kayaks find you.', note)
-            self.assertIn('I bought a kayak.', note)
-        self.assertIn('still on that subject', reply)
-        self.assertIn('topper', beat)
-        # December 12: their new words sit beside the earlier ones, so a new subject is answered as one.
-        moved_on = brain._humor_notes({'joke_material': material, 'joke_material_for': {
-            'their_words': 'I bought a kayak.', 'they_have_spoken_since': True,
-            'their_words_now': 'Lately I have been getting into radios.'}})
-        self.assertIn('They have now said "Lately I have been getting into radios."', moved_on)
-        self.assertNotIn('They have now said', reply + beat)
-        self.assertEqual(brain._humor_notes({}), '')
-        self.assertIn('rhymes', brain._humor_notes({'callbacks': {'earlier_tonight': ['x']}}))
-        self.assertIn('Not again', brain._humor_notes({'humor': {'spent_shapes': jokes.spent_shapes(
-            [{'role': 'assistant', 'content': 'My steering instincts remain a menace.'}])}}))
-
-
 class WriterServiceTier(unittest.TestCase):
-    """December 11: an asked roast, which the reply waits for, goes in the reply's tier; background material stays Standard."""
-
-    def sent(self, tier):
+    def test_sol_fast_for_one_joke_only_roast_keeps_configured_model_and_tier(self):
         from r3x.adapters.hosted import OpenAIJokeWriter
-        from r3x.contracts import Cancellation
-        writer, payloads = OpenAIJokeWriter('test-key', 'gpt-5.6-terra', tier), []
-        writer.client = object()   # Started; nothing reaches the network.
-        def stream(payload, snapshot, cancel, offered=None):
-            payloads.append(payload)
-            name = payload['tool_choice']['name']
-            arguments = ({'items': [{'premise': 'p', 'line': 'l'}]} if name == 'write_roast' else
-                         {'items': [], 'last_line': 'unclear', 'last_line_premise': '', 'moment': ''})
-            return [ToolCall('call', name, arguments)]
-        writer._stream_response = stream
-        writer.roast('{}', Cancellation()); writer.write('{}', Cancellation())
-        return {p['tool_choice']['name']: p.get('service_tier') for p in payloads}
-
-    def test_fast_reply_tier_speeds_the_roast_only(self):
-        self.assertEqual(self.sent('fast'), {'write_roast': 'fast', 'write_material': None})
-
-    def test_standard_reply_tier_sends_no_tier(self):
-        self.assertEqual(self.sent('default'), {'write_roast': None, 'write_material': None})
+        from r3x.contracts import Cancellation, ProviderFailure
+        for tier in ('fast','default'):
+            writer = OpenAIJokeWriter('test-key','gpt-5.6-terra',tier)
+            writer.client = object()
+            payloads = []
+            def stream(payload, snapshot, cancel, offered=None):
+                payloads.append(payload)
+                name = payload['tool_choice']['name']
+                args = {'items':[]} if name=='write_roast' else {'premise':'cats','text':'One line.'}
+                return [ToolCall('call',name,args)]
+            writer._stream_response = stream
+            writer.roast('{}',Cancellation())
+            self.assertEqual(writer.joke('{}',Cancellation())['text'],'One line.')
+            roast, joke = payloads
+            self.assertEqual((roast['model'],roast.get('service_tier','default')),('gpt-5.6-terra',tier))
+            self.assertEqual((joke['model'],joke['service_tier']),('gpt-6.2-sol','fast'))
+            self.assertFalse(joke['store'])
+            writer._stream_response = lambda *_:[ToolCall('call','write_joke',dict(premise='cat',text=' '))]
+            with self.assertRaises(ProviderFailure):
+                writer.joke('{}',Cancellation())

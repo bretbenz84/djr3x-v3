@@ -10,8 +10,7 @@ def schema(name, description, fields):
 
 TEXT = {"type":"string"}
 NULL_TEXT = {"type":["string","null"]}
-# October 17: the reply names the writer's-room piece it used, so a reworded bit is still recorded.
-USED_MATERIAL = {"type":["string","null"],"description":"The premise of the joke_material piece this line uses, exactly as offered; or, when the line brings back one of callbacks, that moment exactly as listed; null when neither."}
+USED_MATERIAL = {"type":["string","null"],"description":"When the line brings back one of callbacks, that moment exactly as listed. Otherwise null."}
 ASKED_ABOUT = {"type":["string","null"],"description":"The topic id from curiosity.still_unknown this line asks about, exactly as offered, or null when it asks none of them."}
 # Owner, December 12 (docs/OWN_THREAD_PROPOSAL.md, step 4 widened): what a person says about something that
 # happened to him joins that experience only when the reply that answered them says which one. Time alone is
@@ -186,6 +185,11 @@ TOOLS = (
             "day":{"type":["integer","null"],"minimum":1,"maximum":31},"year":{"type":["integer","null"],"minimum":1,"maximum":9999},
             "timezone":NULL_TEXT}),
     # October 21 owner request: battery, charger and the room's temperature and humidity, read live.
+    schema("tell_joke", "Use for an explicit request to tell a joke, including a themed joke or another one "
+           "after a joke. The writer gets the current request and recent dialogue and its joke is delivered "
+           "directly. No other words. Never for spontaneous banter, reactions, a roast, an explanation, a "
+           "complaint, or someone offering to tell you a joke. requested must be true.",
+           {"requested": {"type":"boolean","enum":[True]}}),
     schema("roast", "Roast a person who asks for it. Use it whenever someone asks you to roast them, make fun of them, insult them or give them your worst (\"roast me\", \"can you roast me?\", \"make fun of me\"), says the roast you just gave was weak or was not one (\"that's not a roast\", \"you're gonna have to do better than that\", \"you're not very funny\" right after one), or asks you to roast someone else who is here. Your writers work up the jabs from everything you know about that person, which takes a few seconds: say_first covers the wait with a word or two of relish, never a jab, never about the asking and never a promise to try harder. person_id: the record id of the person to roast when you know it, null for whoever is asking. Then say what comes back: the two or three best jabs, back to back, in your own delivery, and stop. Never write a roast yourself in an ordinary reply when this tool is offered.",
            {"person_id":NULL_TEXT}),
     schema("systems_status", "Read your own live body readings from the drive controller: battery percent, volts, amps and watts, whether you are plugged in and charging, controller state and tilt, whether each range sensor, depth sensor and the gyro on your base is reporting, and the temperature, humidity and air pressure in the room you are in (from the climate sensor inside you, corrected for your own heat). Use it whenever someone asks about your battery, power, charge, voltage, current draw or being plugged in, whether your sensors are working, or how warm, cold or humid it is in here. Answer from the values; say plainly when one is null or the controller is not connected.", {}),
@@ -828,6 +832,7 @@ def grounded_tools(context):
         # cost a second model call and 4-9 s before he answered. Not offered when it cannot be accepted.
         if (name=='conversation_feedback' and 'speaker' in context and not context.get('trigger')
                 and (not context['speaker'].get('track_id') or context['speaker'].get('reason')=='tentative_continuity')):continue
+        if name=='tell_joke' and (not context.get('joke_available') or context.get('trigger') or context.get('agency_step')):continue
         if name=='roast' and (context.get('trigger') or context.get('agency_step') or not context.get('roast_available')):continue
         # Offered with the devices Homebridge lists, on a person's turn only (the context has it on no other).
         if name=='house_devices' and (context.get('trigger') or not context.get('house')):continue

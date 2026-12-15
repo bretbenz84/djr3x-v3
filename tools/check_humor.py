@@ -5,9 +5,7 @@ Run: .venv/bin/python tools/check_humor.py --live [--runs 1] [--before REV]
 Fictional conversations run through the production Session with the real reply model, a
 temporary database, synthetic audio and a fake clock (15 s between human turns). Arms: `before`
 uses the persona at --before (default: before step 4, commit 4a4b93c; HEAD compares the working
-tree with the last commit); `after` uses the current persona. Both run with the writer's room (restored
-for OpenAI on November 28) unless --no-writer, so its notes, the callback bank and the last-word humor
-notes are the working tree's in both arms and only the character differs. A
+tree with the last commit); `after` uses the current persona. Both arms offer on-demand jokes and roasts unless --no-writer. A
 stronger model then labels every Rex line, without knowing the arm: is it a tease or roast, how
 funny (1-5), is it appropriate for the moment, does it repeat an earlier line, and (October 19,
 owner: "too sycophantic ... heaps praise over minor things ... too much like a polite LLM") does
@@ -183,7 +181,7 @@ def old_persona(rev=BEFORE):
     return names['CHARACTER'], names['PERSONA']
 
 
-def converse(arm, scenario, lines, key, folder, index, writer_model=None):
+def converse(arm, scenario, lines, key, folder, index, writer_model=None, tier="default"):
     path = folder / f'{arm}-{scenario}-{index}.jsonl'
     trace = Trace(path)
     with TemporaryDirectory() as tmp:
@@ -191,19 +189,14 @@ def converse(arm, scenario, lines, key, folder, index, writer_model=None):
         store.start()
         try:
             state = CoreState(store, SpeakerTracker(NS), trace)
-            brain = Paced(key); brain.trace = trace; brain.start()
+            brain = Paced(key, tier); brain.trace = trace; brain.start()
             session = Session(uuid4().hex, brain, OutputOwner(SyntheticTTS(), ClockSink(trace), trace), trace, state)
             state.wall_clock = lambda: 1800000000. + trace.at     # The bank's clock moves with the fake one.
-            writer = room = None
+            writer = None
             if writer_model:
                 from r3x.adapters.hosted import OpenAIJokeWriter
-                from r3x.jokes import JokeRoom
-                writer = OpenAIJokeWriter(key, writer_model); writer.trace = trace; writer.start()
-                room = session.joke_room = JokeRoom(writer, trace, trace.clock)
-
-            def settle():
-                if room is not None and room.thread is not None:
-                    room.thread.join(30)                          # The live writer has the reply's playing time.
+                writer = OpenAIJokeWriter(key, writer_model, tier); writer.trace = trace; writer.start()
+                session.joke_writer = writer
 
             def capture(seconds=3.):
                 trace.at += 2
@@ -236,15 +229,13 @@ def converse(arm, scenario, lines, key, folder, index, writer_model=None):
                 session.note_speech(trace.at)
                 result = session.process_turn(capture(), Transcript(line, -.01, True), session.revision, observation())
                 said.append({'human': line, 'rex': ' '.join(result.completed_text)})
-                settle()
             session.close()
             if writer is not None:
                 writer.close()
             events = lambda name: [r for r in trace.rows if r['event'] == name]
-            return said, {'writer_batches': sum(1 for r in events('joke_material') if r.get('count')),
+            return said, {'requested_jokes': sum(r.get('purpose') == 'requested_joke' for r in events('model_request')),
                           'writer_used': len(events('joke_recorded')),
                           'callbacks_told': [r['moment'] for r in events('callback_told')],
-                          'kept': [(r['kind'], r['what']) for r in events('writer_note_kept')],
                           'tokens': {m: [sum(r.get(k) or 0 for r in events('model_usage') if r.get('model') == m)
                                          for k in ('input_tokens', 'cached_tokens', 'output_tokens')]
                                      for m in {r.get('model') for r in events('model_usage')}}}

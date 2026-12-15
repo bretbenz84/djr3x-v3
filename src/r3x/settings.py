@@ -46,15 +46,14 @@ class Settings:
     agency_planner_model: str = "gpt-5.6-terra"   # OpenAI plans and lull replies.
     # OpenAI service tier for the reply model (owner, October 22): "fast" (Fast mode, formerly priority
     # processing) at twice the Standard token price, or "default" (Standard). An asked roast, which the reply
-    # waits for, uses it too (December 11); the planner and background joke material stay Standard.
+    # waits for, uses it too (December 11); the planner stays Standard. Requested jokes use Sol Fast.
     reply_service_tier: str = "fast"
     # Whose hosted models Rex uses (owner, November 10): "openai" or "claude", for replies, the goal planner,
     # the picture locator and the news search alike. docs/CLAUDE_REPLIES.md.
     llm_provider: str = "openai"
     # Replies with llm_provider "claude": "claude-sonnet-5-5" (the owner's blind pick) or the cheaper "claude-haiku-5-5".
     claude_reply_model: str = "claude-sonnet-5-5"
-    # Writer's room (restored by the owner, November 28): with llm_provider "openai", the larger planner model
-    # writes side joke material between turns for the fast reply model (paid, capped at 30 calls an hour).
+    # OpenAI only. Enables a single Sol Fast joke on request and the existing requested roast tool.
     joke_writer_enabled: bool = True
     # Rex's own tastes and his rapport with people (December 12; docs/REX_PREFERENCES_PLAN.md): the views he
     # holds on a few everyday subjects reach his replies when those subjects come up. No model call, no cost.

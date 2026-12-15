@@ -59,8 +59,7 @@ class App:
         self.model_switch = hosted_models.ModelSwitch()   # Claude first, then the OpenAI balance (owner, November 10).
         brain = hosted_models.reply_brain(self.settings, secrets, self.model_switch)
         agency_planner = hosted_models.agency_planner(self.settings, secrets, self.model_switch)
-        # The writer's room is OpenAI's (owner, November 28): the larger model writes joke material beside the
-        # fast reply model. Claude's own prompt never mentions it, so on Claude there is no writer.
+        # OpenAI only, on demand for joke and roast requests.
         joke_writer = None
         if self.settings.joke_writer_enabled and self.settings.llm_provider == 'openai':
             from .adapters.hosted import OpenAIJokeWriter
@@ -728,9 +727,8 @@ class App:
                     session.agency_planner = agency
                 writer = next((p for p in optional if p.capability.name=='joke_writer'),None)
                 if writer and 'joke_writer' in active:
-                    from .jokes import JokeRoom
                     writer.trace = trace
-                    session.joke_room = JokeRoom(writer, trace, trace.clock)
+                    session.joke_writer = writer
                 session.tastes_enabled = self.settings.rex_opinions_enabled
                 reflector = next((p for p in optional if p.capability.name=='reflection'),None)
                 if reflector and 'reflection' in active:

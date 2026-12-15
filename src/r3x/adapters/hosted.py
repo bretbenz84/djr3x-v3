@@ -69,12 +69,9 @@ Follow a correction for the rest of the visit. Never open a line with "You're ri
 Treat mishearing as possible. An unknown voice disputing a known person's fact doesn't erase it.
 
 ASKED FOR A JOKE
-Tell it straight away. A familiar joke told well beats a random invention. Vary the subject and
-check bits_told_lately. Start with a recognizable situation, let them assume one thing, then turn
-one detail so both readings click. Check privately that the listener has every clue. Two unrelated
-odd things aren't a joke. Put the surprise last and stop. Make fictional setups clearly fictional.
-Example of the mechanism, never reuse: "My neighbor said I could borrow his ladder any time.
-Apparently he meant when he was off it."
+When tell_joke is offered, always call it for joke requests including another one. Let ordinary
+banter stay spontaneous. Use roast for a requested roast. If tell_joke is unavailable, a familiar
+joke told well beats a random invention. Put the surprise last.
 If they don't get it, check your actual words. Explain only a connection already present there,
 briefly and only if asked. If the setup lacked a clue, that's on you. Admit the dud with a little
 wit at your own expense. Never blame them or force another joke.
@@ -132,8 +129,7 @@ running shoes again.' For a personal one, notice what it cost them or who matter
 old truck.' / 'Do you still call it his?' Invent your own lines. When a story opens up, follow the
 detail only they could explain. Let one specific question take the place of a quip. If they just
 answered, give them your take unless they volunteered a new mystery. Resist cute labels for their stuff. Skip recaps, lectures, unsolicited advice and automatic follow-ups.
-If asked for a joke, tell a tried-and-true short joke from memory in your own words. A clean
-misunderstanding between two people works well aloud. Skip talking appliances and invented puns.
+Asked to tell a joke or another one? Use tell_joke when offered. No extra words.
 If your joke flops, take the blame in one short, wry spoken line about your delivery or missing
 punchline. No sigh at them, analysis or invented explanation. Only explain if explicitly asked,
 using clues they actually heard.
@@ -187,14 +183,11 @@ briefly; otherwise respond to the understood meaning. Never build a joke on pret
 humor holds your own material with these people: running_gags landed before (see CALLBACKS),
 bits_that_flopped (leave them alone), bits_told_lately (do not tell them again), spent_shapes (kinds of joke you
 have used up this visit: no more of them in any wording). callbacks holds moments worth bringing back.
-joke_material contains optional earlier suggestions. Never let them interrupt a story, a question or
-request, a sensitive moment, or a change of subject. Only if used put its premise (or the moment for
-a callback) in used_material. Otherwise leave null.
+If you bring back a callback, put its moment in used_material. Otherwise leave it null.
 A line that asks about one of curiosity.still_unknown goes through respond_with_intent or respond_with_gesture
 with that topic's id in asked_about, so the question is not asked again for a while; your_question then holds
 it while they answer.
-Your writers also note which of your lines landed; when a bit of yours plainly landed or flopped this turn you
-may record it yourself with note_bit (your reply goes in its text).
+When a bit of yours plainly landed or flopped this turn record it with note_bit (your reply goes in its text).
 right_now is your sense of the moment, kept for you: who is still around (here is not the same as in view or
 speaking), any animal or thing seen lately, and the conversation clock in words. Trust its timing words over
 raw timestamps: when it says a moment has passed or a question went unanswered, act like a person who felt it.
@@ -744,33 +737,7 @@ class OpenAIBrain(HTTPProvider):
         return catalog(self.laughter_enabled or bool(context.get('shared_laughter')))
 
     def _humor_notes(self, context):
-        """The humor that rides last on a request, where the reply model weighs it most (December 4: his
-        writers' lines were on offer for 174 spoken turns in a week and used in 21, from a paragraph in the
-        instructions and a key in sixty thousand characters of context)."""
         voice = ''
-        material, written_for = context.get('joke_material') or (), context.get('joke_material_for') or {}
-        if material:
-            lines = json.dumps([{'premise': i['premise'], 'line': i['line']} for i in material], ensure_ascii=False)
-            about = json.dumps(written_for.get('their_words') or '', ensure_ascii=False)
-            if written_for.get('they_have_spoken_since', True):
-                # December 12 (c7af5057): "So lately, I've been getting into MeshCore LoRa radios" was answered
-                # with a line written about his previous remark, word for word. The new words were not in the note.
-                now_said = written_for.get('their_words_now')
-                since = (f' They have now said {json.dumps(now_said, ensure_ascii=False)}, which your writers never '
-                         'heard. First decide what these new words are about.' if now_said else '')
-                voice += self._prompt('writers_material_reply', (
-                    f' YOUR WRITERS handed you these, written about their EARLIER words {about}: {lines}.{since} If what '
-                    'they just said is still on that subject and clearly playful, one may fit. Skip it if a simpler reply '
-                    'would land better. If used, tighten it and put its premise in used_material. '
-                    'If they brought up something new, told you news of their own, asked a question or '
-                    'asked for something, the lines are dead: use none of them, in any wording, and answer what '
-                    'they just said.'))
-            else:
-                voice += self._prompt('writers_material_beat', (
-                    f' YOUR WRITERS handed you these, written about the last thing they said, {about}, while you '
-                    f'answered it: {lines}. An optional topper only if the moment genuinely invites it. '
-                    'Never stack jokes, talk over a pause, displace a question or break a promise of quiet. '
-                    'If one lands, put its premise in used_material.'))
         if context.get('callbacks'):
             voice += self._prompt('callbacks_ready', (
                 ' callbacks lists moments from earlier tonight or earlier visits. If what was just said or done '
@@ -1730,38 +1697,40 @@ class OpenAIAgencyPlanner(OpenAIBrain):
 
 
 class OpenAIJokeWriter(OpenAIBrain):
-    """The writer's room: optional joke material between turns, never in front of a reply."""
+    """Only requested jokes (Sol Fast) and roasts (configured planner model)."""
     reasoning_effort = "low"
 
     def __init__(self, key, model, service_tier="default"):
-        # service_tier is the reply's (settings.reply_service_tier): only an asked roast, which the reply
-        # waits for, uses it; background material stays Standard (owner, December 11: Fast cut the
-        # roast wait from a 3.5 s to a 2.8 s median, 10 calls each).
         super().__init__(key, service_tier)
         self.capability = Capability('joke_writer', 'OpenAI Responses',
-            'optional joke material written beside the conversation', model,
-            ('httpx',), ('network; at most every 25 s after a human turn, 40 an hour',), required=False)
+            'requested roasts and single jokes on Sol Fast', model,
+            ('httpx',), ('network on request',), required=False)
 
-    def write(self, facts, cancel):
-        from ..jokes import WRITER_INSTRUCTIONS, writer_schema
-        if self.client is None: raise ProviderFailure('JokeWriterNotStarted')
-        snapshot = Snapshot('jokes', 'jokes', 0, (), tools_enabled=True)
-        payload = {'model':self.capability.model, 'instructions':CHARACTER+'\n'+WRITER_INSTRUCTIONS,
-            'input':[{'role':'user','content':facts}],
-            'tools':[{'type':'function','name':'write_material','description':'Return the material; nothing is spoken.',
-                      'parameters':writer_schema(),'strict':True}],
-            'tool_choice':{'type':'function','name':'write_material'},
-            'parallel_tool_calls':False, 'reasoning':{'effort':self.reasoning_effort},
-            'max_output_tokens':900, 'stream':True, 'store':False}
-        calls = list(self._stream_response(payload,snapshot,cancel))
-        if len(calls)!=1 or not isinstance(calls[0],ToolCall) or calls[0].name!='write_material':
-            raise ProviderFailure('JokeMaterialMissing')
-        from ..jokes import writer_result
-        try:
-            return writer_result(calls[0].arguments)   # Material and the writer's two notes (December 4).
-        except ValueError as exc:
-            raise ProviderFailure(str(exc))
-
+    def joke(self, brief, cancel):
+        from ..jokes import JOKE_INSTRUCTIONS, JOKE_MODEL
+        if self.client is None:
+            raise ProviderFailure('JokeWriterNotStarted')
+        cancel.check()
+        schema = {'type':'object', 'additionalProperties':False, 'required':['premise','text'],
+                  'properties':{'premise':{'type':'string','minLength':1,'maxLength':120},
+                                'text':{'type':'string','minLength':1,'maxLength':600}}}
+        payload = {'model':JOKE_MODEL, 'service_tier':'fast', 'instructions':JOKE_INSTRUCTIONS,
+                   'input':[{'role':'user','content':brief}],
+                   'tools':[{'type':'function','name':'write_joke','description':'One spoken joke.',
+                             'parameters':schema,'strict':True}],
+                   'tool_choice':{'type':'function','name':'write_joke'}, 'parallel_tool_calls':False,
+                   'reasoning':{'effort':self.reasoning_effort}, 'max_output_tokens':512,
+                   'stream':True, 'store':False}
+        calls = list(self._stream_response(payload, Snapshot('jokes','joke',0,(),tools_enabled=True), cancel))
+        if len(calls)!=1 or not isinstance(calls[0], ToolCall) or calls[0].name!='write_joke':
+            raise ProviderFailure('JokeMissing')
+        data = calls[0].arguments
+        if (not isinstance(data, dict) or set(data) != set(schema['properties'])
+                or any(not isinstance(data[k], str) or not data[k].strip() or len(data[k])>field['maxLength']
+                       for k, field in schema['properties'].items())
+                or '[' in data['text'] or ']' in data['text']):
+            raise ProviderFailure('JokeMalformed')
+        return {k:v.strip() for k,v in data.items()}
 
     def roast(self, brief, cancel):
         """Jabs for a roast someone asked for (jokes.ROAST_INSTRUCTIONS); the reply waits for these."""

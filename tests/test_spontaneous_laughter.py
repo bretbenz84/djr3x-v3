@@ -81,6 +81,24 @@ class Match(MemoryFixture):
         self.turn('And then?')
         self.assertIsNone(self.exchange.window)
 
+    def test_requested_joke_opens_shared_laughter_only_after_complete_playback(self):
+        self.session.brain = SimpleNamespace(reply=lambda *_: iter([
+            ToolCall('j', 'tell_joke', {'requested':True})]))
+        self.session.joke_writer = SimpleNamespace(joke=lambda brief, cancel: {
+            'premise':'doorbell', 'text':'The parrot trained you to fetch the door.'})
+        self.interrupt = True
+        self.turn('Tell me a joke.')
+        self.assertIsNone(self.exchange.window)
+        self.assertFalse(self.store.rows('SELECT * FROM joke_record'))
+        self.interrupt = False
+        result = self.turn('Tell me that joke again.')
+        self.assertEqual(result.completed_text, ['The parrot trained you to fetch the door.'])
+        self.assertEqual(self.exchange.window[1], result.completed_at)
+        self.assertEqual(len(self.store.rows('SELECT * FROM joke_record')), 1)
+        self.burst(-25.)
+        self.assertTrue(self.runtime.laugh_tick())
+        self.assertEqual(self.exchange.history[-1][1], 'laughs hard')
+
     def test_laughing_back_at_a_wordless_laugh_can_escalate(self):
         self.session.brain = SimpleNamespace(reply=lambda *_: iter([
             ToolCall('r', 'react', {'phrase': '[laughs]'})]))

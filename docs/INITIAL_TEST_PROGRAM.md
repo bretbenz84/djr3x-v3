@@ -1,5 +1,14 @@
 # Initial test program and acceptance plan
 
+### Requested jokes
+
+The explicit paid probe `.venv/bin/python tools/check_writer_lines.py --live` uses two
+fictional turns, a temporary database and simulated audio. Look for one `requested_joke`
+and one `joke_recorded`. For a supervised listening check, volunteer something unusual,
+then ask "Got any jokes about that?" and "Another one." Check for a relevant setup, a new
+premise, the delay to speech and room to laugh. Interrupt one request and check for no
+late delivery or told record. Ordinary conversation and lulls should show no writer calls.
+
 ### December 15 companion checks
 
 For the next supervised robot run, use ordinary conversation and note times for later review.

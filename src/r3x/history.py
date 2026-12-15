@@ -5,6 +5,11 @@ import json
 from .contracts import ProviderFailure
 
 
+class Exchange(list):
+    # Local audience scope stays off the wire and is evicted with its exchange.
+    audience = None
+
+
 class TurnHistory:
     max_turns = 32
     max_characters = 24_000
@@ -18,7 +23,7 @@ class TurnHistory:
 
     def begin_turn(self):
         if not self.turns or self.turns[-1]:
-            self.turns.append([])
+            self.turns.append(Exchange())
         self._trim()
 
     def _trim(self):

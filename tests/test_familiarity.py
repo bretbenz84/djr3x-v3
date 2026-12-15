@@ -58,9 +58,9 @@ class TalkedAboutTests(memory_tests.MemoryFixture):
         self.assertEqual(self.call('forget_person', {'person_id': bret}).outcome, 'ok')
         self.assertEqual(self.store.rows('SELECT * FROM talked_about'), [])
 
-    def test_the_writer_is_given_what_is_worn_out(self):
+    def test_the_roast_writer_is_given_what_is_worn_out(self):
         picture = {'familiar': {'talked_about': {'worn_out': ['telescope']}}}
-        self.assertEqual(json.loads(jokes.summary([], picture, [], {}))['worn_out'], ['telescope'])
+        self.assertEqual(json.loads(jokes.roast_brief('Sam', [], picture, {}))['worn_out'], ['telescope'])
 
 
 class HeardLinesTests(CuriosityFixture):

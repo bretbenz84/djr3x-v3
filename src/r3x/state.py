@@ -945,29 +945,6 @@ class CoreState:
             jokes.record(conn, session_id, person_id, jokes.audience_key(person_id), premise, line, 'told',
                          self.wall_clock())
 
-    def writer_notes(self, session_id, notes):
-        """Keep what the writer's room noted beside an exchange (December 4): a line of Rex's that landed or
-        flopped joins his joke record, so a landed one can come back as a running gag, and a moment worth
-        calling back to joins the bank. Judgements about his material and the talk, never facts about anyone."""
-        from . import jokes
-        kept = []
-        if not notes or self.frozen or self.store.connection is None:
-            return kept
-        with self.store.transaction() as conn:
-            for note in notes:
-                person = note.get('person_id')
-                if person and conn.execute("SELECT 1 FROM people WHERE id=? AND status!='retracted'", (person,)).fetchone() is None:
-                    continue   # Forgotten while the writer was working.
-                reaction = note.get('last_line')
-                if reaction and note.get('rex_line'):
-                    jokes.record(conn, session_id, person, note['audience'], reaction['premise'], note['rex_line'],
-                                 reaction['reaction'], self.wall_clock())
-                    kept.append({'kind': reaction['reaction'], 'what': reaction['premise']})
-                if note.get('moment') and jokes.bank(conn, session_id, person, note['audience'], note['moment'],
-                                                     self.wall_clock()):
-                    kept.append({'kind': 'moment', 'what': note['moment']})
-        return kept
-
     def begin_reflection(self, chosen, model, usd):
         """Write a reflection attempt down before its call, cost reserved (reflection.py). None when a
         frozen evaluation, or today's one attempt was already made."""
@@ -2029,6 +2006,9 @@ class CoreState:
             line = (self.present.last_rex or {}).get('text', '')   # The line they reacted to.
             jokes.record(conn, capture.session_id, person, jokes.audience_key(person), args['premise'],
                          line, args['reaction'], self.wall_clock())
+            if args['reaction'] == 'landed' and line and person:
+                jokes.bank(conn, capture.session_id, person, jokes.audience_key(person), args['premise'],
+                           self.wall_clock())
             return {'text':args['text'],'premise':args['premise'],'reaction':args['reaction']},True
         if name == 'relay_message':
             # Owner, November 25: a message left for someone, passed on when they are next here.

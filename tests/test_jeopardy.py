@@ -622,20 +622,15 @@ class SessionTests(MemoryFixture):
         self.assertEqual(answer.completed_text, ['At last.', WHO_IS_PLAYING])
 
     def test_game_turns_leave_out_the_joke_writer_and_goals(self):
-        class Room:
-            def __init__(self): self.offers = self.asks = 0
-            def offer(self, *a): self.offers += 1; return None
-            def ask(self, *a, **k): self.asks += 1; return False
-            def used(self, *a, **k): return None
-            def take_notes(self): return []
-            def discard(self): pass
+        class Writer:
+            def joke(self, *args):
+                raise AssertionError('unexpected writer')
         brain = Scripted(lambda s: ToolCall('c1', 'jeopardy_setup', {'players': ['Casey'], 'text': None}), pick_first())
         session = self.session(brain)
-        session.joke_room = Room()
+        session.joke_writer = Writer()
         self.turn('Jeopardy for Casey.')
-        offers, asks = session.joke_room.offers, session.joke_room.asks
         self.turn('First square.')
-        self.assertEqual((session.joke_room.offers, session.joke_room.asks), (offers, asks))
+        self.assertNotIn('joke_available', brain.snapshots[-1].context)
         self.assertNotIn('agency_plan', brain.snapshots[-1].context)
 
 

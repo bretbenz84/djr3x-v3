@@ -32,7 +32,6 @@ sys.path.insert(0, str(ROOT))
 
 from r3x.adapters.hosted import OpenAIBrain, OpenAIJokeWriter
 from r3x.contracts import Capture, Transcript
-from r3x.jokes import JokeRoom
 from r3x.memory import Memory
 from r3x.output import OutputOwner
 from r3x.scenario import SyntheticSink, SyntheticTTS
@@ -106,7 +105,7 @@ def run(case, secrets, settings, folder, index=0):
             writer.trace = trace; writer.start()
             session = Session(uuid4().hex, brain, OutputOwner(SyntheticTTS(), SyntheticSink(), trace), trace, state)
             session.agency_planner = SimpleNamespace()   # Nothing plans here.
-            session.joke_room = JokeRoom(writer, trace, trace.clock)
+            session.joke_writer = writer
             turns = []
             for said in CASES[case]:
                 now = trace.clock()

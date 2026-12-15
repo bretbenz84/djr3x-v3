@@ -1,5 +1,4 @@
 """What faces show, for the conversation (owner, November 3: V2's smile awareness); synthetic only."""
-import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -11,7 +10,6 @@ from r3x.adapters.expression import ExpressionReader, MAX_FACES
 from r3x.contracts import Capture, ProviderFailure, Transcript
 from r3x.expressions import LOST_SECONDS, ExpressionWatch, looks
 from r3x.faces import FaceSample, FaceTracker
-from r3x import jokes
 from r3x.field_guide import GUIDE, slim
 from r3x.output import OutputOwner
 from r3x.present import LOOK_KEEP_SECONDS, OWN_A_SMILE_SECONDS, Present
@@ -346,7 +344,7 @@ class TheNextLineHasIt(memory_tests.MemoryFixture):
         said = self.executor.snapshots[-1].context['right_now']['conversation']['rex_last_line']
         self.assertNotIn('faces_at_it', said)                     # One beat to enjoy it.
 
-    def test_the_planner_hears_a_line_landed_and_the_writer_too(self):
+    def test_the_planner_hears_a_line_landed(self):
         self.setup_owner()
         bret = self.enroll('Bret')
         self.state.agency.human_spoke(bret, 90)
@@ -355,8 +353,6 @@ class TheNextLineHasIt(memory_tests.MemoryFixture):
         self.tick(100)
         picture = self.planner.requests[0]['right_now']
         self.assertEqual(picture['conversation']['rex_last_line']['faces_at_it'], [{'who': 'Bret', 'look': 'smiled'}])
-        written = json.loads(jokes.summary([], picture, [], {}))
-        self.assertEqual(written['moment']['rex_last_line']['faces_at_it'], [{'who': 'Bret', 'look': 'smiled'}])
 
 
 class NoSayInWhoIsSpeaking(memory_tests.MemoryFixture):

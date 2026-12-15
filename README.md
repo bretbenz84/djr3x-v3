@@ -54,9 +54,7 @@ running.
   and did, keeping what he saw apart from what he was only told. Ask what it looked like and he looks back
   at the picture he kept. These memories last two weeks unless his daily reflection keeps one for good, and
   "forget about that" drops one. (Software complete December 12; not yet run on the robot.)
-- He keeps the funny moments: a boast, a slip, something that went wrong. Later that evening, or next week,
-  when something you say lines up with one, he brings it back as a joke. A joke of his that got a laugh can
-  return as a running gag.
+- When Rex notes that a joke landed, he can bring it back as a running gag with that person.
 - With [shared laughter](docs/SPONTANEOUS_LAUGHTER.md) enabled, Rex can join in when someone laughs
   after a playful reply or laughs back at his own laugh. He can match a growing laugh using saved recordings. The
   robot listening test is pending.
@@ -80,6 +78,10 @@ running.
   earthquake today") and he searches the web and tells you what he found and where.
 
 ### Put on a show
+- **Jokes.** Ask "Got a joke about that?" or "Another one." With OpenAI and
+  `joke_writer_enabled` (default on), Luna can ask Sol Fast for one joke using up to six recent
+  exchanges with the same audience. Rex delivers it directly and listens for a laugh when shared
+  laughter is enabled. Ordinary banter stays with the reply model. No jokes are generated in the background.
 - **Impressions.** "Do an impression of Jimmy Carter" (or of someone he knows, or of you) and he
   writes a short parody and performs it in that person's voice. Every so often he slips a surprise
   cameo into the conversation too.
@@ -341,8 +343,8 @@ request before carrying it out.
   lively, normal, calm (about 2½ times fewer idle moves) or still (no idle arm or visor moves, head only on
   people). Either can be for a set time. His replies and his talking motion never change.
 - `conversation_feedback`: note when someone turns down his idea or closes a topic, so he drops it.
-- `note_bit`: note whether a joke landed or flopped, so good ones can become running gags (his joke writer
-  also notes this on its own, and keeps the moments worth calling back to).
+- `note_bit` records whether a joke landed, flopped or was asked to stop.
+- `tell_joke` requests a single joke from Sol Fast for immediate delivery.
 - `voice_mode`: switch an accent or character voice on or off, including Christmas mode (Santa) and a person's
   own voice kept on.
 - `roast`: have his writers work up jabs about someone who asked to be roasted.
