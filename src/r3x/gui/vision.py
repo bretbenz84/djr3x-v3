@@ -8,7 +8,6 @@ V2's pose skeleton, animal channel and occlusion-zone overlay have no V3 source.
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -32,9 +31,12 @@ class VisionPanel(QWidget):
         self.setMinimumSize(360, 260)
 
     def set_snapshot(self, snapshot: dict[str, Any]) -> None:
-        self._camera = snapshot.get("camera") or {}
-        self._objects = list(snapshot.get("objects") or [])
-        frame = self._camera.get("frame")
+        camera = snapshot.get("camera") or {}
+        objects = list(snapshot.get("objects") or [])
+        frame = camera.get("frame")
+        if frame is None and self._image is None and camera == self._camera and objects == self._objects:
+            return
+        self._camera, self._objects = camera, objects
         if frame is None:
             self._image, self._frame_id = None, None
         elif frame.frame_id != self._frame_id:
@@ -66,7 +68,6 @@ class VisionPanel(QWidget):
             age = self._camera.get("age")
             if age is not None and age > CAMERA_STALE_SECONDS:
                 painter.fillRect(image_rect, QColor(7, 17, 26, 150))
-            self._draw_timestamp(painter, frame_rect)
         self._draw_camera_meta(painter, image_rect if not image_rect.isEmpty() else frame_rect)
         painter.end()
 
@@ -102,21 +103,6 @@ class VisionPanel(QWidget):
         draw_label(painter, rect.topLeft() + QPointF(0, -30), label, details, color)
         if below:   # What the face shows, under the box so close faces' labels stay apart.
             draw_label(painter, rect.bottomLeft() + QPointF(0, 6), below, "", QColor(below_color or color_name))
-
-    def _draw_timestamp(self, painter: QPainter, frame_rect: QRectF) -> None:
-        text = time.strftime("%I:%M:%S %p").lstrip("0")
-        font = QFont()
-        font.setPointSize(11)
-        font.setBold(True)
-        painter.setFont(font)
-        metrics = painter.fontMetrics()
-        box = QRectF(frame_rect.right() - metrics.horizontalAdvance(text) - 18, frame_rect.top() + 8,
-                     metrics.horizontalAdvance(text) + 12, 28)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(7, 17, 26, 215))
-        painter.drawRoundedRect(box, 3, 3)
-        painter.setPen(QColor("#aebccc"))
-        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def _draw_camera_meta(self, painter: QPainter, frame_rect: QRectF) -> None:
         """Live FPS (measured from new frame ids), or an honest STALE / NO SIGNAL chip."""
@@ -164,9 +150,9 @@ def draw_label(painter: QPainter, anchor: QPointF, label: str, details: str, col
     rect = QRectF(x, max(8.0, anchor.y()), width, 24)
     painter.setPen(Qt.PenStyle.NoPen)
     brush = QColor(color)
-    brush.setAlpha(210)
+    brush.setAlpha(235)
     painter.setBrush(brush)
     painter.drawRoundedRect(rect, 2, 2)
-    painter.setPen(QColor("#e9ffe6"))
+    painter.setPen(QColor("#06101a"))
     painter.drawText(rect.adjusted(7, 0, -7, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                      metrics.elidedText(text, Qt.TextElideMode.ElideRight, width - 14))

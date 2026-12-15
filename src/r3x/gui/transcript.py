@@ -14,7 +14,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QFrame, QTextBrowser, QVBoxLayout, QWidget
 
-
 class ConversationPanel(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -97,7 +96,7 @@ class ConversationPanel(QWidget):
 def _format_lines(lines: list[dict[str, Any]]) -> str:
     items = [_format_line(line) for line in lines[-80:]]
     if not items:
-        items = ['<p style="color:#b8bfad; margin-top:24px;">'
+        items = ['<p style="color:#acc1cf; margin-top:24px;">'
                  'The channel is open.<br>Say hello to R3X.</p>']
     return f"""
     <html><head><style>
@@ -106,7 +105,7 @@ def _format_lines(lines: list[dict[str, Any]]) -> str:
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
             font-size: 17px;
         }}
-        .meta {{ font-size: 11px; color: #b7bfae; margin: 0 0 9px 0; }}
+        .meta {{ font-family: Menlo; font-size: 12px; color: #acc1cf; margin: 0 0 9px 0; }}
         .text {{ font-size: 17px; color: #f0eadb; line-height: 138%; margin: 0; }}
         .gap {{ font-size: 6px; margin: 0; }}
     </style></head><body>{"".join(items)}</body></html>
@@ -127,12 +126,12 @@ def _format_line(line: dict[str, Any]) -> str:
         kind = "rex" if speaker.lower() in {"rex", "r3x"} else "system"
     label = speaker
     note = str(line.get("note") or "").strip()
-    accent = {"user": "#a1d7cf", "rex": "#efb06d", "system": "#b7c69c"}[kind]
-    background = "#303930" if kind == "rex" else "#202d28"
+    accent = {"user": "#71e4ff", "rex": "#ffb263", "system": "#d3dce5"}[kind]
+    background = "rgba(66, 46, 32, 0.60)" if kind == "rex" else "rgba(21, 55, 74, 0.60)"
     # QTextDocument supports tables and paragraph spacing reliably; browser-only
     # flexbox, div padding, and CSS selectors do not render consistently here.
     return f"""
-    <table width="100%" cellspacing="0" cellpadding="11" bgcolor="{background}">
+    <table width="100%" cellspacing="0" cellpadding="11" style="background-color:{background}">
       <tr><td width="3" bgcolor="{accent}" style="padding:0;"></td><td>
         <p class="meta"><span style="color:{accent}; font-weight:700;">{_escape(label)}</span>
         &nbsp; / &nbsp; {stamp}</p>

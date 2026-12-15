@@ -21,7 +21,7 @@ import time
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout,
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from . import theme
@@ -29,8 +29,6 @@ from .compass_model import SECTOR_DEG, CompassCalibration
 from .diagnostics_window import STYLE, bring_forward, panel, run, text
 
 CARDINALS = ('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW')
-WINDOW_STYLE = STYLE + f'''
-    QPushButton#primaryButton:disabled {{ background: #1a2029; color: {theme.TEXT_DIM}; border-color: {theme.BORDER_DIM}; }}'''
 
 
 class CircleDial(QWidget):
@@ -135,7 +133,7 @@ class CompassCalibrationWindow(QDialog):
         self.model = CompassCalibration(path)
         self.setWindowTitle('Rex Compass Calibration')
         self.setWindowFlags(Qt.WindowType.Window)
-        self.setStyleSheet(WINDOW_STYLE)
+        self.setStyleSheet(STYLE)
         self.resize(560, 720)
 
         root = QVBoxLayout(self)
@@ -161,9 +159,9 @@ class CompassCalibrationWindow(QDialog):
         root.addLayout(facing_row)
 
         buttons = QHBoxLayout()
-        self._start = QPushButton('Start'); self._start.setObjectName('primaryButton')
-        self._finish = QPushButton('Finish && Save'); self._finish.setObjectName('primaryButton')
-        self._again = QPushButton('Start Over'); self._again.setObjectName('topControlButton')
+        self._start = theme.ConsoleButton('Start'); self._start.setObjectName('primaryButton')
+        self._finish = theme.ConsoleButton('Finish && Save'); self._finish.setObjectName('primaryButton')
+        self._again = theme.ConsoleButton('Start Over'); self._again.setObjectName('topControlButton')
         for button in (self._start, self._finish, self._again):
             buttons.addWidget(button)
         root.addLayout(buttons)

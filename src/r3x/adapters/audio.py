@@ -243,27 +243,33 @@ class BufferedOutput:
         """Seconds until newly written audio is heard (queued ring plus device latency)."""
         return max(0., self.latency - self.stream.write_available / 22050)
 
+    def _wait_for_space(self, size: int, cancel: Cancellation) -> None:
+        # Each successful write is progress, even if the ring is full again on
+        # every poll after a write. Time only a single uninterrupted stall.
+        last_free = None
+        while True:
+            cancel.check()
+            free = self.stream.write_available
+            if free * 2 >= size:
+                return
+            now = self.clock()
+            if free != last_free:
+                last_free, last_progress = free, now
+            elif now - last_progress > 3:
+                raise ProviderFailure("PlaybackStalled")
+            cancel.event.wait(.01)
+
     def play(self, chunks, cancel: Cancellation, on_start, visualize=True) -> Playback:
         """Write ahead as far as the ring allows; return once the last sample has played."""
         frames = underruns = 0
         started_at = None
         remainder = b""
-        last_progress, last_free = self.clock(), None
         try:
             for chunk in chunks:
                 remainder += chunk
                 while len(remainder) >= self.PIECE:
                     piece, remainder = remainder[:self.PIECE], remainder[self.PIECE:]
-                    while True:
-                        cancel.check()
-                        free = self.stream.write_available
-                        if free * 2 >= len(piece):
-                            break
-                        if free != last_free:
-                            last_free, last_progress = free, self.clock()
-                        elif self.clock() - last_progress > 3:
-                            raise ProviderFailure("PlaybackStalled")
-                        cancel.event.wait(.01)
+                    self._wait_for_space(len(piece), cancel)
                     heard_at = self.clock() + self.ahead()
                     if started_at is None:
                         started_at = heard_at
@@ -278,12 +284,10 @@ class BufferedOutput:
             if len(remainder) % 2:
                 raise ProviderFailure("OddPCMByteCount")
             if remainder:
+                self._wait_for_space(len(remainder), cancel)
                 if started_at is None:
                     started_at = self.clock() + self.ahead()
                     on_start(started_at)
-                while self.stream.write_available * 2 < len(remainder):
-                    cancel.check()
-                    cancel.event.wait(.01)
                 self.stream.write(remainder)
                 frames += len(remainder) // 2
             if not frames:

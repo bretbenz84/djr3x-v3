@@ -1,6 +1,7 @@
 """Open (or screenshot) the dashboard with synthetic data: no devices, models or network.
 
     .venv/bin/python tools/preview_dashboard.py                 # interactive window
+    .venv/bin/python tools/preview_dashboard.py --startup       # silent startup light show
     .venv/bin/python tools/preview_dashboard.py --screenshot out.png [--seconds 3]
 
 The successor of V2's `python -m gui.dashboard --demo`. Every reading is made up: a
@@ -131,17 +132,37 @@ SCRIPT = (
 )
 
 
-def drive_frames(feed, camera, drive, radar, stop):
+def preview_startup(feed, started):
+    from r3x.leds import LIVE_STARTUP_SECONDS
+    from r3x.startup_audio import (LOUDNESS_STEP, MOUTH_GROW_SECONDS, MOUTH_WAIT_SECONDS,
+                                  STARTUP_CLIP, loudness, read_clip, split_at_pause)
+    build, _ = split_at_pause(read_clip(STARTUP_CLIP))
+    levels = loudness(build)
+    duration = len(build) / 44100
+    def level_at(seconds):
+        return levels[int(seconds / LOUDNESS_STEP)] if 0 <= seconds < len(levels)*LOUDNESS_STEP else 0
+    feed.lights.simulate_startup()
+    feed.lights.startup_sound(started + LIVE_STARTUP_SECONDS - duration, level_at,
+                              MOUTH_WAIT_SECONDS, MOUTH_GROW_SECONDS, duration)
+    return LIVE_STARTUP_SECONDS
+
+
+def drive_frames(feed, camera, drive, radar, stop, startup=False):
     import numpy as np
     started = time.monotonic()
+    delay = preview_startup(feed, started) if startup else 0.
     script = list(SCRIPT)
+    speaking = False
     count = 0
     y, x = np.mgrid[0:540, 0:960]
     images = [np.stack(((40 + 30*np.sin(x/90 + k/5)) + 0*y, 60 + y/9, 80 + x/12), axis=-1).astype(np.uint8).tobytes()
               for k in range(30)]   # Precomputed, so the preview measures the dashboard, not numpy.
     while not stop.is_set():
         now = time.monotonic()
-        t = now - started
+        t = now - started - delay
+        if startup and t >= 0:
+            feed.lights.simulate_ready()
+            startup = False
         while script and script[0][0] <= t:
             feed({'session_id': 'preview', 'at': now, **script.pop(0)[1]})
         count += 1
@@ -155,7 +176,13 @@ def drive_frames(feed, camera, drive, radar, stop):
         drive.link.matrix = {'grid': [int(400 + 300*abs(math.sin(i/7 + t))) for i in range(64)], 'rej': []}
         radar.link.telemetry = {'rx_monotonic': now, 'radar': {'ok': True, 'up': 3, 'targets': [
             {'b': 20*math.sin(t/2), 'r': 1.8, 'c': .7, 's': .1, 'm': 1}]}, 'sens': [{'ok': True}] * 3}
-        feed.lights.command('head', f'SPEAK_LEVEL:{int(120 + 100*math.sin(t*9))}' if 1. < t < 2.4 or 12.6 < t < 18 else 'ACTIVE')
+        talking = 1. < t < 2.4 or 12.6 < t < 18
+        if talking != speaking:
+            speaking = talking
+            for zone in ('head', 'chest'):
+                feed.lights.command(zone, 'SPEAK:happy' if speaking else 'SPEAK_STOP')
+        if speaking:
+            feed.lights.command('head', f'SPEAK_LEVEL:{int(120 + 100*math.sin(t*9))}')
         stop.wait(1 / 15)
 
 
@@ -163,6 +190,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--screenshot', type=Path)
     parser.add_argument('--seconds', type=float, default=14.)
+    parser.add_argument('--startup', action='store_true', help='show the wake lights with the recorded envelope, silently')
     args = parser.parse_args()
     # Qt Quick 3D needs the native (Metal) backend; the offscreen platform draws no droid.
     from PySide6.QtCore import QTimer, Qt
@@ -174,11 +202,10 @@ def main():
     feed({'session_id': 'preview', 'at': 0., 'event': 'starting', 'log_path': '(synthetic preview)'})
     feed.attach(LiveParts(settings=Settings(), owner=Owner(), memory=Memory(), camera=camera, objects=Objects(),
                           drive=drive, radar=radar))
-    feed.lights.command('head', 'EYE:255,200,0')
-    feed.lights.command('head', 'SPEAK:happy')
-    feed.lights.command('chest', 'SPEAK:happy')
+    if not args.startup:
+        feed.lights.awake()
     stop = threading.Event()
-    threading.Thread(target=drive_frames, args=(feed, camera, drive, radar, stop), daemon=True).start()
+    threading.Thread(target=drive_frames, args=(feed, camera, drive, radar, stop, args.startup), daemon=True).start()
     window = DashboardWindow(feed)
     window.resize(1600, 960)
     if args.screenshot:

@@ -10,11 +10,12 @@ V2's Pause, Sleep, Memory Banks and typed input are not part of this port.
 from __future__ import annotations
 
 import html
+import time
 from typing import Any
 
 from PySide6.QtCore import QSize, QTimer, Qt
-from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QPushButton,
-                               QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow,
+                               QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from ..servo_poses import joint_percents
 from . import theme
@@ -46,7 +47,7 @@ class LandscapeCameraPanel(ChromePanel):
         policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
-        self.setMinimumHeight(180)
+        self.setMinimumHeight(224)
 
     def heightForWidth(self, width):
         viewport_width = max(1, width - 20 - 24)
@@ -58,7 +59,7 @@ class LandscapeCameraPanel(ChromePanel):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if event.size().width() != event.oldSize().width():
-            self.updateGeometry()
+            self.setMaximumHeight(self.heightForWidth(event.size().width()))
 
 
 class DashboardWindow(QMainWindow):
@@ -96,17 +97,16 @@ class DashboardWindow(QMainWindow):
         controls = QWidget()
         cluster = QHBoxLayout(controls)
         cluster.setContentsMargins(0, 0, 0, 0)
-        cluster.setSpacing(0)
+        cluster.setSpacing(8)
+        self.state_badge.setFixedHeight(36)
         cluster.addWidget(self.state_badge)
-        self._stop_btn = QPushButton("■  Stop")
+        self._stop_btn = theme.ConsoleButton("Stop", stop=True)
         self._stop_btn.setObjectName("topControlButton")
-        self._stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._stop_btn.setToolTip("Stop the current reply and any movement (like saying “stop” or pressing Enter)")
         self._stop_btn.clicked.connect(self._feed.stop_reply)
         cluster.addWidget(self._stop_btn)
-        self._shutdown_btn = QPushButton("⏻  Shut Down")
+        self._shutdown_btn = theme.ConsoleButton("Shut Down", power=True)
         self._shutdown_btn.setObjectName("topShutdownButton")
-        self._shutdown_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._shutdown_btn.setToolTip("Shut Rex down normally (park, lights off, exit)")
         self._shutdown_btn.clicked.connect(self._confirm_shutdown)
         cluster.addWidget(self._shutdown_btn)
@@ -175,9 +175,9 @@ class DashboardWindow(QMainWindow):
         instrument_layout = QVBoxLayout(instruments)
         instrument_layout.setContentsMargins(0, 0, 0, 0)
         instrument_layout.setSpacing(12)
-        instrument_layout.addWidget(camera_panel)
-        instrument_layout.addWidget(ChromePanel("02", "Systems", self._tabs), 1)
-        avatar_panel = ChromePanel("03", "Droid bay  /  R3X", self.avatar)
+        instrument_layout.addWidget(camera_panel, 38)
+        instrument_layout.addWidget(ChromePanel("02", "Systems", self._tabs), 62)
+        avatar_panel = ChromePanel("03", "Droid bay", self.avatar)
         avatar_panel.setMinimumWidth(320)
         transcript_panel = ChromePanel("04", "Live transcript", self.conversation)
         transcript_panel.setMinimumWidth(350)
@@ -193,9 +193,9 @@ class DashboardWindow(QMainWindow):
 
         footer = QHBoxLayout()
         footer.setContentsMargins(4, 0, 4, 0)
-        station = QLabel("R3X  //  FIELD OPERATIONS")
-        station.setObjectName("consoleFootnote")
-        footer.addWidget(station)
+        self._clock = QLabel()
+        self._clock.setObjectName("consoleFootnote")
+        footer.addWidget(self._clock)
         footer.addStretch(1)
         hint = QLabel("Drag panel dividers to adjust your station")
         hint.setObjectName("consoleFootnote")
@@ -231,10 +231,10 @@ class DashboardWindow(QMainWindow):
         lay.addWidget(msg)
         row = QHBoxLayout()
         row.setSpacing(12)
-        no_btn = QPushButton("No")
+        no_btn = theme.ConsoleButton("Cancel")
         no_btn.setObjectName("confirmNo")
         no_btn.clicked.connect(dlg.reject)
-        yes_btn = QPushButton("Yes, shut down")
+        yes_btn = theme.ConsoleButton("Shut down", power=True)
         yes_btn.setObjectName("confirmYes")
         yes_btn.clicked.connect(dlg.accept)
         row.addStretch(1)
@@ -261,6 +261,7 @@ class DashboardWindow(QMainWindow):
     def _tick(self) -> None:
         snapshot = self._feed.snapshot()
         self._show_game(snapshot)
+        self._clock.setText(time.strftime('LOCAL TIME   /   %H:%M:%S'))
         self.vision.set_snapshot(snapshot)
         self.scene.set_snapshot(snapshot)
         self.avatar.set_snapshot(snapshot)
@@ -274,7 +275,7 @@ class DashboardWindow(QMainWindow):
             self._last['badge'] = badge
             self.state_badge.setText(badge[0])
             self.state_badge.setStyleSheet(f"color:{badge[1]}; border:1px solid {badge[1]};"
-                                           " border-radius:5px; padding:3px 13px; font-size:14px; font-weight:900;")
+                                           " background:#091319; border-radius:1px; padding:3px 13px; font-size:14px; font-weight:900;")
         for name, state in snapshot['devices'].items():
             text = f'<span style="color:{DEVICE_COLORS[state]};">●</span>&nbsp;{name}'
             if self._last.get(name) != text:
@@ -355,14 +356,14 @@ class ActuatorsPanel(QWidget):
         layout = QGridLayout(self)
         layout.setContentsMargins(14, 4, 14, 10)
         layout.setHorizontalSpacing(10)
-        layout.setVerticalSpacing(3)
-        self._override_button = QPushButton("MANUAL OVERRIDE")
+        layout.setVerticalSpacing(5)
+        self._override_button = theme.ConsoleButton("MANUAL OVERRIDE")
         self._override_button.setObjectName("servoOverrideButton")
         self._override_button.setCheckable(True)
         self._override_button.setToolTip("Rex's own servo motion yields; drive joints with the sliders.")
         self._override_button.toggled.connect(self._set_override)
         layout.addWidget(self._override_button, 0, 0, 1, 2)
-        motivator = QPushButton("🕹 MOTIVATOR")
+        motivator = theme.ConsoleButton("MOTIVATOR")
         motivator.setObjectName("servoOverrideButton")
         motivator.setToolTip("Drive-base sensors, radar ring and joystick driving.")
         motivator.clicked.connect(self._open_motivator)
@@ -370,8 +371,25 @@ class ActuatorsPanel(QWidget):
         self._motivator = None
         self._result = QLabel("")
         self._result.setObjectName("servoState")
+        self._result.setWordWrap(True)
         layout.addWidget(self._result, 1, 0, 1, 4)
-        for row, (joint, name) in enumerate(actuator_rows(), start=2):   # The servo menu's order and names.
+        # Keep manual mode and its feedback visible while scrolling short windows.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; }")
+        joints = QWidget()
+        scroll.setWidget(joints)
+        joints.setAutoFillBackground(False)
+        scroll.viewport().setAutoFillBackground(False)
+        layout.addWidget(scroll, 2, 0, 1, 4)
+        layout.setRowStretch(2, 1)
+        layout.setColumnStretch(1, 1)
+        layout = QGridLayout(joints)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setHorizontalSpacing(10)
+        layout.setVerticalSpacing(2)
+        for row, (joint, name) in enumerate(actuator_rows()):   # The servo menu's order and names.
             label = QLabel(name)
             label.setObjectName("servoName")
             layout.addWidget(label, row, 0)
@@ -400,9 +418,8 @@ class ActuatorsPanel(QWidget):
         self._override_button.setEnabled(bool(servos.get('controller')) and servos.get('state') == 'active'
                                          or override)
         last = servos.get('last')
-        note = 'Simulated body (no servo controller configured): the droid shows the motion Rex would make. ' \
+        note = 'Simulated body · No servo controller configured. ' \
             if servos.get('simulated') else ''
-        self._result.setWordWrap(True)
         self._result.setText(note if not override else note +
                              'Rex\'s own motion is paused' + (f" — last move: {last['status']}"
                                                               + (f" ({last['reason']})" if last.get('reason') else '')
@@ -426,9 +443,6 @@ class ActuatorsPanel(QWidget):
             self._override_button.blockSignals(True)
             self._override_button.setChecked(enabled)
             self._override_button.blockSignals(False)
-        self._override_button.setProperty("active", enabled)
-        self._override_button.style().unpolish(self._override_button)
-        self._override_button.style().polish(self._override_button)
         for slider in self._sliders.values():
             slider.setEnabled(enabled)
 

@@ -190,3 +190,16 @@ camera, wheels and radar all start and finish while the wake is still running, s
 it, the camera after the microphone, the reflex off until awake).
 
 **Still to look at:** whether the throttle arm coming out is heard as a sound.
+
+**Dev Mac startup audio, December 14.** The dev Mac reported `PlaybackStalled` about
+three seconds into the build. A simulated output that consumed one block at a time
+reproduced it. Each successful write filled the buffer again, so the old timer saw
+identical free space on successive waits and missed the writes. Each wait now has
+its own three-second stall timer, including the final partial block. The synthetic
+test delivered the bundled build and finish byte for byte. Stalled outputs still
+failed and cancellation still aborted playback. The early-ready transition is
+unchanged. Live speaker verification remains open.
+
+That launch also failed to synthesize the ready line. The original log recorded only
+the exception type. Future ready-line and cache failures include the safe provider
+reason when available. The original provider failure remains undiagnosed.

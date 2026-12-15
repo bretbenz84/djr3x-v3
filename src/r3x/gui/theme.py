@@ -1,4 +1,4 @@
-"""Shared droid console theme: worn olive metal, warm insignia orange,
+"""Shared droid console theme: weathered gunmetal, warm insignia orange,
 cream typography, and restrained cyan telemetry. Panel chrome is painted
 locally; backdrop texture is cached so live views stay inexpensive.
 """
@@ -6,8 +6,10 @@ locally; backdrop texture is cached so live views stay inexpensive.
 from __future__ import annotations
 
 import random
+from functools import lru_cache
+from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -17,9 +19,11 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
     QRadialGradient,
+    QTransform,
 )
 from PySide6.QtWidgets import (
     QFrame,
+    QPushButton,
     QHBoxLayout,
     QLabel,
     QSizePolicy,
@@ -29,18 +33,18 @@ from PySide6.QtWidgets import (
 )
 
 # ── Palette ──────────────────────────────────────────────────────────────────
-SPACE_BLACK = "#101311"     # window / page background
-PANEL_TOP = "#252a26"       # panel gradient top
-PANEL_BOTTOM = "#171c1b"    # panel gradient bottom
-BORDER = "#53584c"          # panel border
-BORDER_DIM = "#313a34"
-ORANGE = "#e9a35a"          # R3X orange — titles/accents
-ORANGE_DIM = "#916643"
+SPACE_BLACK = "#070f18"     # window / page background
+PANEL_TOP = "#152736"       # panel gradient top
+PANEL_BOTTOM = "#0b141e"    # panel gradient bottom
+BORDER = "#48667b"          # panel border
+BORDER_DIM = "#293c4d"
+ORANGE = "#ffaa51"          # R3X orange — titles/accents
+ORANGE_DIM = "#c96537"
 AMBER = "#ffb21e"           # jeopardy gold / highlight
-BLUE = "#8cc7c4"            # holo blue — data
-BLUE_DIM = "#475c59"
+BLUE = "#76e2ff"            # holo blue — data
+BLUE_DIM = "#35576d"
 TEXT = "#f0eadb"
-TEXT_DIM = "#b3b4a5"
+TEXT_DIM = "#abc3d4"
 GOOD = "#45d85e"
 WARN = "#f0c45a"
 BAD = "#ff6b5e"
@@ -75,25 +79,13 @@ def paint_panel_chrome(painter: QPainter, rect: QRectF, *, header_h: float = 0.0
     painter.setBrush(grad)
     painter.drawPath(path)
 
-    # Fine brushed metal; damage stays on the frame, away from readable content.
     painter.save()
     painter.setClipPath(path)
-    painter.setPen(QPen(QColor(255, 247, 217, 3), 1))
-    y = rect.top() + 3
-    while y < rect.bottom():
-        painter.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
-        y += 5
-    rng = random.Random(1977)
-    for _ in range(32):
-        x = rng.uniform(rect.left() + 8, rect.right() - 8)
-        y = rng.choice((rect.top() + rng.uniform(2, 5), rect.bottom() - rng.uniform(2, 7)))
-        painter.setPen(QPen(QColor(213, 197, 165, rng.randint(12, 45)), 1))
-        painter.drawLine(QPointF(x, y), QPointF(x + rng.uniform(2, 12), y - 1))
     # header band
     if header_h > 0:
         band = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + header_h))
-        band.setColorAt(0.0, QColor(255, 255, 255, 14))
-        band.setColorAt(1.0, QColor(255, 255, 255, 0))
+        band.setColorAt(0.0, QColor(124, 181, 212, 58))
+        band.setColorAt(1.0, QColor(54, 90, 109, 28))
         painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), header_h), band)
         painter.setPen(QPen(QColor(BLUE_DIM), 1))
         painter.drawLine(
@@ -109,11 +101,13 @@ def paint_panel_chrome(painter: QPainter, rect: QRectF, *, header_h: float = 0.0
     painter.drawLine(QPointF(rect.left() + 1, rect.top() + c + 1), QPointF(rect.left() + 1, rect.top() + c + 22))
     painter.drawLine(QPointF(rect.right() - c - 22, rect.bottom() - 1), QPointF(rect.right() - c - 1, rect.bottom() - 1))
     painter.drawLine(QPointF(rect.right() - 1, rect.bottom() - c - 22), QPointF(rect.right() - 1, rect.bottom() - c - 1))
-    # vent slashes top-right
-    painter.setPen(QPen(QColor(ORANGE_DIM), 2))
-    for i in range(3):
-        x = rect.right() - 18 - i * 8
-        painter.drawLine(QPointF(x, rect.top() + 6), QPointF(x - 6, rect.top() + 16))
+    if header_h:
+        # A single slotted fastener instead of another row of indicator lights.
+        center = QPointF(rect.right() - 18, rect.top() + header_h / 2)
+        painter.setPen(QPen(QColor("#0b141c"), 2))
+        painter.setBrush(QColor("#465763"))
+        painter.drawEllipse(center, 4.5, 4.5)
+        painter.drawLine(center - QPointF(2, -2), center + QPointF(2, -2))
 
 
 def title_font(size: int = 13, spacing: float = 2.4) -> QFont:
@@ -124,10 +118,119 @@ def title_font(size: int = 13, spacing: float = 2.4) -> QFont:
     return font
 
 
-class HoloPanel(QFrame):
-    """Cut-corner console panel with an orange title strip and glyph accents.
+_ASSETS = Path(__file__).resolve().parent / "assets/rex"
+SCREEN_TEXTURE = _ASSETS / "screen.png"
 
-    Drop-in replacement for the old ChromePanel(index, title, content)."""
+
+@lru_cache(maxsize=1)
+def _patina() -> QPixmap:
+    return QPixmap(str(_ASSETS / "patina.png"))
+
+
+def _grain(p: QPainter, rect: QRectF, strength: float) -> None:
+    p.save()
+    p.setOpacity(strength)
+    p.drawTiledPixmap(rect, _patina())
+    p.restore()
+
+
+def _gouge(p: QPainter, x: float, y: float, length: int, angle: float, seed: int) -> None:
+    """A tapered cut through paint with a dark bed, exposed lip and scattered chips."""
+    rng = random.Random(seed)
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.translate(x, y)
+    p.rotate(angle)
+    p.setPen(Qt.PenStyle.NoPen)
+    for offset, scale in ((0, 1), (rng.uniform(3, 6), .38)):
+        p.translate(0, offset)
+        cut = QPainterPath()
+        end = int(length * scale)
+        for i in range(2, end, 2):
+            width = min(i, end-i) / end * rng.uniform(2, 8) * scale
+            cut.lineTo(i, -width)
+            if rng.random() < .22:
+                p.setBrush(QColor(196, 184, 154, rng.randint(55, 148)))
+                p.drawEllipse(QPointF(i, -width-rng.uniform(1, 5)), rng.uniform(.4, 2), .65)
+        cut.lineTo(end, 0)
+        cut.closeSubpath()
+        p.fillPath(cut.translated(0, 1), QColor(191, 176, 147, 154))
+        p.fillPath(cut, QColor(4, 9, 12, 216))
+    p.restore()
+
+
+class ConsoleButton(QPushButton):
+    """Paint the cap only. Qt still handles keyboard, focus, toggles and clicks."""
+
+    def __init__(self, text: str, *, stop=False, power=False, large=False):
+        super().__init__(text.upper())
+        self._stop, self._power = stop, power
+        font = title_font(spacing=2 if large else .8)
+        font.setPixelSize(23 if large else 12)
+        self.setFont(font)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.setFixedHeight(66 if large else 36)
+        self.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect, True)
+        self.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self):
+        label = self.text().replace("&&", "&")
+        return QSize(self.fontMetrics().horizontalAdvance(label) + 48, self.height())
+
+    def paintEvent(self, event):
+        hot = self.underMouse() or self.hasFocus()
+        if not self.isEnabled():
+            cap, edge, ink = "#25313a", "#56616b", "#9aa5ae"
+        elif self._stop:
+            cap, edge, ink = "#ab3021", "#ff8970", "#fff6e3"
+        elif self._power:
+            cap, edge, ink = "#45382f", "#977356", "#ffd1a3"
+        elif self.isChecked():
+            cap, edge, ink = "#ffad51", "#ffce83", "#15120e"
+        else:
+            cap, edge, ink = "#355265", "#80b6c9", "#edf8ff"
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+            p.setPen(QPen(QColor("#ffedbc" if self.hasFocus() else "#070b10"), 2))
+            p.setBrush(QColor("#0b1117"))
+            p.drawPath(panel_path(rect, 7))
+            rect.adjust(2, 3 if self.isDown() else 2, -2, -2)
+            path = panel_path(rect, 5)
+            tone = QColor(cap)
+            if self.isDown():
+                tone = tone.darker(139)
+            elif hot and self.isEnabled():
+                tone = tone.lighter(120)
+            gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+            gradient.setColorAt(0, tone.lighter(129))
+            gradient.setColorAt(.12, tone)
+            gradient.setColorAt(1, tone.darker(135))
+            p.setBrush(gradient)
+            p.setPen(QPen(QColor(edge), 1))
+            p.drawPath(path)
+            p.setClipPath(path)
+            _grain(p, rect, .32)
+            p.setFont(self.font())
+            label = self.text().replace("&&", "&")
+            x = rect.center().x() - (p.fontMetrics().horizontalAdvance(label) + 18) / 2
+            y = rect.center().y()
+            p.setPen(QPen(QColor(ink), 1.8))
+            if self._power:
+                p.drawArc(QRectF(x, y-5, 11, 11), 135*16, 270*16)
+                p.drawLine(QPointF(x+5.5, y-7), QPointF(x+5.5, y))
+            elif self._stop:
+                p.fillRect(QRectF(x, y-5, 10, 10), QColor(ink))
+            else:
+                p.fillRect(QRectF(x, y-6, 8, 12), QColor("#0d161d"))
+                lamp = "#ffad41" if self.isChecked() else edge
+                p.fillRect(QRectF(x+2, y-4, 4, 8), QColor(lamp))
+            p.drawText(rect.adjusted(18, 0, 0, 0), Qt.AlignmentFlag.AlignCenter, label)
+
+
+class HoloPanel(QFrame):
+    """Numbered instrument panel with a cached, weathered surround."""
 
     HEADER_H = 44
 
@@ -148,23 +251,42 @@ class HoloPanel(QFrame):
         label = QLabel(title.upper())
         label.setObjectName("panelTitle")
         label.setFont(title_font(12, 1.2))
-        header.addWidget(label)
-        header.addStretch(1)
+
         glyphs = QLabel(index or _aurebesh_tag(title))
         glyphs.setObjectName("panelGlyphs")
         header.addWidget(glyphs)
+        header.addWidget(label)
+        header.addStretch(1)
         head_box = QWidget()
         head_box.setLayout(header)
         head_box.setFixedHeight(self.HEADER_H - 6)
         layout.addWidget(head_box)
         layout.addSpacing(4)
         layout.addWidget(content, 1)
+        self._index = index
+        self._chrome = None
 
     def paintEvent(self, _event) -> None:  # noqa: N802 - Qt override
-        painter = QPainter(self)
-        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        paint_panel_chrome(painter, rect, header_h=float(self.HEADER_H))
-        painter.end()
+        key = (self.size(), self.devicePixelRatioF())
+        if self._chrome is None or key != self._chrome_key:
+            self._chrome_key = key
+            self._chrome = QPixmap(self.size() * key[1])
+            self._chrome.setDevicePixelRatio(key[1])
+            self._chrome.fill(Qt.GlobalColor.transparent)
+            with QPainter(self._chrome) as panel:
+                rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+                paint_panel_chrome(panel, rect, header_h=float(self.HEADER_H))
+                panel.setClipPath(panel_path(rect))
+                _grain(panel, rect, .14)
+                # Individual impact sites stay put on resize. Leave intact panels too.
+                if self._index == "01":
+                    _gouge(panel, rect.right()-104, 14, 56, -19, 41)
+                elif self._index == "02":
+                    _gouge(panel, 1, 36, 23, -62, 19)
+                elif self._index == "04":
+                    _gouge(panel, rect.right()-86, rect.bottom()+2, 68, -14, 72)
+        with QPainter(self) as painter:
+            painter.drawPixmap(0, 0, self._chrome)
 
 
 def _aurebesh_tag(title: str) -> str:
@@ -199,15 +321,21 @@ class ServoGauge(QSlider):
 
         track = QRectF(pad, cy - self._TRACK_H / 2.0, w - pad * 2, self._TRACK_H)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#142230"))
+        painter.setBrush(QColor("#07111b"))
         painter.drawRoundedRect(track, 2, 2)
         fill = QRectF(track.left(), track.top(), max(0.0, x - track.left()), track.height())
-        painter.setBrush(QColor(ORANGE) if self.isEnabled() else QColor("#9c5e1b"))
+        painter.setBrush(QColor(ORANGE) if self.isEnabled() else QColor("#3786a6"))
         painter.drawRoundedRect(fill, 2, 2)
+        painter.setPen(QPen(QColor(8, 20, 28, 130), 1))
+        for i in range(1, 20):
+            tick = pad + track.width() * i / 20
+            painter.drawLine(QPointF(tick, cy-2), QPointF(tick, cy+2))
+        painter.setPen(Qt.PenStyle.NoPen)
         handle = QRectF(x - self._HANDLE_W / 2.0, cy - self._HANDLE_H / 2.0,
                         self._HANDLE_W, self._HANDLE_H)
-        painter.setBrush(QColor(AMBER) if self.isEnabled() else QColor("#c98636"))
+        painter.setBrush(QColor(AMBER) if self.isEnabled() else QColor("#80e7ff"))
         painter.drawRoundedRect(handle, 2, 2)
+        painter.fillRect(QRectF(x-1, cy-4, 2, 8), QColor("#172637"))
         painter.end()
 
     # Direct click-to-position (the default QStyle hit test doesn't know our
@@ -221,6 +349,10 @@ class ServoGauge(QSlider):
         if self.isEnabled() and event.buttons() & Qt.MouseButton.LeftButton:
             self._set_from_x(event.position().x())
         super().mouseMoveEvent(event)
+
+    def wheelEvent(self, event) -> None:
+        # Scrolling through the joints must never issue a movement command.
+        event.ignore()
 
     def _set_from_x(self, x: float) -> None:
         pad = self._HANDLE_W / 2.0 + 1
@@ -307,7 +439,7 @@ QLabel#stateBadge {{
 QLabel#panelTitle {{ color: {ORANGE}; font-size: 13px; font-weight: 900; }}
 QLabel#panelGlyphs {{ color: {BLUE_DIM}; font-size: 12px; font-weight: 900; letter-spacing: 2px; }}
 QTextBrowser#conversationLog, QTextBrowser#visionDescription {{
-    background: transparent;
+    background: transparent url("{SCREEN_TEXTURE.as_posix()}");
     color: {TEXT};
     border: none;
 }}
@@ -327,58 +459,6 @@ QLineEdit#messageEntry {{
     font-size: 13px;
 }}
 QLineEdit#messageEntry:focus {{ border: 1px solid {BLUE}; }}
-QPushButton#primaryButton {{
-    min-height: 36px;
-    padding: 0 18px;
-    background: #17334f;
-    color: #cfe5ff;
-    border: 1px solid {BLUE};
-    border-radius: 2px;
-    font-weight: 800;
-    letter-spacing: 1px;
-}}
-QPushButton#primaryButton:hover {{ background: #244f89; color: white; }}
-QPushButton#servoOverrideButton {{
-    min-height: 26px;
-    padding: 0 10px;
-    background: #0d1926;
-    color: #cfe0f1;
-    border: 1px solid {BLUE_DIM};
-    border-radius: 2px;
-    font-weight: 800;
-    font-size: 11px;
-}}
-QPushButton#servoOverrideButton:hover {{ border: 1px solid {BLUE}; }}
-QPushButton#servoOverrideButton[active="true"] {{
-    background: #4a2c0e;
-    color: #ffd9a8;
-    border: 1px solid {ORANGE};
-}}
-QPushButton#memoryBanksButton, QPushButton#topControlButton {{
-    min-height: 28px;
-    padding: 0 13px;
-    margin-left: 8px;
-    background: #0d1926;
-    color: #aee0ff;
-    border: 1px solid {BLUE_DIM};
-    border-radius: 2px;
-    font-weight: 700;
-}}
-QPushButton#memoryBanksButton:hover, QPushButton#topControlButton:hover {{
-    background: #1d2f44;
-    border: 1px solid {BLUE};
-}}
-QPushButton#topShutdownButton {{
-    min-height: 28px;
-    padding: 0 13px;
-    margin-left: 8px;
-    background: #2a1416;
-    color: #ffb3ab;
-    border: 1px solid #5e2a2a;
-    border-radius: 2px;
-    font-weight: 700;
-}}
-QPushButton#topShutdownButton:hover {{ background: #4a1d1d; border: 1px solid #d05a5a; color: #ffffff; }}
 QLabel#servoName {{ color: #cfd9e4; font-size: 11px; font-weight: 800; }}
 QLabel#servoValue {{ color: {BLUE}; font-size: 11px; font-weight: 700; }}
 QLabel#servoState {{ color: {TEXT_DIM}; font-size: 11px; }}
@@ -392,7 +472,7 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 # Dialog add-on: shared by shutdown confirm, motivator, and any modal.
 DIALOG_STYLE = STYLE + f"""
 QDialog {{
-    background: {SPACE_BLACK};
+    background: {SPACE_BLACK} url("{SCREEN_TEXTURE.as_posix()}");
     color: {TEXT};
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     border: 1px solid {BORDER};
@@ -400,62 +480,83 @@ QDialog {{
 QLabel#confirmText {{ color: #dbe7f3; font-size: 15px; font-weight: 700; }}
 QFrame#chromePanel, QWidget#chromePanel {{
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {PANEL_TOP}, stop:1 {PANEL_BOTTOM});
+    background-image: url("{SCREEN_TEXTURE.as_posix()}");
     border: 1px solid {BORDER};
     border-radius: 2px;
 }}
 QLabel#dialogTitle {{ color: {ORANGE}; font-size: 14px; font-weight: 900; letter-spacing: 2px; }}
-QPushButton#confirmNo {{
-    min-height: 34px; padding: 0 20px;
-    background: #0d1926; color: #aee0ff;
-    border: 1px solid {BLUE_DIM}; border-radius: 2px; font-weight: 700;
-}}
-QPushButton#confirmNo:hover {{ background: #1d2f44; border: 1px solid {BLUE}; }}
-QPushButton#confirmYes {{
-    min-height: 34px; padding: 0 20px;
-    background: #7a1f1f; color: #ffffff;
-    border: 1px solid #a23a3a; border-radius: 2px; font-weight: 800;
-}}
-QPushButton#confirmYes:hover {{ background: #9a2a2a; border: 1px solid #d05a5a; }}
 QLabel#motivatorConn {{ color: #8aa0b6; font-size: 12px; font-weight: 700; padding: 2px; }}
 QLabel#motivatorConn[ok="true"] {{ color: {GOOD}; }}
 QLabel#motivatorConn[ok="false"] {{ color: {WARN}; }}
-QPushButton#motivatorStop {{
-    min-height: 64px;
-    background: #7a1f1f; color: #ffffff;
-    border: 2px solid #a23a3a; border-radius: 4px;
-    font-weight: 900; font-size: 26px; letter-spacing: 4px;
-}}
-QPushButton#motivatorStop:hover {{ background: #9a2a2a; border: 1px solid #d05a5a; }}
 """
 
 
 class RebelMark(QWidget):
-    """Painted insignia plate; no external image or font dependency."""
+    """Symmetric starbird stencil on a worn enamel medallion."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(46, 46)
-        self.setToolTip("Alliance field operations")
+        self.setFixedSize(54, 54)
+        self.setToolTip("Rebel Alliance")
 
     def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setWindow(0, 0, 100, 100)
-        p.setPen(QPen(QColor("#976454"), 2))
-        p.setBrush(QColor("#2b3029"))
-        p.drawEllipse(QRectF(3, 3, 94, 94))
-        bird = QPainterPath()
-        bird.moveTo(50, 13)
-        bird.cubicTo(60, 31, 62, 43, 58, 57)
-        bird.cubicTo(72, 53, 83, 40, 82, 24)
-        bird.cubicTo(106, 60, 78, 88, 50, 88)
-        bird.cubicTo(22, 88, -6, 60, 18, 24)
-        bird.cubicTo(17, 40, 28, 53, 42, 57)
-        bird.cubicTo(38, 43, 40, 31, 50, 13)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#c56a4f"))
-        p.drawPath(bird)
-        p.end()
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setWindow(0, 0, 100, 100)
+            rim = QLinearGradient(0, 0, 20, 100)
+            rim.setColorAt(0, QColor("#f4dfbb"))
+            rim.setColorAt(.5, QColor("#897969"))
+            rim.setColorAt(1, QColor("#3f4b4e"))
+            p.setBrush(rim)
+            p.setPen(QPen(QColor("#060d13"), 3))
+            p.drawEllipse(QRectF(2, 2, 96, 96))
+            p.setBrush(QColor("#131d24"))
+            p.drawEllipse(QRectF(7, 7, 86, 86))
+            # Each wing sweeps in to the neck, then out again under the crest.
+            wing = QPainterPath(QPointF(50, 88))
+            wing.cubicTo(8, 88, -3, 36, 35, 17)
+            wing.cubicTo(13, 37, 26, 65, 39, 61)
+            wing.cubicTo(47, 58, 43, 38, 33, 31)
+            wing.lineTo(41, 24)
+            wing.lineTo(47, 39)
+            wing.lineTo(45, 24)
+            wing.lineTo(50, 12)
+            p.setPen(Qt.PenStyle.NoPen)
+            bird = QPainterPath(wing)
+            bird.connectPath(QTransform(-1, 0, 0, 1, 100, 0).map(wing).toReversed())
+            bird.closeSubpath()
+            p.fillPath(bird, QColor("#ff572e"))
+            disc = QPainterPath()
+            disc.addEllipse(QRectF(3, 3, 94, 94))
+            p.setClipPath(disc)
+            _grain(p, QRectF(0, 0, 100, 100), .85)
+
+
+def _paint_stripes(p: QPainter, x: int, y: int, height: int, seed: int) -> None:
+    """Worn ochre and ivory paint, with local clusters of missing flakes."""
+    p.save()
+    p.translate(x, y)
+    p.shear(-.42, 0)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    rng = random.Random(seed)
+    for left, width, pigment in ((0, 34, "#d38a29"), (40, 8, "#d9c69e"), (54, 14, "#bc7522")):
+        band = QRectF(left, 0, width, height)
+        paint = QPainterPath()
+        paint.addRect(band)
+        chips = QPainterPath()
+        chips.setFillRule(Qt.FillRule.WindingFill)
+        for _ in range(rng.randint(3, 7)):
+            cx = rng.choice((left, left + width, rng.uniform(left, left + width)))
+            cy = rng.uniform(0, height)
+            for _ in range(rng.randint(9, 25)):
+                pos = QPointF(rng.gauss(cx, 3), rng.gauss(cy, 5))
+                chips.addEllipse(pos, rng.uniform(.4, 2.6), rng.uniform(.3, 1.6))
+        p.save()
+        p.setClipPath(paint.subtracted(chips))
+        p.fillRect(band, QColor(pigment))
+        _grain(p, band, .95)
+        p.restore()
+    p.restore()
 
 
 class RebelBackdrop(StarfieldBackdrop):
@@ -466,73 +567,67 @@ class RebelBackdrop(StarfieldBackdrop):
         pix = QPixmap(w, h)
         p = QPainter(pix)
         grad = QLinearGradient(0, 0, w, h)
-        grad.setColorAt(0, QColor("#34382f"))
-        grad.setColorAt(.4, QColor("#1c231f"))
-        grad.setColorAt(1, QColor("#121917"))
+        grad.setColorAt(0, QColor("#364756"))
+        grad.setColorAt(.4, QColor("#132333"))
+        grad.setColorAt(1, QColor("#091521"))
         p.fillRect(0, 0, w, h, grad)
-        rng = random.Random(1977)
-        for _ in range(int(w*h/170)):
-            x, y = rng.randrange(w), rng.randrange(h)
-            p.setPen(QColor(218, 207, 174, rng.randrange(3, 15)))
-            p.drawLine(x, y, x + rng.randrange(1, 5), y)
+        # Paint runs across the casing, underneath the recessed vents.
+        _paint_stripes(p, 512, 0, 72, 37)
+        _paint_stripes(p, w-424, h-30, 30, 181)
+        _grain(p, QRectF(pix.rect()), .26)
+        # Stamped ventilation grille between the station plate and controls.
+        for slot, x in enumerate(range(475, w-445, 10)):
+            if slot % 16 in (14, 15):
+                continue
+            p.setPen(QPen(QColor("#516372"), 4))
+            p.drawLine(x+1, 50, x+9, 28)
+            p.setPen(QPen(QColor("#09131c"), 4))
+            p.drawLine(x, 49, x+8, 27)
+        # Stencilled inventory stripes between the clock and the splitter hint.
+        p.fillRect(210, h-20, 50, 8, QColor("#9e6b33"))
+        p.fillRect(263, h-20, 13, 8, QColor("#d5c8a5"))
+        x = 285
+        for width in (2, 1, 4, 3, 1, 2, 6, 1, 2, 1, 4, 3, 1, 5, 1, 3, 2, 1):
+            p.fillRect(x, h-20, width, 8, QColor("#8d9aa0"))
+            x += width + 2
+        _grain(p, QRectF(210, h-20, x-210, 8), .42)
         for y in (103, h-32):
-            p.setPen(QPen(QColor("#080e0c"), 2))
+            p.setPen(QPen(QColor("#050b10"), 2))
             p.drawLine(12, y, w-12, y)
-            p.setPen(QColor("#475045"))
+            p.setPen(QColor("#496072"))
             p.drawLine(12, y+2, w-12, y+2)
-        p.setPen(QPen(QColor("#b86d47"), 3))
-        p.drawLine(18, 3, 128, 3)
-        p.setPen(QPen(QColor("#b4aa8e"), 3))
-        p.drawLine(136, 3, 174, 3)
         for x in (7, w-7):
             for y in (8, h-9):
-                p.setPen(QPen(QColor("#687065"), 1))
-                p.setBrush(QColor("#151b17"))
+                p.setPen(QPen(QColor("#7496ab"), 1))
+                p.setBrush(QColor("#0b151e"))
                 p.drawEllipse(QPointF(x, y), 3, 3)
                 p.drawLine(x-1, y+1, x+1, y-1)
+        _gouge(p, 493, 78, 42, -21, 15)
+        _gouge(p, w-460, 71, 73, -35, 23)
+        _gouge(p, w-397, 32, 17, -46, 31)
+        _gouge(p, w*.42, h-4, 38, -11, 86)
         p.end()
         return pix
 
 
 REBEL_STYLE = """
-QLabel#windowTitle { color: #eee6ce; font-size: 18px; letter-spacing: 2px; }
-QLabel#windowSubtitle { color: #acae96; font-size: 9px; letter-spacing: 1.5px; }
-QLabel#deviceStatus { color: #b7c3b7; font-size: 11px; }
-QLabel#connectionLabel { font-size: 12px; }
-QLabel#panelTitle { font-size: 12px; letter-spacing: 1.5px; }
-QLabel#panelGlyphs { color: #95947e; font-size: 10px; }
-QLabel#consoleFootnote { color: #a8ad99; font-size: 10px; letter-spacing: 1px; }
-QPushButton#memoryBanksButton, QPushButton#topControlButton {
-    background: #303b34; color: #ece5cf; border-color: #606a58;
-    min-height: 30px; padding: 0 10px;
+QLabel#windowTitle { color: #fff1d6; font-size: 20px; letter-spacing: 2px; }
+QLabel#windowSubtitle { color: #96dff5; font-size: 10px; letter-spacing: 1.5px; }
+QLabel#deviceStatus { color: #c6deeb; font-size: 12px; }
+QLabel#panelTitle { color: #e2f6ff; font-size: 13px; letter-spacing: 1.8px; }
+QLabel#panelGlyphs {
+    color: #96b5c4; font: bold 13px Menlo; padding-right: 9px; border-right: 1px solid #536d79;
 }
-QPushButton#memoryBanksButton:hover, QPushButton#topControlButton:hover {
-    background: #465448; border-color: #c8ba8d;
-}
-QPushButton#servoOverrideButton { background: #28352f; color: #dddcc8; border-color: #667361; }
-QPushButton#servoOverrideButton:checked { background: #63472a; border-color: #e9a35a; }
-QLabel#servoName { color: #dfdfcc; }
-QLabel#servoValue { color: #a3d6ce; }
-QLineEdit#messageEntry {
-    min-height: 42px; font-size: 15px; color: #f0eadb;
-    background: #111d19; border-color: #6d7c65; padding: 0 10px;
-}
-QLineEdit#messageEntry:focus { border-color: #e9a35a; }
-QPushButton#primaryButton {
-    min-height: 42px; padding: 0 14px; color: #181c17;
-    background: #c99d61; border-color: #e9bf85;
-}
-QPushButton#primaryButton:hover { background: #edbc7c; color: #111711; }
-QTabWidget#sensorTabs { background: #1b2520; }
+QLabel#consoleFootnote { color: #a1bfce; font-size: 10px; letter-spacing: 1px; }
+QLabel#servoValue { font: bold 11px Menlo; }
 QTabWidget#sensorTabs::pane { border: 0; background: transparent; }
-QTabBar { background: #1b2520; }
 QTabBar::tab {
-    color: #a9b3a6; background: #1b2520; border-bottom: 2px solid #3b4a40;
-    padding: 9px 8px; font-size: 10px; font-weight: 700;
+    background-image: url("@grain");
+    color: #adc5d5; background-color: #0b1825; border-bottom: 2px solid #304957;
+    padding: 8px; font-size: 11px; font-weight: 700;
 }
-QTabBar::tab:selected { color: #f0dbc0; background: #334137; border-bottom-color: #e9a35a; }
-QTabBar::tab:hover { color: #ffffff; background: #3a493e; }
+QTabBar::tab:selected { color: #a7eeff; background-color: #1a4055; border-bottom-color: #69deff; }
+QTabBar::tab:hover { color: #ffffff; background-color: #254858; }
 QSplitter#dashboardColumns::handle { background: transparent; }
-QSplitter#dashboardColumns::handle:hover { background: #7d7853; }
-QScrollBar::handle:vertical { background: #637461; }
-"""
+QSplitter#dashboardColumns::handle:hover { background: #416b83; }
+""".replace("@grain", SCREEN_TEXTURE.as_posix())

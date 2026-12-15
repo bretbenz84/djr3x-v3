@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="512" viewBox="0 0 480 320">
+ <defs>
+  <radialGradient id="pool">
+   <stop stop-color="#8dcde2"/><stop offset=".4" stop-color="#3d7794"/><stop offset="1" stop-color="#000"/>
+  </radialGradient>
+ </defs>
+ <rect width="480" height="320" fill="#000"/>
+ <ellipse cx="183" cy="116" rx="23" ry="61" fill="url(#pool)"/>
+ <ellipse cx="297" cy="116" rx="23" ry="61" fill="url(#pool)"/>
+</svg>

@@ -27,7 +27,7 @@ import time
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
+from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
 
 from . import theme
@@ -41,9 +41,6 @@ KEYS = {Qt.Key.Key_W: 'forward', Qt.Key.Key_Up: 'forward', Qt.Key.Key_S: 'back',
 CAPS = (('W', 'forward'), ('A', 'left'), ('S', 'back'), ('D', 'right'))
 
 WINDOW_STYLE = STYLE + f'''
-    QPushButton#padStop {{ background: #5a1d1d; color: white; border: 1px solid #d05a5a; border-radius: 8px;
-                           font-size: 15px; font-weight: bold; min-width: 120px; min-height: 34px; }}
-    QPushButton#padStop:pressed {{ background: #9a2a2a; }}
     QLabel#keyCap {{ background: #232a24; color: {theme.TEXT}; border: 1px solid {theme.BORDER}; border-radius: 6px;
                      font-family: Menlo, monospace; font-size: 18px; font-weight: bold; min-width: 38px; min-height: 38px; }}
     QLabel#keyCap[held="true"] {{ background: #2f6a3a; border-color: {theme.GOOD}; }}
@@ -202,7 +199,8 @@ class DriveControlsWindow(QDialog):
         self.stick = DriveStick()
         self.stick.moved.connect(lambda: self._send(force=True))
         pad_lay.addWidget(self.stick, 1)
-        stop = QPushButton('STOP')
+        stop = theme.ConsoleButton('STOP', stop=True)
+        stop.setMinimumWidth(120)
         stop.setObjectName('padStop')
         stop.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         stop.clicked.connect(self.release_all)

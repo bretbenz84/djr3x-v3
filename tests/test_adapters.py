@@ -321,6 +321,28 @@ class BufferedOutputTests(unittest.TestCase):
         output.close()
         self.assertTrue(ring.closed)
 
+    def test_startup_survives_repeated_full_ring_between_device_blocks(self):
+        from r3x.startup_audio import STARTUP_CLIP, read_clip, split_at_pause
+        # A device that takes whole blocks: each write fills the ring again.
+        ring = Ring(capacity=4096, latency=4096 / 22050)
+        ring._drain = lambda: None
+        now = 0.
+        def advance(seconds):
+            nonlocal now
+            before = int(now * 22050 / 1024)
+            now += seconds
+            blocks = int(now * 22050 / 1024) - before
+            ring.queued = max(0, ring.queued - blocks * 1024)
+        cancel = Cancellation()
+        cancel.event.wait = advance
+        output = self.sink(ring).buffered(clock=lambda: now)
+        build, finish = split_at_pause(read_clip(STARTUP_CLIP))
+        for clip in (build, finish):
+            receipt = output.play(iter([clip]), cancel, lambda at: None)
+            self.assertEqual(receipt.frames, len(clip) // 2)
+        self.assertEqual(b''.join(ring.written), build + finish)
+        self.assertGreater(now, 11.)
+
     def test_a_hard_stop_discards_the_queued_tail_and_a_stalled_device_fails(self):
         ring = Ring()
         output = self.sink(ring).buffered()
@@ -335,10 +357,11 @@ class BufferedOutputTests(unittest.TestCase):
         stuck = Ring()
         stuck._drain = lambda: None                              # The device stopped consuming.
         stuck.queued = stuck.capacity
-        clock = iter(range(0, 100, 2))
-        output = BufferedOutput(stuck, lambda: None, clock=lambda: float(next(clock)))
-        with self.assertRaisesRegex(ProviderFailure, 'PlaybackStalled'):
-            output.play(iter([b'\x00' * 4096]), Cancellation(), lambda at: None)
+        for size in (4096, 100):   # Both a full block and the final short piece.
+            clock = iter(range(0, 100, 2))
+            output = BufferedOutput(stuck, lambda: None, clock=lambda: float(next(clock)))
+            with self.assertRaisesRegex(ProviderFailure, 'PlaybackStalled'):
+                output.play(iter([bytes(size)]), Cancellation(), lambda at: None)
 
 
 class LookImageTests(unittest.TestCase):

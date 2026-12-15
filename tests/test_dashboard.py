@@ -154,7 +154,7 @@ class LightMirrorTests(unittest.TestCase):
         self.mirror.command('head', 'EYE:255,200,0')
         self.mirror.command('chest', 'STARTUP:12800')
         self.assertEqual(self.mirror.chest['mode'], 'startup')
-        self.assertEqual(self.mirror.head['mouth_mode'], 'active')      # The mouth ends awake; the mirror draws that.
+        self.assertEqual(self.mirror.head['mouth_mode'], 'active')      # Startup overlays the resting glow.
         self.assertFalse(self.mirror.head['eyes_active'])               # Dark behind the visor, whatever colour is sent,
         self.mirror.command('head', 'READY')
         self.mirror.command('chest', 'READY')
@@ -221,6 +221,24 @@ class LightMirrorTests(unittest.TestCase):
 
 @unittest.skipUnless(native_available(), 'numpy unavailable (blocked under the contract runner)')
 class RigTests(unittest.TestCase):
+    def test_eye_grilles_face_the_camera_at_level_and_turn_with_the_neck(self):
+        import numpy as np
+        from r3x.drive_space import neck_pulse
+        # Fit the actual grille plane independently of the rig's pitch axis.
+        with np.load(rig.ASSET_DIR/'geometry.npz') as meshes:
+            grille = meshes['mesh_101'][:, :3]
+        _, axes = np.linalg.eigh(np.cov(grille.T))
+        normal = axes[:, 0]
+        if normal[1] > 0:
+            normal = -normal
+        for yaw in (-39, 0, 39):
+            pulses = {**rig.AWAKE_PULSES, 0: neck_pulse(yaw)}
+            pose = rig.pose_matrices(rig.rig_values(pulses))['head']
+            x, y, z = pose[:3, :3] @ normal
+            self.assertAlmostEqual(math.degrees(math.atan2(x, -y)), rig.PORTRAIT_YAW + yaw, delta=.2)
+            self.assertAlmostEqual(math.degrees(math.asin(z)), 0., delta=.2)
+
+
     def test_transforms_stay_rigid_and_bounded_for_any_pulses(self):
         for pulses in (rig.BOOT_PULSES, rig.AWAKE_PULSES, {ch: hi for ch, (lo, hi) in LIMITS.items()},
                        {0: float('nan'), 3: 'junk'}):
@@ -502,3 +520,166 @@ class RampMirrorTests(unittest.TestCase):
         bus.observers = [broken]
         bus.targets({0: 6000})
         self.assertEqual(port.pose[0], 6000)
+
+
+class AvatarWakeTests(unittest.TestCase):
+    def test_live_dev_visor_and_eyes_wait_for_audio_landing(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        clock, audio = Clock(), SimpleNamespace()
+        feed = DashboardFeed(clock=clock)
+        feed.attach(LiveParts(startup_audio=audio))
+        feed.body = Mock()
+        audio.on_build_heard(clock(), lambda t: 90, 1., 6.5, 12.)
+        feed(row('startup'))
+        feed.body.post.assert_not_called()
+        self.assertFalse(feed.lights.snapshot()['head']['eyes_active'])
+        feed(row('startup_audio', status='landed'))
+        feed.body.post.assert_called_once_with('ready', None)
+        clock.now += 1
+        self.assertTrue(feed.lights.snapshot()['head']['eyes_active'])
+
+    def test_new_arm_joints_follow_logical_ids_across_board_rewiring(self):
+        from r3x.adapters.maestro import Maestro
+        from r3x.gui.sim import SimulatedMaestro
+        from r3x.servo_poses import REST, POKER_UP
+        from tests.test_servos import PulsePort
+        clock = Clock()
+        bus = Maestro(PulsePort(), wiring={i: (i+1) % 18 for i in range(18)})
+        ramps = SimulatedMaestro(clock=clock)
+        bus.observers.append(ramps.write)
+        target = {**dict(REST), **dict(POKER_UP), 14: 6200, 15: 7500, 16: 8000, 17: 5400}
+        bus.profiles({ch: (10, 0) for ch in target})
+        bus.targets(target)
+        clock.now += .1
+        halfway = rig.rig_values(ramps.positions())
+        clock.now += 8
+        arrived = rig.rig_values(ramps.positions())
+        for name in rig.ARM_CURVES:
+            self.assertNotEqual(halfway[name], arrived[name], name)
+            self.assertEqual(arrived[name], rig.rig_values(target)[name])
+
+
+    def test_board_and_simulated_sound_drive_same_lights(self):
+        from r3x.gui.lights import EyeBlink, lamp_colors
+        from r3x.leds import LIVE_STARTUP_SECONDS
+        clock = Clock()
+        board, dev = LightMirror(clock), LightMirror(clock)
+        dev.simulate_startup()
+        for zone in ('head', 'chest'):
+            board.command(zone, f'STARTUP:{round(LIVE_STARTUP_SECONDS*1000)}')
+        board.command('head', 'EYE:255,200,0')
+        clock.now += 1
+        dev.startup_sound(clock(), lambda t: 161, 1., 6.5, 12.)
+        board.command('head', 'STARTUP_SOUND:1000,6500,12000')
+        board.command('head', 'STARTUP_LEVEL:161')
+        def panel(mirror):
+            return lamp_colors(chest_render_state(mirror.snapshot()['chest'], clock()), clock())
+        self.assertEqual(board.snapshot()['head']['boot'], dev.snapshot()['head']['boot'])
+        self.assertEqual(panel(board), panel(dev))
+        clock.now += 11
+        self.assertGreater(sum(any(c) for c in panel(board)[9:]), 10)
+        for zone in ('head', 'chest'):
+            board.command(zone, 'READY')
+        dev.simulate_ready()
+        blink = EyeBlink(clock)
+        for t, expected in ((0, 0), (.28, 110), (.37, 0), (.46, 180), (.55, 0), (.7, 255)):
+            clock.now = 22 + t
+            self.assertAlmostEqual(blink.brightness(board.snapshot()['head']), expected/255)
+        clock.now = 23
+        self.assertEqual(panel(board), panel(dev))
+        self.assertTrue(all(any(c) for c in panel(board)))
+        clock.now += 3
+        self.assertNotIn('boot', dev.snapshot()['head'])
+        self.assertFalse(dev.snapshot()['mirrored'])
+        dev.speaking(True, 180)
+        self.assertEqual(dev.snapshot()['head']['mouth_mode'], 'speak')
+
+    @unittest.skipUnless(native_available(), 'numpy unavailable')
+    def test_startup_wait_twinkle_growth_and_settle(self):
+        clock, mouth = Clock(), MouthAnimation()
+        lights = LightMirror(clock)
+        lights.command('head', 'STARTUP:13400')
+        lights.command('head', 'STARTUP_SOUND:1000,6500,12000')
+        def count(age):
+            clock.now = 10 + age
+            return (mouth.render(lights.snapshot()['head'], clock())[:, 0] > 0).sum()
+        self.assertEqual(count(.9), 0)
+        lights.command('head', 'STARTUP_LEVEL:0')
+        self.assertEqual(count(2), 0)
+        lights.command('head', 'STARTUP_LEVEL:200')
+        self.assertGreater(max(count(3+i/20) for i in range(10)), 0)
+        self.assertLess(count(7), count(12))
+        lights.command('head', 'READY')
+        self.assertEqual(count(13), 80)
+        self.assertLess(count(16), 80)
+
+
+@unittest.skipUnless(native_available(), 'numpy unavailable')
+class ArmGeometryTests(unittest.TestCase):
+    def test_throttle_housing_stays_fixed_and_short_link_leans_forward(self):
+        import json
+        import numpy as np
+        from r3x.gui.arm_meshes import articulated_batches
+        batches = json.loads((rig.ASSET_DIR/'materials.json').read_text())
+        with np.load(rig.ASSET_DIR/'geometry.npz') as geometry:
+            parts = list(articulated_batches(batches, geometry))
+        # Both upper corners of the shoulder box belong to the chassis. The
+        # shaft passes inside the box but ends below its top edge.
+        housing = set()
+        for batch, vertices in parts:
+            x, y, z = vertices[:, :3].T
+            if ((x < -.18) & (abs(y) < .055) & (z > .54)).any():
+                housing.add(batch['group'])
+        self.assertEqual(housing, {'fixed'})
+        rest = rig.pose_matrices(rig.rig_values(rig.AWAKE_PULSES))
+        hinge = rig.point(rest['throttle_lower'], [-.205, -.187, .376])
+        cuff = rig.point(rest['throttle_bend'], [-.205, -.224, .436])
+        self.assertLess(cuff[1], hinge[1] - .03)
+        self.assertGreater(cuff[2], hinge[2])
+
+
+    def test_every_arm_servo_moves_its_exported_parts_and_leaves_other_arms_alone(self):
+        import json
+        import numpy as np
+        from r3x.gui.arm_meshes import articulated_batches
+        batches = json.loads((rig.ASSET_DIR/'materials.json').read_text())
+        with np.load(rig.ASSET_DIR/'geometry.npz') as geometry:
+            parts = list(articulated_batches(batches, geometry))
+            self.assertEqual(sum(len(v) for _, v in parts), sum(b['triangles']*3 for b in batches))
+        from r3x.servo_poses import FULL_DOWN
+        for fingers in LIMITS[15]:
+            down = rig.pose_matrices(rig.rig_values({**dict(FULL_DOWN), 15: fingers}))
+            tips = []
+            for batch, vertices in parts:
+                if batch['group'] in ('throttle_front', 'throttle_back'):
+                    transform = down[batch['group']]
+                    tips.append((vertices[:, :3] @ transform[2, :3] + transform[2, 3]).min())
+            self.assertGreaterEqual(min(tips), 0.)
+            self.assertLess(min(tips), .025)
+        groups = {b['group'] for b, vertices in parts if len(vertices)}
+        rest = rig.pose_matrices(rig.rig_values(rig.AWAKE_PULSES))
+        for arm, channels in (('hero_pair', (4, 5, 7, 17)), ('throttle_front', (8, 9, 10, 14, 15)),
+                              ('poker_cuff', (6, 12, 13, 16))):
+            self.assertIn(arm, groups)
+            for ch in channels:
+                pose = rig.pose_matrices(rig.rig_values({**rig.AWAKE_PULSES, ch: LIMITS[ch][1]}))
+                for hand in ('hero_pair', 'throttle_front', 'poker_cuff'):
+                    self.assertEqual(np.allclose(rest[hand], pose[hand]), arm != hand, (ch, hand))
+
+    def test_jaws_open_and_poker_stays_behind_hero(self):
+        import numpy as np
+        def gap(channel, pulse, first, second):
+            pose = rig.pose_matrices(rig.rig_values({channel: pulse}))
+            return np.linalg.norm(rig.point(pose[first[0]], first[1]) - rig.point(pose[second[0]], second[1]))
+        for channel, first, second in (
+                (15, ('throttle_front', [-.203,-.280,.547]), ('throttle_back', [-.204,-.255,.563])),
+                (17, ('hero_pair', [.427,.079,.834]), ('hero_thumb', [.437,.080,.809]))):
+            closed, opened = (gap(channel, pulse, first, second) for pulse in LIMITS[channel])
+            self.assertGreater(opened, closed + .04)
+        for poker in LIMITS[6]:
+            for hero in LIMITS[7]:
+                pose = rig.pose_matrices(rig.rig_values({6: poker, 7: hero}))
+                rear = rig.point(pose['poker'], [.187, -.004, .412])
+                front = rig.point(pose['hero'], rig.SPEC['elbow_pivot'])
+                self.assertGreater(rear[1], front[1])

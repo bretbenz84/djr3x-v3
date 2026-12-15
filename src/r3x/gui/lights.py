@@ -7,10 +7,13 @@ dashboard feeds `speaking()` from playback and a PCM level, so the mouth still m
 """
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 import random
 import threading
 import time
+
+from .startup_lights import Startup
 
 
 MOUTH_COLORS = {'neutral': (255, 140, 0), 'happy': (0, 200, 255), 'excited': (255, 200, 0),
@@ -33,7 +36,41 @@ class LightMirror:
                      'mouth_mode': 'off', 'mouth_emotion': 'neutral', 'mouth_level': 0, 'mouth_utterance': 0,
                      'mouth_soc': 0, 'mouth_updated_at': 0.}
         self.chest = {'mode': 'off', 'emotion': None, 'soc': None, 'charging': False, 'flash_at': 0., 'updated_at': 0.}
+        self._level_at = None
         self.mirrored = False   # True once a real LED board command was seen.
+
+    def simulate_startup(self):
+        """No board attached. Use the same audio clock and ready cue as the LED owner."""
+        from ..leds import AWAKE_EYES, LIVE_STARTUP_SECONDS
+        with self.lock:
+            now = self.clock()
+            span = str(round(1000 * LIVE_STARTUP_SECONDS))
+            self._head('STARTUP', span, now)
+            self._head('EYE', ','.join(map(str, AWAKE_EYES)), now)
+            self._chest('STARTUP', span, now)
+
+    def startup_sound(self, heard_at, level_at, wait, grow, end):
+        with self.lock:
+            boot = self.head.get('boot')
+            if boot and not self.mirrored and boot.ready is None:
+                boot.sound, boot.moments = heard_at, (wait, grow, end)
+                self._level_at = level_at
+
+    def simulate_ready(self):
+        with self.lock:
+            if not self.mirrored:
+                now = self.clock()
+                self._head('READY', '', now)
+                self._chest('READY', '', now)
+                self._level_at = None
+
+    def cancel_startup(self):
+        with self.lock:
+            if not self.mirrored:
+                now = self.clock()
+                self._head('OFF', '', now)
+                self._chest('OFF', '', now)
+                self._level_at = None
 
     def command(self, zone: str, command: str) -> None:
         family, _, value = command.strip().partition(':')
@@ -48,6 +85,18 @@ class LightMirror:
 
     def _head(self, family, value, now):
         head = self.head
+        boot = head.get('boot')
+        if family == 'STARTUP_SOUND' and boot:
+            parts = value.split(',')
+            if len(parts) == 3 and all(part.isdigit() for part in parts):
+                boot.sound = now
+                boot.moments = tuple(int(part)/1000 for part in parts)
+            return
+        if family == 'STARTUP_LEVEL' and boot and value.isdigit():
+            boot.level = min(255, int(value))
+            return
+        if family in {'SPEAK', 'OFF', 'SLEEP', 'FADEOFF', 'CHARGE'}:
+            head.pop('boot', None)
         if family == 'EYE':
             try:
                 rgb = tuple(max(0, min(255, int(v))) for v in value.split(','))[:3]
@@ -71,8 +120,12 @@ class LightMirror:
                 return
             head['mouth_updated_at'] = now
         elif family in {'STARTUP', 'READY'}:
-            # The mouth sparkles on at startup and ends in the awake glow, which is what the mirror draws.
-            # The eyes are dark from STARTUP until READY, when they blink on.
+            if family == 'STARTUP':
+                head['boot'] = Startup.begin(now, value)
+            elif boot:
+                boot.finish(now)
+            else:
+                return
             head['eyes_held'] = family == 'STARTUP'
             head['eyes_active'] = family == 'READY' and any(head['eye_color'])
             if family == 'STARTUP' or head['mouth_mode'] != 'speak':
@@ -91,12 +144,19 @@ class LightMirror:
 
     def _chest(self, family, value, now):
         chest = self.chest
+        boot = chest.get('boot')
+        if family == 'STARTUP':
+            chest['boot'] = Startup.begin(now, value)
+        elif family in {'OFF', 'SLEEP', 'FADEOFF', 'CHARGE'} or (family == 'SPEAK' and value != 'neutral'):
+            chest.pop('boot', None)
         if family in {'STARTUP', 'IDLE', 'ACTIVE', 'SLEEP', 'OFF', 'FADEOFF'}:
             chest['mode'] = family.lower()
         elif family == 'READY':
-            if chest['mode'] != 'startup':
+            if not boot:
                 return
-            chest['mode'] = 'active'    # Startup ends in the ordinary panel.
+            boot.finish(now)
+            if chest['mode'] == 'startup':
+                chest['mode'] = 'active'
         elif family == 'SPEAK':
             chest.update(mode='speak', emotion=value.strip().lower() or 'neutral')
         elif family == 'SPEAK_STOP':
@@ -119,6 +179,7 @@ class LightMirror:
                 return
             head = self.head
             if active and head['mouth_mode'] != 'speak':
+                head.pop('boot', None)
                 head.update(mouth_mode='speak', mouth_emotion=emotion,
                             mouth_utterance=head['mouth_utterance'] + 1)
             elif not active and head['mouth_mode'] == 'speak':
@@ -138,7 +199,25 @@ class LightMirror:
 
     def snapshot(self) -> dict:
         with self.lock:
-            return {'head': dict(self.head), 'chest': dict(self.chest), 'mirrored': self.mirrored}
+            now = self.clock()
+            for state, duration in ((self.head, 3.), (self.chest, 1.2)):
+                if 'boot' not in state:
+                    continue
+                since = state['boot'].since_ready(now)
+                if state is self.head and since >= 0:
+                    state.update(eyes_held=False, eyes_active=any(state['eye_color']))
+                if since >= duration:
+                    state.pop('boot')
+            head, chest = dict(self.head), dict(self.chest)
+            for state in (head, chest):
+                if 'boot' in state:
+                    state['boot'] = replace(state['boot'])
+            if self._level_at and 'boot' in head and head['boot'].sound is not None:
+                boot = head['boot']
+                level = self._level_at(now - boot.sound)
+                if level is not None:
+                    boot.level = level
+            return {'head': head, 'chest': chest, 'mirrored': self.mirrored}
 
 
 class MouthAnimation:
@@ -154,6 +233,8 @@ class MouthAnimation:
         # The resting glow: a bell about the middle, nothing on the outermost lights or where it is too faint.
         rows, cols = np.meshgrid(np.arange(10), np.arange(8), indexing='ij')
         self.far = np.hypot((cols - 3.5) / 3.5, (rows - 4.5) / 3.6)
+        radius = np.hypot(cols - 3.5, rows - 4.5)
+        self.distance = 255 * radius / radius.max() + (np.arange(80).reshape(10, 8)*17 % 25 - 12)
         share = np.where(self.far < 1, np.exp(-(self.far / .8) ** 2), 0.)
         self.glow = np.where(share * .11 * 255 >= 2, share, 0.)
         self.last = None
@@ -205,6 +286,8 @@ class MouthAnimation:
         elif mode in ('active', 'idle'):
             # Brightest in the middle (6 to 10 %), each slow breath spreading outwards; the edges dark.
             values = .11 * self.glow * (.6 + .4 * (.5 + .5*np.sin(now - 2.4*self.far)))
+            if 'boot' in state:
+                values = state['boot'].mouth(now, self.distance, values)
         elif mode == 'sleep':
             phase = (now % 8) / 8
             values[:] = .3 * (phase*2 if phase < .5 else 2 - phase*2)
@@ -261,6 +344,8 @@ class EyeBlink:
         if not head.get('eyes_active') or not any(head.get('eye_color') or ()):
             self.state, self.second, self.timer = 'open', False, now
             return 0.
+        if 'boot' in head:
+            return head['boot'].eyes(now)
         if self.state == 'open' and now - self.timer >= self.interval:
             self.state, self.timer, self.duration = 'closed', now, self.rng.uniform(.1, .4)
         elif self.state == 'closed' and now - self.timer >= self.duration:
@@ -333,10 +418,8 @@ def chest_render_state(state, now):
         out['on'] = out['brightness'] > 0
     elif mode == 'sleep':
         out.update(brightness=.3, rate=.3, fill=.15)
-    elif mode == 'active':
+    elif mode in {'active', 'startup'}:
         out['rate'] = 3.5
-    elif mode == 'startup':
-        out.update(rate=6., fill=(now * 1.5) % 1.)
     elif mode == 'speak':
         ladder, squares = CHEST_EMOTIONS.get(emotion, (CHEST_SMALL, CHEST_BLOCKS))
         out.update(ladder=ladder, squares=squares, rate=2.5 if emotion in CHEST_SLOW else 9.,
@@ -345,11 +428,13 @@ def chest_render_state(state, now):
         soc = state.get('soc')
         out.update(rate=1., fill=max(0., min(1., (int(soc) if soc is not None else 0) / 100)), gauge=True,
                    charging=bool(state.get('charging')))
+    if 'boot' in state and state['boot'].since_ready(now) < 1.2:
+        out['boot'] = state['boot']
     return out
 
 
 def lamp_colors(state, now):
-    """Nine chest lamp colours (0..255 RGB) for a chest_render_state."""
+    """Nine blocks then three columns of eight lamp colours (0..255 RGB) for a chest_render_state."""
     colors = []
     step = int(now * state['rate'])
     brightness = state['brightness'] if state['on'] else 0.
@@ -366,4 +451,10 @@ def lamp_colors(state, now):
         if state['flash'] and brightness:
             rgb = (240, 246, 255) if (int(now*8)+i) % 2 else (80, 145, 255)
         colors.append(tuple(int(max(0, min(255, c*level))) for c in rgb))
+    if 'boot' in state:
+        return state['boot'].chest(now, colors, _prand)
+    for i in range(24):
+        rgb = _pick(state['ladder'], _prand(step // 3, i, 11))
+        lit = (i % 8 < round(8*state['fill']) if state['fill'] is not None else _prand(step, i, 17) > .42)
+        colors.append(tuple(int(c * brightness * lit) for c in rgb))
     return colors

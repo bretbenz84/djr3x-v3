@@ -360,7 +360,7 @@ class App:
             if feed is not None:
                 from .gui.feed import LiveParts   # Early: the avatar mirrors the wake choreography.
                 feed.attach(LiveParts(settings=self.settings, owner=self.owner, robot=self.robot, leds=self.leds,
-                                      log_path=str(log_path)))
+                                      startup_audio=self.startup_audio, log_path=str(log_path)))
         except BaseException:
             self.hardware_handoff.close()
             lease.close()
@@ -518,7 +518,9 @@ class App:
                     ready = self.startup_audio.ready()   # Chosen and fetched while everything started.
                 except Exception as exc:
                     ready = None
-                    trace.emit('startup_audio',status='ready_line_failed',error_type=type(exc).__name__)
+                    from .contracts import ProviderFailure
+                    trace.emit('startup_audio', status='ready_line_failed', error_type=type(exc).__name__,
+                               reason=str(exc) if isinstance(exc, ProviderFailure) else None)
                 # Everything has loaded. The startup sound's build ends and its finishing sound begins
                 # (owner, November 21); with it the lights lock, the visor goes up, and then he speaks.
                 self.startup_audio.land()

@@ -43,6 +43,7 @@ class LiveParts:
     radar: object = None
     sink: object = None
     log_path: str | None = None
+    startup_audio: object = None
 
 
 def _level(event):
@@ -169,10 +170,19 @@ class DashboardFeed:
             elif event in {'shutdown', 'shutdown_failed'}:
                 self.status = 'stopped' if self.status != 'failed' else 'failed'
                 self.activity = 'stopped'
+        # Models can finish before the buffered build lands. Live wake follows
+        # the finish cue. Scripted feeds without startup audio use startup.
+        landed = event == 'startup_audio' and row.get('status') == 'landed'
+        if landed and self.parts.leds is None:
+            self.lights.simulate_ready()
+        if event == 'startup_failed' and self.parts.leds is None:
+            self.lights.cancel_startup()
         body = self.body
         if body is not None:
-            posted = {'startup': 'ready', 'turn': 'heard', 'playback_started': 'speaking', 'delivery': 'done',
+            posted = {'turn': 'heard', 'playback_started': 'speaking', 'delivery': 'done',
                       'shutdown_requested': 'shutdown'}.get(event)
+            if landed or (event == 'startup' and self.parts.startup_audio is None):
+                posted = 'ready'
             if event == 'model_request' and row.get('primary_calls'):
                 posted = 'thinking'
             if posted:
@@ -199,6 +209,9 @@ class DashboardFeed:
         with self.lock:
             parts.log_path = parts.log_path or self.parts.log_path
             self.parts = parts
+        if parts.leds is None and parts.startup_audio is not None:
+            self.lights.simulate_startup()
+            parts.startup_audio.on_build_heard = self.lights.startup_sound
         if parts.leds is not None and id(parts.leds) not in self.hooked:
             self.hooked.add(id(parts.leds))
             parts.leds.on_command.append(self.lights.command)

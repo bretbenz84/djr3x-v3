@@ -40,7 +40,7 @@ import threading
 import time
 import wave
 
-from .contracts import Cancellation, Cancelled
+from .contracts import Cancellation, Cancelled, ProviderFailure
 from .providers import Capability
 from .laughs import LAUGHS, REVIEWED, LaughLibrary
 
@@ -475,7 +475,8 @@ class StartupAudio:
                 except Cancelled:
                     break
                 except Exception as exc:
-                    self._emit(status='warm_failed', error_type=type(exc).__name__, text=line)
+                    self._emit(status='warm_failed', error_type=type(exc).__name__, text=line,
+                               reason=str(exc) if isinstance(exc, ProviderFailure) else None)
                     break   # A failing provider is not retried line after line.
                 if self._warm_stop.wait(interval):
                     break

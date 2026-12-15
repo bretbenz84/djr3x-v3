@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from r3x.contracts import Cancellation, Playback
+from r3x.contracts import Cancellation, Playback, ProviderFailure
 from r3x.output import OutputOwner
 from r3x.providers import LifecycleResult
 from r3x.settings import Settings
@@ -219,6 +219,19 @@ class StartupAudioTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             audio.ready()                                          # Live startup logs it and goes on in silence.
         audio.stop()
+
+    def test_failed_ready_line_cache_reports_only_provider_codes(self):
+        for failure, reason in ((ProviderFailure('ElevenLabsHTTP401'), 'ElevenLabsHTTP401'),
+                                (RuntimeError('private details'), None)):
+            class DownTTS(CountingTTS):
+                def synthesize(self, text, cancel):
+                    raise failure
+            trace = Trace()
+            audio = StartupAudio(DownTTS(), RecordingSink(), self.dir, trace=trace)
+            audio.warm(READY_LINES[:1]).join(2.)
+            row = next(r for r in trace.rows if r.get('status') == 'warm_failed')
+            self.assertEqual(row['reason'], reason)
+            self.assertNotIn('private details', str(trace.rows))
 
     def test_ready_lines_are_the_owners_fifteen_and_short(self):
         self.assertEqual(len(READY_LINES), 15)

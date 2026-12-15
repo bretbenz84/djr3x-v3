@@ -1,6 +1,19 @@
-# Dashboard (V2 GUI port)
+# Dashboard
 
-Status, November 16, 2026: **the joystick console works on the robot (owner's report).** No report yet
+December 14, 2026: the dashboard now has a textured Alliance console, a lit service bay
+and a glowing LED mirror. The clock sits below the panels so it leaves camera labels clear.
+In a short window, scroll the joint list below Manual Override. Wheel gestures over a slider
+scroll the list without changing a joint. Drag or click a slider to move it in manual mode.
+
+The dashboard, shutdown dialog, Motivator, drive pad and compass use the same button
+design. Stop is red with a square. Shut Down has an amber power symbol and still requires
+confirmation. Amber also marks an engaged manual toggle. The starbird is drawn at the
+display resolution. The panel numbers are stencilled directly on the metal. A few fixed gouges
+interrupt the finish on the housing and panel edges. They stay in place when the window
+resizes. Chipped ochre and ivory stripes cross the console grille and footer.
+The camera picture is left clear.
+
+November 16, 2026: **the joystick console works on the robot (owner's report).** No report yet
 for the manual servo override or the render cost on the M2.
 
 Status, October 14, 2026: implemented in software, not yet run with Rex live. The owner
@@ -14,6 +27,7 @@ renders only; see [Evidence](#evidence).
 .venv/bin/python -m pip install -r requirements-gui.txt   # once: PySide6 6.11.1, as V2
 .venv/bin/python -m r3x live --gui
 .venv/bin/python tools/preview_dashboard.py                 # synthetic data, no Rex
+.venv/bin/python tools/preview_dashboard.py --startup       # silent wake with recorded loudness
 ```
 
 The wake supervisor still starts Rex headless (V2 owner ruling, August 8: no window on every
@@ -21,7 +35,7 @@ wake). `--gui` is for hand-started runs. The terminal console keeps working alon
 
 ## What it shows
 
-V2's Rebel-style layout: a 16:9 camera panel over the Systems tabs, the rigged 3D droid in
+The console keeps the three-column layout from V2 with a 16:9 camera panel over the Systems tabs, the rigged 3D droid in
 the centre, the transcript on the right.
 
 | Panel | Source in V3 |
@@ -31,9 +45,55 @@ the centre, the transcript on the right.
 | Actuators | Every joint of `servo_poses.JOINT_RANGES` as a percentage of its calibrated range, where the joint's output pulse is now (see [Motion timing](#motion-timing)). Listed as the Servo Control menu lists them (December 4): by board channel from the top of Rex down, under the board's names from `servo_wiring.toml` ("ch0 Visor" to "ch17 Poker Wrist"); head pitch and tilt sit at the head pair's channels. |
 | Scene | Current goal, recognized room, faces and objects in view, indoor climate. |
 | Logs | One line per trace event (periodic samples left out); the JSON session file stays the complete record. |
-| Droid bay | V2's Qt Quick 3D rig, posed from the ramped output pulses: neck, lift, two-servo head pitch and side tilt, inverted visor, hero arm/elbow/hand, poker arm. Eyes, mouth equalizer and chest lamps mirror the LED commands written. The throttle arm and poker elbow/wrist are not separate meshes in V2's export and stay fixed. Without a servo controller, see [Simulated body](#simulated-body). |
+| Droid bay | All 18 servo channels pose the Qt Quick 3D avatar, including the throttle and hero grippers and the rear poker arm. Eyes, mouth and chest lamps mirror LED commands. Without a servo controller, see [Simulated body](#simulated-body). |
 | Transcript | Turns the conversation took, with the speaker attribution (`Bret?` is a hypothesis); Rex's reply grows phrase by phrase and is marked when interrupted, with what was heard. |
 | Motivator | V2's joystick console with radar ring, photoreceptors, 8×8 ToF matrix, attitude, gamepad mirror and ESP32 feedback. |
+
+## Rendering
+
+The supplied droid meshes use a shared grain and scratch texture projected in the resting
+pose. The visor keeps its stripes. A perspective camera frames the avatar,
+platform and bay together. The tiled deck meets the angled light banks and rear door
+in 3D. The wall and fixture textures stay on those surfaces as the view resizes.
+A warm, off-centre overhead light casts one high-resolution shadow map across the rig
+and platform. Short-range ambient occlusion shades joints and contact points. A rougher
+finish on the head plates and visor softens glare. Each bank of four blue fixtures supplies
+one rim light from behind Rex. The reflection map includes all eight strips and the
+overhead light, with the floor kept dark. HDR glow spreads
+bright emissions across nearby pixels. The LED colours, blinks, mouth bars and fades still
+come from the light mirror. This is a visual approximation of the physical diffusers.
+
+The avatar targets a 20 ms update interval. The dashboard still samples telemetry at 20 Hz.
+The FPS chip in Visual Feed counts newly observed camera frames and measures neither the
+avatar nor screen presentation. The preview supplies about 15 synthetic camera frames/s.
+
+## Arm and light calibration
+
+The asset groups disconnected parts by material. `arm_meshes.py` splits the triangle
+ranges once at load time. Recheck these ranges if the mesh is re-exported. The throttle
+housing and both side plates stay fixed. The hanging link pivots inside the housing.
+The elbow carries the long link, and the forearm servo bends the short link just before
+the cuff. Its resting angle was lowered by 32° in the display, preserving the floor reach. The
+hero finger pair closes against the thumb. The rear poker arm swings, bends twice and
+twists its cuff. Its bracket is placed 62° around the torso from the original side mount.
+That offset, the hinge axes, intermediate angles and unmeasured grip and twist directions
+are display estimates in `rig.py`. Changing them does not affect physical travel limits.
+
+The mirror uses the board's STARTUP, STARTUP_SOUND, STARTUP_LEVEL and READY commands.
+Without an LED board the dashboard takes the build's scheduled onset, loudness and
+phase boundaries from StartupAudio and the finish cue from its landed event.
+The mouth twinkles and spreads from the centre. Three eight-light bars rise and
+falter as the nine blocks catch. The eyes flash twice as the visor lifts. The
+board generates its own random sparks, so individual pixels may differ.
+
+## Head alignment
+
+The portrait lens sits at the awake eye height, about 85 cm above the platform.
+At centred neck and level pitch the eye grilles face the lens. The avatar uses
+`drive_space.neck_degrees` for the full 78° sweep and the two head pulses for pitch
+and side tilt. It follows the existing gaze commands without adding attention cues.
+December 15 checks covered the exported grille normal and seven synthetic Qt poses
+including both side looks, pitch extremes, side tilt, level and park.
 
 ## Motion timing
 
@@ -55,8 +115,7 @@ With no `servo_port` (a dev Mac), the droid still moves as the robot would, like
 software Maestro honours the commanded speed and acceleration, so motion takes as long as on
 the board.
 
-- **What it shows:** the wake choreography (visor shut until the run's `startup` row, then up, as the robot
-  opens it once everything has loaded; before December 4 the simulated visor stayed shut all run), idle life (aimed at faces when the camera is on),
+- **What it shows:** the wake choreography (the visor lifts at the sound's finish cue in live mode, or at the startup event in scripted previews), idle life (aimed at faces when the camera is on),
   the head cock on a heard turn, talking sway during playback, and the park at shutdown.
 - **Display only:** Rex is not given this body. He has no pose tools, no motion flags on his
   speech and no trace rows from it, so he never believes he moved.
@@ -315,3 +374,48 @@ showed the new order and the droid's visor up. Synthetic only; no robot run.
 
 Owner, November 16: the joystick console works on the robot. Still open: manual override on the
 robot, and whether the render cost needs a lower avatar rate on the M2.
+
+December 14, 2026, native Metal preview on the dev Mac, synthetic data only. Timed entry
+and return of `RexAvatar._tick_3d` with a monotonic clock in two 1600×960 screenshot runs
+requested for 15 seconds each. The new demo sends speech start and stop around the level
+samples, so the second run also exercises the animated mouth.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Update interval, median / 95th percentile | 32.0 / 36.5 ms | 20.0 / 27.6 ms |
+| Update work, median / 95th percentile | 8.5 / 8.9 ms | 1.8 / 2.4 ms |
+| Process CPU time through screenshot | 11.3 s | 7.1 s |
+| Peak process RSS | 631 MiB | 643 MiB |
+
+Qt now shares transforms across meshes and updates pose and lights independently.
+The spring rebuilds only with head movement and an unchanged mouth skips the texture upload.
+These timings exclude GPU completion from the update callback and do not establish displayed
+FPS on the robot. No models or hardware ran. Checked native speaking, resting and dark LEDs,
+the compact joint list, simulated override, wheel input leaving the slider unchanged and tab
+switching. The blocked-I/O suite ran 2,781 tests with nine skips and no failures during the
+revamp. Live timing alongside Rex's models and comparison with the physical lamps remain open.
+
+The second console pass used a synthetic native preview, including the compact layout,
+shutdown prompt, Motivator, drive pad and compass. Mouse activation, Space toggling and
+disabled clicks were checked on the shared button. The textured preview's avatar update
+interval was 19.9 ms median and 25.7 ms at the 95th percentile in one 15-second run.
+The focused blocked-I/O suite ran 129 checks with four NumPy skips and no failures.
+
+Checked the overhead reflections, backlight and chipped console stripes in native synthetic
+previews at 1600×960 and 1140×740. The avatar LED glow settings stayed unchanged.
+
+December 14 lighting revision. Native Metal comparisons toggled visor shadow casting
+at 0°, 4.6°, 14° and 24° in the synthetic rig. The shadow changed at each angle.
+Toggling whole-body casting also changed the shadows across the body and deck. The
+15-second synthetic preview measured 19.9 ms median and 26.1 ms 95th percentile
+between avatar updates. Screen presentation and performance on the robot remain unmeasured.
+
+
+December 15, 2026. Native Qt previews covered park, rest, extended grips, high five,
+offer and lowering in the perspective bay. A 17-second synthetic dashboard run with
+the recorded startup envelope measured 19.8 ms median and 26.0 ms 95th percentile
+between avatar updates. Focused fake-device tests covered remapped servo packets,
+arm isolation, grip travel, the audio cue, eye timing and chest lock. No physical
+servo angles, display latencies or live LED timing were measured. An offline mesh check
+found no intersections between the hanging link and housing at 1° intervals over the
+displayed shoulder range of −60° to +8°.

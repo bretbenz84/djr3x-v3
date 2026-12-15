@@ -11,7 +11,7 @@ from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QRadialGradient
-from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy,
                                QVBoxLayout, QWidget)
 
 from ..drive import CONFIG as DRIVE_CONFIG, RAMP_DOWN_SECONDS, RAMP_UP_SECONDS, ramp_toward
@@ -949,7 +949,7 @@ class MotivatorControlDialog(QDialog):
 
         left = QVBoxLayout()
         left.setSpacing(12)
-        self._take = QPushButton("TAKE THE WHEELS")
+        self._take = theme.ConsoleButton("TAKE THE WHEELS")
         self._take.setObjectName("servoOverrideButton")
         self._take.setCheckable(True)
         self._take.setToolTip("Hold manual control of the drive base; Rex's own and requested drives are refused meanwhile.")
@@ -996,7 +996,7 @@ class MotivatorControlDialog(QDialog):
         right.addWidget(fb["frame"])
         body.addLayout(right, 4)
 
-        self._stop_btn = QPushButton("■  STOP  ■")
+        self._stop_btn = theme.ConsoleButton("STOP", stop=True, large=True)
         self._stop_btn.setObjectName("motivatorStop")
         self._stop_btn.clicked.connect(self._stop)
         root.addWidget(self._stop_btn)
@@ -1068,13 +1068,10 @@ class MotivatorControlDialog(QDialog):
         drive = self._feed.snapshot_drive()
         manual = drive.get("manual") or {}
         active = bool(manual.get("active"))
-        if self._take.isChecked() != active or self._take.property("active") != active:
+        if self._take.isChecked() != active:
             self._take.blockSignals(True)
             self._take.setChecked(active)
             self._take.blockSignals(False)
-            self._take.setProperty("active", active)   # The override button's lit style (theme).
-            self._take.style().unpolish(self._take)
-            self._take.style().polish(self._take)
         last = manual.get("last") or {}
         if last:
             held = ", ".join(last.get("held") or ())
