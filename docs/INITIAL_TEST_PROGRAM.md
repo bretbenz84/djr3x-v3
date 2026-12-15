@@ -21,6 +21,12 @@ No exact line is required. A quiet choice and a missed signal sound alike, so ch
    and whether speech wins. Compare detector events and delivered audio before drawing
    conclusions about why he did or did not join in.
 
+After the December 15 morning changes, also check a snicker followed by a human laugh,
+a restart with a different camera angle in the same room, and a joke that falls flat.
+Distinguish an explicit request for an explanation from a listener simply saying the
+joke made no sense. During a visual wait, an inspection should acquire a fresh frame
+before Rex draws any conclusion about what he noticed.
+
 Compare request-to-first-output with first audible speech, interruptions and playback
 underruns. Check per-model receipts and [prompt measurements](PROMPT_CACHING.md#december-15-2026).
 The text probe did not exercise the microphone, camera, planner, laughter detector or voice.

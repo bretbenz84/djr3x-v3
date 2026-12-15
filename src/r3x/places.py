@@ -190,8 +190,8 @@ VIEW_KEPT_DAYS = 30
 # Waking up somewhere else (owner, October 31: "If I woke up in a new room I'd want to know why I switched
 # places"). The views of his last couple of minutes awake are kept; the next start compares its first minute
 # with them. One at the same-view bar means he woke where he went to sleep. Four frames in a row unlike all of
-# them mean he was moved while off: on October 31's real fingerprints two different rooms' views were mostly
-# .47-.70 apart. Anything between, or a drive before deciding, claims nothing.
+# them suggest a different view, even if only the angle changed. On October 31's fingerprints two
+# different rooms' views were mostly .47-.70 apart. Anything between, or a drive first, claims nothing.
 LAST_VIEWS = 12
 # What is new in a view he knows (owner, December 3, run 86614190: a Christmas tree put up that day stood
 # where his November 24 photo of the same doorway shows cube shelving; he listed it flatly, his view counted
@@ -232,8 +232,8 @@ DARK_NEAR_M = .6            # Something this close in front (a sofa back, a coat
 CHANGE_NEWS_S = 180.        # A just-noticed thing he has not got to mention in this long is no longer an opening.
 WAKE_WINDOW = 60.
 WAKE_FRAMES = 4
-WOKE_MOVED = .70
-WOKE_SHOWN = 600.           # The move stays in his picture of the moment this long.
+WOKE_DIFFERENT = .70
+WOKE_SHOWN = 600.           # Keep the difference in view in his picture of the moment this long.
 
 RECOGNIZED, UNSURE, UNFAMILIAR, NO_ROOMS, STARTING, NEW_PLACE = (
     'recognized', 'unsure', 'unfamiliar', 'no_rooms_known', 'starting', 'new_place')
@@ -1604,15 +1604,15 @@ class Places:
 
     # Waking up somewhere else ------------------------------------------------------------------
     def _woke_check(self, q, now):
-        """In the first minute: did he wake where he went to sleep, or was he moved while off?"""
+        """In the first minute: does this view resemble any of the last views before shutdown?"""
         if self.slept is None or self.woke is not None: return
         best = max(dot(q, v) for v in self.slept['views'])
         if self.drove: verdict = 'drove'                     # He went somewhere himself: not a wake question.
         elif best >= VIEW_SAME: verdict = 'same_place'
-        elif best < WOKE_MOVED and self.unlike + 1 >= WAKE_FRAMES: verdict = 'moved'
+        elif best < WOKE_DIFFERENT and self.unlike + 1 >= WAKE_FRAMES: verdict = 'different_view'
         elif now - self.run_clock > WAKE_WINDOW: verdict = 'unsure'
         else:
-            self.unlike = self.unlike + 1 if best < WOKE_MOVED else 0
+            self.unlike = self.unlike + 1 if best < WOKE_DIFFERENT else 0
             return
         self.woke = {'verdict': verdict, 'best': round(best, 3), 'at': now}
         if self.trace:
@@ -1620,14 +1620,14 @@ class Places:
                             went_to_sleep_in=self.rooms.get(self.slept.get('room_id')))
 
     def woke_context(self):
-        """Woken somewhere other than where he went to sleep, in words, for the first ten minutes; else None."""
+        """A difference in the wake-up view is evidence about appearance only."""
         with self.lock:
-            if not self.woke or self.woke['verdict'] != 'moved' or self.clock() - self.run_clock > WOKE_SHOWN: return None
+            if not self.woke or self.woke['verdict'] != 'different_view' or self.clock() - self.run_clock > WOKE_SHOWN: return None
             from .conversation_memory import gap
-            out = {'woke_up': 'somewhere other than where you went to sleep, moved while you were off',
+            out = {'woke_up': 'the view differs from before shutdown; cause unknown',
                    'went_to_sleep': gap(self.run_began - self.slept['ended_at'])}
             if self.rooms.get(self.slept.get('room_id')): out['went_to_sleep_in'] = self.rooms[self.slept['room_id']]
-            if self.current: out['now_in'] = self.current['name']
+            if self.current and self.current['sure']: out['now_in'] = self.current['name']
             return out
 
     # Everyday views --------------------------------------------------------------------------

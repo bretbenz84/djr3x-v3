@@ -249,9 +249,12 @@ def familiar_hello(context, familiar=None):
     if woke:   # Owner, October 31: "If I woke up in a new room I'd want to know why I switched places."
         slept_in = f" in the {woke['went_to_sleep_in']}" if woke.get('went_to_sleep_in') else ''
         now_in = f" (this looks like the {woke['now_in']})" if woke.get('now_in') else ''
-        note += (f"You were switched off{slept_in} {woke['went_to_sleep']} and just woke up somewhere else{now_in}. "
-                 'You do not know how or why you were moved: that is the news, so lead with it, wonder about it and '
-                 'ask, in your own words. The place itself may be familiar; it is the move that is new. ')
+        note += (f"You were switched off{slept_in} {woke['went_to_sleep']}. The view looks different now{now_in}. "
+                 'Never assume someone moved you. If they disagree, accept it and drop the idea. ')
+        if slept_in and now_in and woke['went_to_sleep_in'] != woke['now_in']:
+            note += 'You can ask once whether you changed rooms. '
+        else:
+            note += 'An unfamiliar angle or lighting could explain it. Leave the room out of this hello. '
     if last:
         note += (f"You last saw them {last['last_here']} ({last['absence']}); here on {last['days_here_lately']}. "
                  + ('Let that time apart show in the hello too. ' if woke else
@@ -4235,11 +4238,11 @@ class Session:
                     # A deliberate wordless laugh can start the exchange too. Never infer
                     # that invitation from a transcript, inline tag or nervous reaction.
                     from .embodiment import reaction_sound
-                    from .laughter import TAGS
+                    from .laughter import PLAYFUL_REACTIONS
                     from .output import plain_text
                     call = calls[0]
                     if (call.name == 'react' and not delivery.completed_text
-                            and delivery.completed_reaction in (*TAGS, 'laughs playfully')
+                            and delivery.completed_reaction in PLAYFUL_REACTIONS
                             and delivery.completed_reaction == reaction_sound(call.arguments['phrase'])):
                         laugh_choice = 'laugh_along'
                     elif laugh_choice and (not delivery.completed_text or

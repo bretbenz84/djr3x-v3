@@ -1077,11 +1077,11 @@ class CoreState:
         where = context.get('place') or {}
         woke = ((context.get('right_now') or {}).get('familiar') or {}).get('woke_up')
         for mark, title, what in (
-                ('new_place', 'somewhere you have never been',
+                ('new_place', 'an unfamiliar view',
                  'nothing here matched any place in your pictures when you arrived'
                  if (where.get('place') or {}).get('never_seen_before') else None),
-                ('woke_up', 'waking up somewhere else',
-                 'you were switched off in one place and woke up in another; you do not know how you were moved'
+                ('woke_up', 'a different view on waking',
+                 'the view looked different after restart; you cannot tell from that whether you moved'
                  if woke else None)):
             if what and mark not in self._experience_noted:
                 self._experience_noted.add(mark)

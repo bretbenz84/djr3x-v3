@@ -118,20 +118,39 @@ class ArrivalNoteTests(CuriosityFixture):
 
 
 class WakeNoteTests(CuriosityFixture):
+    def test_unmatched_view_does_not_become_a_move_in_the_greeting_or_record(self):
+        bret = self.enroll('Bret')
+        wake = {'woke_up': 'the view differs from before shutdown; cause unknown',
+                'went_to_sleep': 'about 5 minutes ago'}
+        self.state.places = SimpleNamespace(view_context=lambda: None, woke_context=lambda: wake,
+            context=lambda: {'status': 'new_place', 'place': {'never_seen_before': True}})
+        self.state.current = self.state.conversation_source = None
+        self.start('Morning, Bret.')
+        self.trace.at += 400
+        self.state.present.saw_faces([face(self.trace.at, bret)], self.trace.at)
+        self.session.process_opportunity(event(bret, at=self.trace.at), self.session.revision, lambda: True)
+        snap = self.brain.snapshots[0]
+        note = next(m['content'] for m in snap.messages if 'Startup greeting' in str(m.get('content')))
+        self.assertIn('Leave the room out of this hello', note)
+        self.assertNotIn('whether you changed rooms', note)
+        records = self.store.rows("SELECT how, what FROM rex_events WHERE how='worked out'")
+        self.assertTrue(any('cannot tell from that whether you moved' in r['what'] for r in records))
+        self.assertFalse(any('you were moved' in r['what'] for r in records))
+
     def test_a_move_while_off_leads_the_hello_and_the_room_is_not_left_out(self):
         bret = self.enroll('Bret')
-        moved = {'woke_up': 'somewhere other than where you went to sleep, moved while you were off',
+        moved = {'woke_up': 'the view differs from before shutdown; cause unknown',
                  'went_to_sleep': 'about 3 hours ago', 'went_to_sleep_in': 'workshop', 'now_in': 'living room'}
         self.state.places = SimpleNamespace(view_context=lambda: {'this_view': 'everyday', 'seen_on': '9 of the last 14 days'},
                                             woke_context=lambda: moved, context=lambda: {'status': 'recognized'})
         self.state.current = self.state.conversation_source = None
-        self.start('Bret, who moved me?')
+        self.start('Bret, did I change rooms?')
         self.trace.at += 400
         self.state.present.saw_faces([face(self.trace.at, bret)], self.trace.at)
         self.session.process_opportunity(event(bret, at=self.trace.at), self.session.revision, lambda: True)
         snapshot = self.brain.snapshots[0]
         note = next(m['content'] for m in snapshot.messages if 'Startup greeting' in str(m.get('content')))
-        self.assertIn('You were switched off in the workshop about 3 hours ago and just woke up somewhere else '
+        self.assertIn('You were switched off in the workshop about 3 hours ago. The view looks different now '
                       '(this looks like the living room)', note)
         self.assertNotIn('everyday view', note)       # The move is the news, not something to leave out.
         self.assertEqual(familiar(snapshot)['woke_up'], moved)
@@ -147,8 +166,11 @@ class WakeTests(PlaceFixture):
         self.look(near(KITCHEN, 1), 60)                       # Switched off in the kitchen...
         self.restart(3 / 24)                                  # ...and on again three hours later, in the hallway.
         self.look(near(HALL, 2), 15)
+        self.assertFalse(self.places.current['sure'])  # A visual guess must not name a new room at wake.
+        self.assertNotIn('now_in', self.places.woke_context())
+        self.places.current['sure'] = True
         self.assertEqual(self.places.woke_context(), {
-            'woke_up': 'somewhere other than where you went to sleep, moved while you were off',
+            'woke_up': 'the view differs from before shutdown; cause unknown',
             'went_to_sleep': 'about 3 hours ago', 'went_to_sleep_in': 'kitchen', 'now_in': 'hallway'})
         self.clock.now += 600
         self.assertIsNone(self.places.woke_context())         # Ten minutes on, it is old news.

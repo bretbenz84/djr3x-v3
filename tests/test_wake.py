@@ -186,6 +186,40 @@ class ViewWaitTests(memory_tests.MemoryFixture):
         self.assertFalse(self.executor.snapshots)
         self.assertNotIn('newly_in_view', self.state.present.describe(124))
 
+    def test_inspect_waits_for_a_new_object_then_acquires_a_fresh_frame(self):
+        from tests.test_inspection import InspectionTests
+        self.setup_owner([{**beat('Check a new sighting.', 'view_changed', 30), 'kind':'inspect'},
+                          beat('Give them a moment.', 'answered', 15)])
+        InspectionTests.setup_session(self)
+        self.runtime.session = self.session
+        self.reply_from_someone(90)
+        # The synthetic movement and settling clock advance while the mic stays live.
+        def with_audio(operation):
+            def run(*args):
+                result = operation(*args)
+                self.runtime.audio_seen_at = self.trace.at
+                return result
+            return run
+        self.adapter.move = with_audio(self.adapter.move)
+        self.adapter.wait_until = with_audio(self.adapter.wait_until)
+        self.session.agency_planner = self.planner
+        self.state.objects = SimpleNamespace(snapshot=lambda **kwargs: self.rows)
+        self.rows = []
+        self.tick(100)
+        self.assertFalse(self.events)
+        self.assertFalse(self.brain.snapshots)
+        self.observe('book', 116)
+        self.assertEqual(self.events, ['move','settle','capture'])
+        self.assertEqual(self.brain.snapshots[0].context['right_now']['newly_in_view'][0]['label'], 'book')
+        first, result = self.brain.snapshots
+        offered = {d['name'] for d in grounded_tools(first.context)}
+        self.assertTrue({'inspect_view', 'remain_silent'} <= offered)
+        self.assertNotIn('drive_base', offered)
+        self.assertEqual(len(result.images), 1)
+        self.assertIn('describe_view', {d['name'] for d in grounded_tools(result.context)})
+        self.assertEqual(len(self.planner.requests), 1)
+        self.assertTrue(self.state.agency.record['outcomes'][0]['executor']['images_acquired'])
+
     def test_wait_schema_only_offered_with_observations(self):
         from r3x.agency import plan_schema
         for watch in (True, False):

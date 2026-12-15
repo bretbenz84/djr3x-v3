@@ -95,9 +95,22 @@ class Match(MemoryFixture):
         self.assertEqual(self.exchange.history[-1][1], 'chuckles')
         self.assertEqual(len(self.played), 3)
 
+    def test_snicker_and_snort_invite_a_real_returning_laugh(self):
+        for sound in ('snickers', 'snort laughs'):
+            with self.subTest(sound=sound):
+                self.session.brain = SimpleNamespace(reply=lambda *_: iter([
+                    ToolCall('r', 'react', {'phrase': f'[{sound}]'})]))
+                result = self.turn('Just kidding.')
+                self.assertEqual(result.completed_reaction, sound)
+                self.assertEqual(self.exchange.window[1], result.completed_at)
+                self.recognize(self.burst(-25.), 'Ha ha ha!')
+                self.assertTrue(self.runtime.turns.empty())
+                self.assertTrue(self.runtime.laugh_tick())
+                self.assertEqual(self.exchange.history[-1][1], 'laughs hard')
+
     def test_other_or_interrupted_reactions_do_not_invite_a_laugh(self):
-        for phrase in ('[sighs]', '[laughs]'):
-            self.interrupt = phrase == '[laughs]'
+        for phrase in ('[sighs]', '[laughs nervously]', '[laughs with relief]', '[snickers]', '[laughs]'):
+            self.interrupt = phrase in ('[snickers]', '[laughs]')
             self.session.brain = SimpleNamespace(reply=lambda *_: iter([
                 ToolCall('r', 'react', {'phrase': phrase})]))
             self.turn('Oh.')

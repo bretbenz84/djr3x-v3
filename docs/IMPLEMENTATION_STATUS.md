@@ -6,6 +6,24 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Morning follow-up — December 15
+
+The offline suite ran 2,812 tests with 14 skips and no failures. All 209 focused
+checks passed with the final wording. No hardware was operated.
+
+- A standalone snicker or snort laugh now invites a reciprocal laugh after successful
+  playback. The synthetic session verified escalation and interruption. Acoustic
+  acceptance in the room remains open.
+- A planned inspection can wait for a fresh sighting. A synthetic run checked the
+  wait, offered tools, simulated motion, settling and fresh image delivery in one plan.
+- Unmatched views no longer establish a move in a greeting or a newly stored experience.
+  See [room recognition](ROOM_RECOGNITION.md). Older records have not been rewritten.
+- OpenAI guidance now favors a personal loose end over a generic topic and distinguishes
+  asking for a joke, reacting to a dud and asking for an explanation. Fifteen fictional
+  Luna Fast text checks during tuning showed specific questions and mixed joke recovery.
+  The final prompt asks for words after one trial returned only a sigh. Live listening
+  remains open. No additional production calls, model or settings changes.
+
 ## Companion behavior — December 15
 
 OpenAI reply and planning prompts now favor a specific reaction, a personal thread or
@@ -14,7 +32,7 @@ gets an opportunity. A deliberate `no_response_needed` ends it without a second 
 A claim of ongoing background talk can still be reconsidered against elapsed quiet.
 
 With object detection running, the OpenAI planner can choose `view_changed` on a
-contribution or silent look. The existing observations and scheduler do the waiting.
+contribution, silent look or inspection. The existing observations and scheduler do the waiting.
 After 12 seconds of startup, a label needs five consistent frames, a current score
 of at least 0.6, and a 45-second gap since the previous qualifying sighting if any.
 People, pets, screens and common furniture are excluded. The cue expires in 12 seconds,
@@ -2207,9 +2225,8 @@ repeating himself forgot at a restart, and a guest seen only in company left no 
   fourteen days they came by. No record means nothing is offered.
 - **Waking up somewhere else** (`places.py`, owner, same day: "If I woke up in a new room I'd want to know
   why I switched places"). The last views of each run are kept. At the next start, a view clearly unlike all
-  of them means he was moved while off. For ten minutes his picture of the moment says so: when he was switched
-  off, in which room if known, and which room this looks like. The hello leads with wondering how and why, so
-  a familiar room is not news but the move is. Details in [room recognition](ROOM_RECOGNITION.md).
+  of them used to imply a move. The December 15 revision keeps that inference uncertain.
+  Details in [room recognition](ROOM_RECOGNITION.md).
 - **Where it shows.** `right_now.familiar` reaches replies, beats, the planner and the joke writer. A greeting's
   own note names the time apart, the worn-out words and an everyday view. The persona's quoted "Back
   already?" examples, which had become the formula, are gone. No extra model calls; a greeting request grows

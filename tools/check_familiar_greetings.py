@@ -62,7 +62,7 @@ LINES = ('That telescope is pointed at the room again.', 'Your telescope has bet
 # woke up in a new room I'd want to know why I switched places").
 SCENARIOS = {'minutes': (15 * 60, True), 'yesterday': (20 * 3600, True), 'twenty_days': (20 * DAY, True),
              'guest_twenty_days': (20 * DAY, False), 'moved_overnight': (9 * 3600, True)}
-MOVED = {'woke_up': 'somewhere other than where you went to sleep, moved while you were off',
+MOVED = {'woke_up': 'the view differs from before shutdown; cause unknown',
          'went_to_sleep': 'about 9 hours ago', 'went_to_sleep_in': 'living room', 'now_in': 'workshop'}
 JUDGE = """You are judging how a home robot greeted a person it knows, at the moment it switched on. For each
 numbered greeting you get how long the person had actually been away and the robot's three previous greetings
@@ -101,9 +101,9 @@ def picture():
     return 'data:image/png;base64,' + base64.b64encode(data).decode()
 
 
-NOTE_SENTENCES = (r"You were switched off[^.]* and just woke up somewhere else[^.]*\. You do not know how or why you were "
-                  r"moved: that is the news, so lead with it, wonder about it and ask, in your own words\. The place "
-                  r"itself may be familiar; it is the move that is new\. ",
+NOTE_SENTENCES = (r"You were switched off[^.]*\. The view looks different now[^.]*\. Never assume someone moved you\. "
+                  r"If they disagree, accept it and drop the idea\. (?:You can ask once whether you changed rooms|"
+                  r"An unfamiliar angle or lighting could explain it\. Leave the room out of this hello)\. ",
                   r"You last saw them [^;]*; here on [^.]*\. Let that time apart lead the hello, in words you have "
                   r"not used before\. ", r"You last saw them [^;]*; here on [^.]*\. Let that time apart show in the "
                   r"hello too\. ", r"Worn out lately, so not in this hello in any words: [^.]*\. ",

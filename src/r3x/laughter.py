@@ -17,6 +17,9 @@ class Reading:
 # reassign a recording, so each step also requires its original reviewed tag.
 STEPS = ('83','85','82','84','81','88','87','86','89','90','16','19','09','06','30','28','26')
 TAGS = ('chuckles',)*5 + ('laughs',)*5 + ('laughs hard',)*4 + ('laughs uncontrollably',)*3
+# Invitations are broader than the recordings ranked for matching. A nervous,
+# relieved or sheepish laugh must never be treated as an invitation.
+PLAYFUL_REACTIONS = frozenset(TAGS) | {'laughs playfully', 'snickers', 'snort laughs'}
 THRESHOLDS = (0,24,28,31,33,35,37,40,43,46,50,55,59,63,68,72,77)
 ENERGY_DB = (-30,-29.6,-29.2,-28.8,-28.4,-28,-27.5,-27,-26,-25,-23,-22,-21,-20,-19,-18.5,-17)
 

@@ -56,7 +56,9 @@ The reply model may choose `if_they_laugh` in the same generation as an ordinary
 when the capability and reviewed voice are available. The default is null. Plain text,
 an unsolicited initiative, an interrupted or unverified line and inline tags never arm it.
 Since December 15 a completed standalone `react` with chuckles, laughs, laughs hard,
-laughs uncontrollably or laughs playfully opens `laugh_along` under the same eligibility checks.
+laughs uncontrollably, laughs playfully, snickers or snort laughs opens `laugh_along` under
+the same eligibility checks. A snicker can start the exchange without being a rung on the
+intensity scale. Nervous, relieved and sheepish reactions do not start one.
 A transcript alone cannot trigger playback. A burst over 1.4 seconds old is discarded. If
 there is still time for a fresh onset, `laugh_skipped` records the miss and listening continues
 until the original deadline. Speech and stop still take priority.
