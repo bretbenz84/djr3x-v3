@@ -122,15 +122,28 @@ class SimulatedBody:
         self.events.put((event, turn_id))
 
     def _aim(self):
-        from ..gaze import addressee_neck, face_aim
+        from ..gaze import FACE_Y, SpeakerAim, face_aim, framing_pitch
         from ..faces import VISIBLE_FACE_MAX_AGE
-        owner = self.robot.owner
-        def faces():
-            now = time.monotonic()
-            return [f for f in (self.faces() if self.faces else ()) if 0 <= now - f['at'] <= VISIBLE_FACE_MAX_AGE
-                    and f.get('box')]
-        self.robot.idle.face = lambda: face_aim(faces(), owner.neck_degrees())
-        self.robot.talking.gaze = lambda: addressee_neck(faces(), owner.neck_degrees(), None, None)
+
+        def fixed_camera_aim():
+            # Turning the avatar cannot move a face across the Mac's webcam.
+            # Aim from centre every time, including after a social glance.
+            now = self.robot.owner.clock()
+            faces = [f for f in self.faces() if 0 <= now - f['at'] <= VISIBLE_FACE_MAX_AGE
+                     and f.get('box')]
+            aim = face_aim(faces, 0.)
+            if aim is not None:
+                # A face centred in the webcam is level with the virtual lens.
+                aim['y'] += FACE_Y - .5
+                aim['absolute_pitch'] = framing_pitch(0., aim['y'])
+            return aim
+
+        def talking_aim():
+            aim = fixed_camera_aim()
+            return SpeakerAim(aim['neck'], aim['absolute_pitch']) if aim else None
+
+        self.robot.idle.face = fixed_camera_aim
+        self.robot.talking.gaze = talking_aim
 
     def _run(self):
         robot = self.robot

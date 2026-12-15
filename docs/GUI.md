@@ -95,6 +95,13 @@ and side tilt. It follows the existing gaze commands without adding attention cu
 December 15 checks covered the exported grille normal and seven synthetic Qt poses
 including both side looks, pitch extremes, side tilt, level and park.
 
+On a dev Mac, the camera stays still while the avatar moves. Idle and talking gaze
+therefore aim from the centre of the webcam image each time. Repeated frames of
+one face must not add another turn or dip. A synthetic sequence with a low face
+on one side, then a centred face, then a face on the other side verified the return
+to level in Qt. Live webcam alignment remains unverified. The robot's head-mounted
+camera continues to correct from its current pose.
+
 ## Motion timing
 
 The Maestro ramps every move at its commanded speed and acceleration, which is why the robot

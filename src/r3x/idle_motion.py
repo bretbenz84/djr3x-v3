@@ -305,12 +305,17 @@ class IdleMotion:
             neck = current[0]
             if abs(error) > NECK_DEAD_DEG * NECK_PER_DEG:
                 neck += FACE_GAIN * error
-            elif not engaged:
-                neck += rng.randint(-300, 300)
+            else:
+                if 'absolute_pitch' in aim:
+                    neck = aim['neck']  # Keep simulated movement centred on the fixed target.
+                if not engaged:
+                    neck += rng.randint(-300, 300)
             if focused:
                 # A posture's pitch offset must never become the next framing baseline.
                 pitch = self.owner.gaze_pitch or 0.
-            pitch = framing_pitch(pitch, aim['y'])
+            # A fixed webcam supplies an absolute target. Only the head-mounted
+            # camera sees the remaining error after the previous correction.
+            pitch = aim['absolute_pitch'] if 'absolute_pitch' in aim else framing_pitch(pitch, aim['y'])
             self.owner.gaze_pitch = pitch
             # Attentive listening, as a dog does: every 10-25 s the head settles into a gentle
             # cock to one side for 3-8 s, then straightens (owner, October 10: a little more tilt).

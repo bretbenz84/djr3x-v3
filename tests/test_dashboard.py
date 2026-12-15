@@ -442,6 +442,35 @@ class SimulatedBodyTests(unittest.TestCase):
             self.assertIsNone(other.body)
         self.assertEqual(posted, ['start', 'ready', 'heard', 'speaking', 'done'])
 
+    def test_fixed_webcam_gaze_does_not_accumulate_or_keep_a_previous_dip(self):
+        from r3x.gui.sim import SimulatedBody
+        from r3x.servo_poses import NECK_CENTER, head_pose
+        clock = Clock()
+        face = {'at': clock(), 'box': [.6, .57, .2, .2]}
+        body = SimulatedBody(clock=clock, faces=lambda: [face])
+        body._aim()
+        robot = body.robot
+        robot.owner.commanded = dict(rig.AWAKE_PULSES)
+        robot.idle.rng.seed(42)
+        first = robot.talking.gaze()
+        self.assertGreater(first.neck, NECK_CENTER)
+        self.assertLess(first.pitch, 0.)
+        for box in ([.6, .57, .2, .2], [.4, .4, .2, .2]):
+            face['box'] = box
+            aim = robot.talking.gaze()
+            for _ in range(12):
+                clock.now += .15
+                face['at'] = clock()
+                target, _ = robot.idle._head(clock(), False)
+                robot.owner.commanded.update(target)
+                self.assertEqual(robot.talking.gaze(), aim)
+                self.assertAlmostEqual(head_pose(robot.owner.commanded)[0], aim.pitch, delta=.045)
+            self.assertAlmostEqual(robot.owner.commanded[0], aim.neck, delta=300)
+        self.assertEqual((aim.neck, aim.pitch), (NECK_CENTER, 0.))
+        clock.now += 10
+        self.assertIsNone(robot.talking.gaze())
+        self.assertIsNone(robot.idle.face())
+
     def test_the_simulated_visor_opens_once_rex_is_up(self):
         """Owner, December 4: the droid's visor stayed shut all run. The wake holds it over his eyes
         until everything has loaded (November 15); the simulated body opens it on 'ready', as the app
