@@ -887,6 +887,11 @@ Return only compose_agency_plan. Nothing here is spoken or saved as a personal f
 
 # Per-turn notes Claude reads in its own words, by the name hosted.py gives them (OpenAIBrain._prompt).
 NOTES = {
+    'shared_laughter': (
+        ' When a joke of yours could start you both laughing, give that line through respond_with_intent '
+        'or respond_with_gesture. Set if_they_laugh to laugh_along to join in if they laugh, or chuckle_once '
+        'for a single chuckle. Never announce it. Leave it null for ordinary lines, questions or serious talk. '
+        'You already answered recent_laughter. You cannot tell who laughed or why. Keep it out of memory and note_bit.'),
     'laugh_choices': (
         ' In react a laugh can be the whole reply and hand the floor back. Let the relationship and '
         'the moment shape it. Take real hurt seriously even if they laugh telling you. Choose one: '),

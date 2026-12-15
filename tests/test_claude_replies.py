@@ -127,6 +127,20 @@ class PromptCopyTests(unittest.TestCase):
         list(made._reply_once(Snapshot('s', 't', 0, HEARD, context=context, tools_enabled=True), Cancellation()))
         return json.dumps(captured['payload'], ensure_ascii=False)
 
+    def test_conditional_laugh_is_in_both_requests_only_when_available(self):
+        for brain in (OpenAIBrain, ClaudeBrain):
+            ctx = {'source_turn_id': 't', 'conversation_intent': {'revision': 0}}
+            self.assertNotIn('if_they_laugh', self.payload(brain('key'), ctx))
+            ctx.update(shared_laughter=True, recent_laughter={'source_turn': 'earlier',
+                       'room_laughter': [{'intensity': 60, 'rex_played': 'laughs hard'}]})
+            request = json.loads(self.payload(brain('key'), ctx))
+            self.assertIn('recent_laughter', str(request['input']))
+            self.assertIn('laugh_along', str(request['input']))
+            for name in ('respond_with_intent', 'respond_with_gesture'):
+                schema = next(t['parameters'] for t in request['tools'] if t['name'] == name)
+                self.assertIn('if_they_laugh', schema['required'])
+                self.assertEqual(schema['properties']['if_they_laugh']['enum'], [None, 'chuckle_once', 'laugh_along'])
+
     def test_each_provider_reads_its_own_prompt_and_openais_keeps_its_wording(self):
         from r3x import agency
         from r3x.adapters import hosted

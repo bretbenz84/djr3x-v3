@@ -68,9 +68,14 @@ class LaughLibrary:
         except (OSError, ValueError, TypeError):
             return {}
 
+    def recording(self, tag: str, number: str) -> bytes:
+        digest = self.groups().get(tag, {}).get(number)
+        if digest and (pcm := read_pcm(self.path(number))) and sha256(pcm).hexdigest() == digest:
+            return pcm
+        return b''
+
     def recordings(self, tag: str) -> dict[str, bytes]:
-        return {number: pcm for number, digest in self.groups().get(tag, {}).items()
-                if (pcm := read_pcm(self.path(number))) and sha256(pcm).hexdigest() == digest}
+        return {number: pcm for number in self.groups().get(tag, {}) if (pcm := self.recording(tag, number))}
 
     def save(self, choices: dict[str, str], heard: dict[str, bytes]) -> None:
         records = {}

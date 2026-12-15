@@ -57,6 +57,9 @@ running.
 - He keeps the funny moments: a boast, a slip, something that went wrong. Later that evening, or next week,
   when something you say lines up with one, he brings it back as a joke. A joke of his that got a laugh can
   return as a running gag.
+- With [shared laughter](docs/SPONTANEOUS_LAUGHTER.md) enabled, Rex can join in when someone laughs
+  after a playful reply. He can chuckle once or match a growing laugh using saved recordings. The
+  robot listening test is pending.
 
 ### Have a mind of his own
 - When nobody needs him, he picks something to do: catch up with someone he knows, get to know a
@@ -213,6 +216,11 @@ python3.11 -m venv .venv
 .venv/bin/python tools/prepare_core_models.py
 .venv/bin/python tools/prepare_face_models.py
 ```
+
+Core model preparation includes the 362 MB local laughter detector. To update an existing robot,
+run `.venv/bin/python tools/prepare_core_models.py --laughter-only` after installing the live requirements.
+[Check the model and enable shared laughter](docs/SPONTANEOUS_LAUGHTER.md#updating-an-existing-robot)
+in `local/settings.toml`. It defaults to off.
 
 Optional extras:
 

@@ -356,6 +356,7 @@ class Session:
         self.sentry = None        # sentry_guard.SentryGuard, when sentry mode can run (camera present).
         self.canned = None        # (text, cancel) -> PCM of a saved line (StartupAudio.speech), when live.
         self.reviewed_laughs = None
+        self.ranked_laugh = None
         self.saved_reaction = None   # text -> PCM of a reaction said before, or None (StartupAudio.reaction).
         self._credit_said = {}    # Out-of-credit reason -> when its saved line was last said.
         self.model_switch = None  # claude.ModelSwitch: says once when the run moved from Claude to OpenAI.
@@ -1322,6 +1323,62 @@ class Session:
         return Performance(text, Gesture(request_id + ':expression', expression, 'unfocused', 'normal',
                                          self.trace.clock() + 30), 'with_speech', valid, lambda: None)
 
+    def answer_laugh(self, burst, available):
+        """Run one previously chosen wordless reply on the conversation worker."""
+        exchange = self.state.laughter
+        if not self._processing.acquire(blocking=False):
+            return
+        cancel = Cancellation()
+        said = Delivery()
+        turn_id = uuid4().hex
+        try:
+            with self._lock:
+                if (self.closed or self._cancel or not self.state.can_laugh() or not available()
+                        or not exchange.claim(burst, self.revision, cancel)):
+                    return
+                self._cancel, self._delivery = cancel, said
+                self._capture_end = burst.end
+                cancel.guard = available
+                cancel.committed = lambda: said.first_audio_at is not None
+                rank = min(4, burst.rank) if exchange.choice == 'chuckle_once' else burst.rank
+            take = self.ranked_laugh(rank)
+            if not take:
+                exchange.end('take_unavailable')
+                return
+            number, line = take
+            self.trace.emit('laugh_selected', turn_id=turn_id, source_turn=exchange.turn_id,
+                            epoch=burst.epoch, onset=burst.start, end=burst.end, active=burst.duration,
+                            level=burst.level, pulses=burst.pulses, confidence=burst.confidence,
+                            intensity=burst.score, requested_step=rank+1, clip=number)
+            phrases = Queue()
+            put_phrase(phrases, line, cancel)
+            put_phrase(phrases, None, cancel)
+            self.output.run(phrases, cancel, turn_id, said)
+            with self._lock:
+                if (said.status == 'completed' and said.medium == 'audio' and said.completed_reaction
+                        and not said.underruns
+                        and said.first_audio_at is not None and said.completed_at is not None
+                        and not cancel.event.is_set()):
+                    exchange.delivered(burst, said.completed_reaction, said.completed_at, cancel)
+                    self.last_interaction_at = said.completed_at
+                    self.trace.emit('laugh_delivered', turn_id=turn_id, tag=said.completed_reaction,
+                                    onset_to_audio=said.first_audio_at-burst.start,
+                                    end_to_audio=said.first_audio_at-burst.end, underruns=said.underruns)
+                else:
+                    exchange.end('incomplete')
+        except Cancelled:
+            exchange.end('interrupted')
+        except Exception as exc:
+            exchange.end('failed')
+            self.trace.emit('provider_failed', capability='laugh_playback', error_type=type(exc).__name__)
+        finally:
+            with self._lock:
+                if self._cancel is cancel:
+                    self._cancel = self._delivery = None
+                if self._woken is cancel:
+                    self._woken = None
+            self._processing.release()
+
     def _say_saved(self, text, turn_id):
         """Say one of the code's own lines, from its saved audio when there is any: no model call.
         (Delivery, error type or None), or None when he is mid-turn or closed and nothing was tried.
@@ -1764,6 +1821,7 @@ class Session:
         fortunes = set()   # call_ids of tell_fortune, run as animate_lights: their line is the fortune teller's voice.
         phrases = None
         finishing = False   # Words already streamed to the voice finish although the turn failed.
+        laugh_choice = None
         setback = [False]   # A refused move, failed look or rejected tool this turn: no joke material.
         action_outcome = None
         impression = None
@@ -1788,6 +1846,8 @@ class Session:
                     self.trace.emit("turn_rejected", capture_id=source_id, reason="stale")
                     delivery.status = "rejected"
                     return delivery
+                if self.ranked_laugh and self.state.laughter and not planning_only:
+                    self.state.laughter.end('next_turn')
                 self._cancel = cancel
                 self._delivery = delivery
                 self._opportunity_guard = still_valid if opportunity else None
@@ -2479,6 +2539,13 @@ class Session:
             # Rex's own beats are checked for repeats before speaking, so they never stream.
             stream_tool_text = bool(not opportunity and self.state is not None and not self.state.initiative.silent
                                     and context.get('photo_inspection', {}).get('intent') != 'teach')
+            if (self.ranked_laugh and self.state.can_laugh() and not opportunity and not game_on
+                    and not context.get('photo_inspection') and not context.get('introduced_with_message')
+                    and not context.get('sentry') and context.get('reviewed_laughs')):
+                context['shared_laughter'] = True
+                if summary := self.state.laughter.take_summary(self.trace.clock()):
+                    context['recent_laughter'] = summary
+                    ((context.get('right_now') or {}).get('conversation') or {}).pop('own_it', None)
             messages, shown = self.history_messages(), context
             if context.get('jeopardy'):
                 # A game turn sees the game and the turn only: no goals, memories or jokes (owner, October 26).
@@ -2943,6 +3010,9 @@ class Session:
                         self.trace.emit('action_started',turn_id=turn_id,request_id=result.request_id,kind=call.name)
                 if agency_step and result.outcome != 'ok':
                     agency_revision_reason = 'ToolRejected:'+result.reason
+                if (result.outcome == 'ok' and context.get('shared_laughter')
+                        and call.name in ('respond_with_intent', 'respond_with_gesture')):
+                    laugh_choice = call.arguments.get('if_they_laugh')
                 schedule_accepted = result.outcome == 'ok'
                 invitation_changed = False
                 if invitation_proposal and invitation_proposal.action!='open' and result.outcome=='ok':
@@ -4150,6 +4220,15 @@ class Session:
                 if self.state and delivery.completed_text:
                     # What was actually heard, for the conversation clock in the picture of the present.
                     heard = ' '.join(delivery.completed_text)
+                    if (laugh_choice and not setback[0] and not switched and delivery.status == 'completed'
+                            and delivery.medium == 'audio' and delivery.first_audio_at is not None
+                            and delivery.completed_at is not None and not delivery.underruns and not question):
+                        from .output import plain_text
+                        with self._lock:
+                            if (self.revision == submitted_revision and not cancel.event.is_set()
+                                    and self.state.can_laugh() and len(calls) == 1
+                                    and heard.split() == plain_text(calls[0].arguments['text']).split()):
+                                self.state.laughter.arm(laugh_choice, turn_id, self.revision, delivery.completed_at)
                     self.state.present.rex_said(heard, self.trace.clock(), own_initiative=opportunity is not None,
                                                 answering=(context.get('speaker') or {}).get('speaker_id') or self._memory_subject,
                                                 started=delivery.first_audio_at)

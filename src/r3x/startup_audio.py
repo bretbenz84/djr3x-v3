@@ -408,6 +408,31 @@ class StartupAudio:
         groups = self.laughs.groups()
         return tuple(tag for tag in REVIEWED if tag in groups)
 
+    def ranked_laugh(self, rank: int):
+        """Only a reviewed take in its expected group, at most the requested intensity."""
+        if not self._own_voice():
+            return None
+        from .laughter import STEPS, TAGS, ENERGY_DB
+        from array import array
+        for i in range(rank, -1, -1):
+            tag, number = TAGS[i], STEPS[i]
+            pcm = self.laughs.recording(tag, number)
+            if not pcm:
+                continue
+            # Both live Macs use little-endian 16-bit PCM. Trim the silent lead and
+            # tail and only attenuate, retaining the lab's measured step ordering.
+            samples = array('h', pcm)
+            first = next((j for j,v in enumerate(samples) if abs(v) > 164), None)
+            if first is None:
+                continue
+            tail = next(j for j,v in enumerate(reversed(samples)) if abs(v) > 164)
+            energy = sum(x*x for x in samples)/(32768**2 * 22050)
+            gain = min(1., (10**(ENERGY_DB[i]/10)/energy)**.5)
+            take = samples[max(0, first-992):len(samples)-tail+2645]
+            data = array('h', (int(x*gain) for x in take)).tobytes()
+            return number, Prerecorded('['+tag+']', data)
+        return None
+
     def reaction(self, text: str) -> bytes | None:
         """Only Rex's own voice plays from disk. Never warm audition tags as speech."""
         if not self._own_voice():

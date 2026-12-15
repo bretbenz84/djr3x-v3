@@ -1,10 +1,17 @@
 # Current implementation status
 
-Updated December 13, 2026. This is the consolidated
+Updated December 14, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Shared laughter — December 14
+
+[Installation, behavior and evidence](SPONTANEOUS_LAUGHTER.md). Optional local laughter detection
+and ranked replies are implemented. The owner can enable them after model preparation. The
+conversation model chooses while making a playful reply. Local audio controls when and how strongly
+Rex laughs back. The dev Mac ran the model on shipped audio. Hosted choices and the robot remain untested.
 
 ## What happened to him: a memory of his own experiences — December 12
 

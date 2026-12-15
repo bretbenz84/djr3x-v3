@@ -26,6 +26,7 @@ mlx-metal==0.32.0
 mpmath==1.3.0
 networkx==3.6.1
 numpy==2.3.5
+# Zencastr uses the shared NumPy and ONNX Runtime pins. Install weights with tools/prepare_core_models.py.
 onnxruntime==1.26.0
 opencv-python==4.13.0.92
 packaging==26.3

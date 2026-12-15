@@ -1,5 +1,13 @@
 # Initial test program and acceptance plan
 
+### December 14 shared laughter
+
+[Shared laughter](SPONTANEOUS_LAUGHTER.md) has a blocked-I/O session test with a streamed
+punchline, a four-round exchange, escalation and easing off, speech priority, interrupted audio,
+stale results and ASR duplicates in both orders. An offline check with the installed detector
+recognized four shipped laugh recordings and left silence alone. Still open are live M2 timing,
+human intensity calibration, reactions to speech and playback, and whether people enjoy the match.
+
 ### October 1 companion and physical agency repair
 
 The latest live run spoke proactively but repeated rejected musical bits and largely

@@ -165,6 +165,7 @@ class CoreState:
         self.min_face_epoch = 0
         from .proactive import Initiative
         self.initiative = Initiative(trace)
+        self.laughter = None  # Optional room evidence, only for this live session.
         from .voice_modes import VoiceModes
         self.voice_modes = VoiceModes()   # Pride and AAVE modes (ported from V2, October 25).
         from .jeopardy import Jeopardy
@@ -704,7 +705,14 @@ class CoreState:
             raise ValueError('AttentionTargetUnavailable')
         return self.attention.propose(source + ':' + call.call_id, call.arguments, anchor)
 
+    def can_laugh(self):
+        return bool(self.laughter and not self.laughter.failed and not self.frozen and not self.forgotten
+                    and not self.initiative.quiet and not self.initiative.floor_held(self.trace.clock())
+                    and not self.pending and not self.jeopardy.active and not self.sitting)
+
     def cancel(self):
+        if self.laughter:
+            self.laughter.end('stop')
         self.embodiment.clear()
         self.initiative.invitations.invalidate('explicit_stop')
         self.attention.clear()

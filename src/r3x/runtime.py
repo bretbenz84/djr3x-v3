@@ -140,6 +140,7 @@ class VoiceRuntime:
         self.speech_confirmed = False   # The forming capture has lasted like speech, or began in stillness.
         self.sentry = None   # sentry_guard.SentryGuard: while it is on, what Rex hears goes to it first.
         self.dark_room = None     # dark_room.DarkRoomOffer: when to offer a light, with places and the house.
+        self.laughter = getattr(getattr(session, 'state', None), 'laughter', None)
         self.room_sounds = None   # room_sounds.RoomSounds: hears every frame, logs household sounds, never acts.
         self.music = None         # music.AppleMusic: a wake word pauses it, quiet talk lets it play again.
         self._music_quiet_since = float('-inf')   # The last moment the talk it paused for was still going.
@@ -530,6 +531,12 @@ class VoiceRuntime:
                         else: self.cancel()
                         break
                     else:
+                        if self.laughter and not guarded and not self.gaming():
+                            if self.laughter.duplicate(part, transcript):
+                                self.trace.emit('laugh_duplicate', capture_id=part.capture_id)
+                                continue
+                            if transcript.trusted and transcript.text.strip():
+                                self.laughter.end('words')
                         if self.robot and transcript.trusted and transcript.text.strip() and not cued and not guarded:
                             # Show he heard it while the reply is still being thought of.
                             cued = True
@@ -553,6 +560,35 @@ class VoiceRuntime:
                 if not words: self.words_settled(capture.capture_id)
                 self.asr_busy.clear()
 
+    def laugh_tick(self):
+        exchange = self.laughter
+        if not exchange or not exchange.window:
+            return False
+        def safe():
+            return (not self.stop.is_set() and not self.guarding() and not self.counting_down()
+                    and not self._music_playing() and not (self.music and self.music.audible)
+                    and not (self.drive and self.drive.moving.is_set()))
+        if not safe() or not self.session.state.can_laugh():
+            exchange.end('unavailable')
+            return False
+        burst = exchange.candidate(self.trace.clock())
+        if burst is None:
+            return bool(exchange.window and exchange.samples)
+
+        def available():
+            # Never take the floor from queued words. A VAD-positive burst can be
+            # laughter if the independent acoustic evidence covers all its speech.
+            if (not safe() or self.trace.clock()-burst.end > 1.4 or self.words_on_the_way()
+                    or self.asr_busy.is_set() or not self.turns.empty() or not self.captures.empty()
+                    or self.waiting_turns):
+                return False
+            intervals = tuple(self.endpoint.intervals)
+            return not intervals or exchange.covered(intervals)
+
+        if available():
+            self.session.answer_laugh(burst, available)
+        return True
+
     def _turn_loop(self):
         while not self.stop.is_set() and not self.session.closed:
             try:
@@ -561,7 +597,10 @@ class VoiceRuntime:
                 if self.guarding():
                     self.sentry.tick(self.trace.clock())   # Instead of initiative: sentry mode watches.
                 elif self.sensor_tick():
-                    pass   # He just said a depth sensor went dark or came back.
+                    if self.laughter:
+                        self.laughter.end('sensor_notice')
+                elif self.laugh_tick():
+                    pass
                 elif self.gaming():
                     self.game_tick()   # A game's clock instead of his own goals (owner, October 26).
                 else:
@@ -1183,6 +1222,9 @@ class VoiceRuntime:
                     self.trace.emit("capture_gap", dropped=counts[0], status_errors=counts[1],
                         gap_seconds=frame.started_at-previous_end if previous_end is not None else None,
                         utterance_discarded=bool(self.endpoint.frames))
+                    if self.laughter:
+                        self.laughter.end('gap')
+                        self.laughter.detector.gap()
                     self.endpoint.reset()
                     self.speech_confirmed = False
                     self.vad.reset()
@@ -1192,6 +1234,8 @@ class VoiceRuntime:
                     self.endpoint.reset()
                     self.speech_confirmed = False
                     continue
+                if self.laughter:
+                    self.laughter.detector.feed(frame, self.laughter.window)
                 # Silero's recurrent state drifted numb after long echo/servo noise
                 # (September 27: live 2 speech frames where a fresh model found 30).
                 # Reset when playback ends and every 4 s of quiet with nothing pending;

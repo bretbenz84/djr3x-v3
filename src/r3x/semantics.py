@@ -634,6 +634,28 @@ def reaction_allowed(context):
             and not context.get('participation', {}).get('silent_until_released'))
 
 
+LAUGH_REPLIES = ('respond_with_intent', 'respond_with_gesture')
+IF_LAUGH = {'type': ['string','null'], 'enum': [None, 'chuckle_once', 'laugh_along'],
+            'description': 'Only for playful banter where responding to real laughter would be welcome. '
+                           'chuckle_once for one small answer, laugh_along to share a growing laugh. '
+                           'Otherwise null, especially for serious subjects, questions or possible distress.'}
+
+
+def reply_tools(context):
+    """Keep the disabled schema and the text-first streaming order intact."""
+    if not context.get('shared_laughter'):
+        return TOOLS
+    result = []
+    for tool in TOOLS:
+        if tool['name'] in LAUGH_REPLIES:
+            params = tool['parameters']
+            tool = {**tool, 'parameters': {**params,
+                'properties': {**params['properties'], 'if_they_laugh': IF_LAUGH},
+                'required': [*params['required'], 'if_they_laugh']}}
+        result.append(tool)
+    return result
+
+
 def grounded_tools(context):
     """Constrain identifier syntax to the current snapshot, independently revalidated on apply."""
     import copy
@@ -649,7 +671,7 @@ def grounded_tools(context):
         for definition in definitions:
             ground(definition, context['jeopardy'])
         return definitions
-    definitions = copy.deepcopy(TOOLS)
+    definitions = copy.deepcopy(reply_tools(context))
     if context.get('trigger')=='visual_arrival':
         definitions = [d for d in definitions if d['name'] in {'respond_with_intent','remain_silent','ask_face_question','use_memory_opportunity','use_observation','shift_attention','respond_with_gesture','animate_lights','inspect_view','use_visual_memory','describe_view','inspect_visual_memory','drive_base','deliver_message'}]
     elif context.get('trigger') in {'conversation_lull','ambient','reconsideration'}:
@@ -975,7 +997,9 @@ def validate(name, args):
     if definition is None or not isinstance(args, dict):
         raise ValueError("UnknownTool")
     properties = definition["parameters"]["properties"]
-    optional = {'intent_update','next_opportunity','description_scope','invitation_update','say_first','used_material',
+    if name in LAUGH_REPLIES:
+        properties = {**properties, 'if_they_laugh': IF_LAUGH}
+    optional = {'if_they_laugh','intent_update','next_opportunity','description_scope','invitation_update','say_first','used_material',
                 'asked_about', 'about_experience'}   # asked_about added October 24; about_experience December 12.
     if name in SPOKEN_RESULT_TOOLS:
         optional = optional | {'text', 'expression'}   # expression added November 15.

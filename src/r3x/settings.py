@@ -35,6 +35,7 @@ class Settings:
     # and alarms with a short clip each, and does nothing else with them. Off by default; the owner turned it
     # on October 26 to count false alarms. docs/ROOM_SOUNDS.md.
     room_sounds_enabled: bool = False
+    spontaneous_laughter_enabled: bool = False
     asr_trust_logprob: float = -0.35
     camera_enabled: bool = False
     camera_device_name: str = ""
@@ -131,7 +132,7 @@ class Settings:
         value = self.reflection_monthly_usd
         if type(value) not in (int, float) or not math.isfinite(value) or not 0 < value <= 20:
             raise ValueError("Invalid reflection_monthly_usd")   # More than $20 a month is a mistake, not a setting.
-        for name in ("rex_opinions_enabled","reflection_enabled","echo_isolated","smart_turn_enabled","voice_check_enabled","room_sounds_enabled","camera_enabled","record_evaluation","scene_observations_enabled","weather_enabled","news_search_enabled","web_search_enabled","direction_enabled","object_memory_enabled","place_recognition_enabled","face_expressions_enabled","social_turn_enabled","impersonation_enabled","joke_writer_enabled"):
+        for name in ("rex_opinions_enabled","reflection_enabled","echo_isolated","smart_turn_enabled","voice_check_enabled","room_sounds_enabled","spontaneous_laughter_enabled","camera_enabled","record_evaluation","scene_observations_enabled","weather_enabled","news_search_enabled","web_search_enabled","direction_enabled","object_memory_enabled","place_recognition_enabled","face_expressions_enabled","social_turn_enabled","impersonation_enabled","joke_writer_enabled"):
             if type(getattr(self,name)) is not bool:
                 raise ValueError(f"{name} must be boolean")
         from .observations import https_url

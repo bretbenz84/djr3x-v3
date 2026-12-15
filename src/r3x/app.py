@@ -3,6 +3,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 import platform
 
+from .adapters.laughter import MODEL_FILE as LAUGHTER_MODEL
 from .adapters.turn import MODEL_FILE as TURN_MODEL
 from .adapters.voice_check import MODEL_FILE as VOICE_CHECK_MODEL
 from .camera_depth import MODEL_FILE as DEPTH_MODEL
@@ -43,6 +44,10 @@ class App:
         if self.settings.smart_turn_enabled:
             from .adapters.turn import SmartTurn
             turn = SmartTurn(self.paths.root / TURN_MODEL)
+        detector = None
+        if self.settings.spontaneous_laughter_enabled:
+            from .adapters.laughter import LaughDetector
+            detector = LaughDetector(self.paths.root / LAUGHTER_MODEL)
         voice_check = room_sounds = None
         if self.settings.voice_check_enabled or self.settings.room_sounds_enabled:
             from .adapters.voice_check import VoiceCheck
@@ -159,7 +164,7 @@ class App:
         for provider,requires in ((scene,('camera',)),(inspection,('scene_observations',)),(objects,('camera',)),(places,('camera',)),(camera_depth,('camera',))):
             if provider:
                 provider.capability = replace(provider.capability,requires=requires)
-        self.live_components = (asr, vad, encoder, brain, tts, sink, mic) + tuple(p for p in (camera,expressions,public,weather,web,house,music,scene,inspection,direction,objects,places,camera_depth,locator,agency_planner,joke_writer,reflector,self.cloner,self.voice_clones,keywords,turn,voice_check,room_sounds) if p)
+        self.live_components = (asr, vad, encoder, brain, tts, sink, mic) + tuple(p for p in (camera,expressions,public,weather,web,house,music,scene,inspection,direction,objects,places,camera_depth,locator,agency_planner,joke_writer,reflector,self.cloner,self.voice_clones,keywords,turn,voice_check,room_sounds,detector) if p)
         # Audio output is ready for failure notices before device startup.
         # Servo wake/settle completes before microphone or camera starts. Keep
         # tuple indexing stable for core composition; only lifecycle order changes.
@@ -175,8 +180,8 @@ class App:
         if self.robot:
             self.robot.on_startup = self.startup_audio.motion_started
             self.robot.on_shutdown = self.startup_audio.shutdown_started   # Power-down clip over the park.
-        started = [p for p in self.live_components if p not in (tts,sink,self.cloner,turn,voice_check,room_sounds)]
-        for checker in (turn, voice_check, room_sounds):
+        started = [p for p in self.live_components if p not in (tts,sink,self.cloner,turn,voice_check,room_sounds,detector)]
+        for checker in (turn, voice_check, room_sounds, detector):
             if checker:
                 started.insert(started.index(mic), checker)
         if self.cloner:
@@ -212,7 +217,7 @@ class App:
         #   watches through it. His visor is shut over it until the ready moment either way.
         lit = self.leds or self.startup_audio   # The last thing before the body.
         beside = (
-            Alongside(present(self.cloner, asr, vad, encoder, brain, turn, voice_check, room_sounds, keywords,
+            Alongside(present(self.cloner, asr, vad, encoder, brain, turn, voice_check, room_sounds, detector, keywords,
                               agency_planner, locator, self.early), after=self.startup_audio, before=mic),
             Alongside(present(public, weather, web, house, music, self.voice_clones, reflector), after=self.startup_audio),
             Alongside(present(self.robot), after=lit),
@@ -244,6 +249,9 @@ class App:
             voice = self.paths.root / "models/campplus.onnx"
             if voice.resolve() != voice or not voice.is_file():
                 missing.append("voice_model_file")
+            laughter = self.paths.root / LAUGHTER_MODEL
+            if self.settings.spontaneous_laughter_enabled and (laughter.resolve() != laughter or not laughter.is_file()):
+                missing.append("laughter_model_file")
             if self.settings.smart_turn_enabled and not (self.paths.root / TURN_MODEL).is_file():
                 missing.append("turn_model_file")
             if ((self.settings.voice_check_enabled or self.settings.room_sounds_enabled)
@@ -634,6 +642,10 @@ class App:
                 session.canned = self.startup_audio.speech   # Saved lines, such as the out-of-credit notices.
                 session.saved_reaction = self.startup_audio.reaction   # Reactions said before play from disk.
                 session.reviewed_laughs = self.startup_audio.reviewed_laughs
+                if 'laughter' in active:
+                    from .laughter import LaughExchange
+                    state.laughter = LaughExchange(next(p for p in optional if p.capability.name == 'laughter'), trace)
+                    session.ranked_laugh = self.startup_audio.ranked_laugh
                 session.model_switch = self.model_switch
                 if self.robot and camera:
                     from .gaze import FaceTurns, SpeakerAim, TrackNames, aiming_faces, reply_choice, framing_pitch

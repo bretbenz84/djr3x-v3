@@ -1327,6 +1327,12 @@ class OpenAIBrain(HTTPProvider):
                 voice += (' You have already conceded or apologized this conversation (right_now.conversation.concessions). '
                           'No "You\'re right", "Sorry", "Fair", "I should\'ve" or "My mistake" anywhere in this reply: state the '
                           'fix or carry on, ideally with a comeback.')
+            if snapshot.context.get('shared_laughter'):
+                voice += self._prompt('shared_laughter', (
+                    ' For a joke or playful line where you would join in if someone laughs, use respond_with_intent '
+                    'or respond_with_gesture with if_they_laugh set to laugh_along, or chuckle_once for a light touch. '
+                    'Keep it private. Otherwise leave it null. In recent_laughter you already joined in. '
+                    'It tells you neither who laughed nor why. Never save it or count it as feedback on a bit.'))
             if can_react and snapshot.context.get('reviewed_laughs'):
                 voice += self._prompt('laugh_choices', (
                     ' For react alone, choose by what you feel and who you are sharing it with. '
@@ -1404,6 +1410,7 @@ class OpenAIBrain(HTTPProvider):
             # A Jeopardy game is on (owner, October 26): how to host it rides last, follow-ups included.
             at = payload['input'].index(images_message) if images_message in payload['input'] else len(payload['input'])
             payload['input'].insert(at, {'role':'developer','content':game})
+        from ..semantics import reply_tools, grounded_tools
         offered = None
         if snapshot.tools_enabled and (not snapshot.continuation or snapshot.context.get('inspection_description_allowed') or snapshot.context.get('photo_inspection')
                                        or snapshot.context.get('introduced_with_message')):
@@ -1411,10 +1418,9 @@ class OpenAIBrain(HTTPProvider):
             # persona. Per-turn identifier enums in the transmitted tools left every call
             # uncached. Send the byte-identical static list, restrict the offered subset
             # with allowed_tools, and apply the snapshot's identifier grounding on return.
-            from ..semantics import TOOLS, grounded_tools
             offered = grounded_tools(snapshot.context)
             teach = snapshot.context.get('photo_inspection',{}).get('intent')=='teach'
-            payload.update(tools=list(TOOLS), parallel_tool_calls=False,
+            payload.update(tools=list(reply_tools(snapshot.context)), parallel_tool_calls=False,
                 tool_choice={'type':'allowed_tools','mode':'required' if teach or (snapshot.context.get('agency_step') and not snapshot.continuation) or (snapshot.context.get('participation',{}).get('silent_until_released') and not snapshot.continuation
                                                     and not snapshot.context.get('initiative_changed')) else 'auto',
                              'tools':[{'type':'function','name':d['name']} for d in offered]} if offered else 'none')
@@ -1422,8 +1428,7 @@ class OpenAIBrain(HTTPProvider):
             # October 23 (1e626e07): continuations without tools had a different first block, so none of the
             # turn's ~37k-token prefix was reused (0 cached on every tool-result continuation). The same
             # static tools go with every reply request; tool_choice none offers nothing.
-            from ..semantics import TOOLS
-            payload.update(tools=list(TOOLS), parallel_tool_calls=False, tool_choice='none')
+            payload.update(tools=list(reply_tools(snapshot.context)), parallel_tool_calls=False, tool_choice='none')
         yield from self._stream_response(payload, snapshot, cancel, offered)
 
     def _stream_response(self, payload, snapshot, cancel, offered=None):
