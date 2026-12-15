@@ -1316,8 +1316,33 @@ class Session:
         return Performance(text, Gesture(request_id + ':expression', expression, 'unfocused', 'normal',
                                          self.trace.clock() + 30), 'with_speech', valid, lambda: None)
 
+    def _room_laugh_rank(self, burst, turn_id, cancel):
+        """One reply choice about an anonymous sound. No user turn or other actions."""
+        from .semantics import validate
+        from .laughter import TAGS
+        context = {'trigger': 'room_laughter', 'room_laughter': {
+            'seconds': round(burst.duration, 2), 'intensity': burst.score}}
+        snapshot = Snapshot(self.session_id, turn_id, self.revision, self.history_messages(),
+                            context=context, tools_enabled=True)
+        self.trace.emit('model_request', turn_id=turn_id, primary_calls=1, purpose='room_laughter',
+                        image_count=0, image_bytes=0, context_messages=len(snapshot.messages))
+        result = list(self.brain.reply(snapshot, cancel))
+        cancel.check()
+        if len(result) != 1 or not isinstance(result[0], ToolCall):
+            raise ValueError('ExpectedLaughDecision')
+        call = result[0]
+        if call.name == 'remain_silent':
+            return None
+        if call.name != 'react':
+            raise ValueError('UnexpectedLaughTool')
+        validate(call.name, call.arguments)
+        ranks = [i for i, tag in enumerate(TAGS) if call.arguments['phrase'] == '[' + tag + ']']
+        if not ranks:
+            raise ValueError('ExpectedWordlessLaugh')
+        return min(ranks, key=lambda i: abs(i - burst.rank))
+
     def answer_laugh(self, burst, available):
-        """Run one previously chosen wordless reply on the conversation worker."""
+        """Play a preauthorized reply or ask the conversation owner about a new laugh."""
         exchange = self.state.laughter
         if not self._processing.acquire(blocking=False):
             return
@@ -1334,6 +1359,22 @@ class Session:
                 cancel.guard = available
                 cancel.committed = lambda: said.first_audio_at is not None
                 rank = min(4, burst.rank) if exchange.choice == 'chuckle_once' else burst.rank
+            if exchange.choice == 'ask':
+                turn_id = exchange.turn_id
+                try:
+                    rank = self._room_laugh_rank(burst, turn_id, cancel)
+                except Cancelled:
+                    raise
+                except Exception as exc:
+                    self.trace.emit('provider_failed', capability='laugh_decision', error_type=type(exc).__name__)
+                    exchange.end('decision_failed')
+                    return
+                self.trace.emit('laugh_decision', turn_id=turn_id, capture_id=exchange.review_capture_id,
+                                choice='silent' if rank is None else 'join')
+                if rank is None:
+                    exchange.end('no_laugh_chosen')
+                    return
+            cancel.check()
             take = self.ranked_laugh(rank)
             if not take:
                 exchange.end('take_unavailable')
@@ -1840,7 +1881,10 @@ class Session:
                     self.trace.emit("turn_rejected", capture_id=source_id, reason="stale")
                     delivery.status = "rejected"
                     return delivery
-                if self.ranked_laugh and self.state.laughter and not planning_only:
+                # A rejected sound (often a motor transcribed as "Okay.") has
+                # no conversational floor and cannot cancel the joke's invitation.
+                if (self.ranked_laugh and self.state.laughter and not planning_only
+                        and (opportunity or (transcript.trusted and transcript.text.strip() and not capture.echo_risk))):
                     self.state.laughter.end('next_turn')
                 self._cancel = cancel
                 self._delivery = delivery

@@ -127,6 +127,14 @@ class PromptCopyTests(unittest.TestCase):
         list(made._reply_once(Snapshot('s', 't', 0, HEARD, context=context, tools_enabled=True), Cancellation()))
         return json.dumps(captured['payload'], ensure_ascii=False)
 
+    def test_anonymous_laughter_offers_only_a_reaction_or_silence(self):
+        for brain in (OpenAIBrain, ClaudeBrain):
+            ctx = {'trigger':'room_laughter', 'room_laughter':{'seconds':1.2, 'intensity':60}}
+            request = json.loads(self.payload(brain('key'), ctx))
+            self.assertEqual({t['name'] for t in request['tool_choice']['tools']}, {'remain_silent', 'react'})
+            self.assertIn('room_laughter', str(request['input']))
+            self.assertIn('[laughs hard]', request['input'][-1]['content'])
+
     def test_conditional_laugh_is_in_both_requests_only_when_available(self):
         for brain in (OpenAIBrain, ClaudeBrain):
             ctx = {'source_turn_id': 't', 'conversation_intent': {'revision': 0}}

@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .capture import BeamGain, Endpoint
 from .contracts import Cancellation, Cancelled, Capture, ProviderFailure
+from .laughter import possible_laugh
 from .thermal import ThermalGauge, name as thermal_name
 from .session import is_collision_warning, is_quiet_command, is_stop_command, stop_heard_over
 
@@ -535,7 +536,7 @@ class VoiceRuntime:
                             if self.laughter.duplicate(part, transcript):
                                 self.trace.emit('laugh_duplicate', capture_id=part.capture_id)
                                 continue
-                            if transcript.trusted and transcript.text.strip():
+                            if transcript.trusted and transcript.text.strip() and not possible_laugh(part, transcript):
                                 self.laughter.end('words')
                         if self.robot and transcript.trusted and transcript.text.strip() and not cued and not guarded:
                             # Show he heard it while the reply is still being thought of.
@@ -560,15 +561,49 @@ class VoiceRuntime:
                 if not words: self.words_settled(capture.capture_id)
                 self.asr_busy.clear()
 
+    def _laugh_safe(self):
+        return (not self.stop.is_set() and not self.guarding() and not self.counting_down()
+                and not self._music_playing() and not (self.music and self.music.audible)
+                and not (self.drive and self.drive.moving.is_set()) and self.session.state.can_laugh())
+
+    def review_laugh(self, capture, transcript, revision):
+        """A nonverbal sound can fail the speech checks. Never promote it to trusted speech."""
+        exchange = self.laughter
+        if not exchange or not possible_laugh(capture, transcript):
+            return False
+        output = self.session.output
+
+        def free():
+            return (revision == self.session.revision and self._laugh_safe()
+                    and not self.words_on_the_way() and not self.speech_in_flight())
+
+        reason = None
+        if not free():
+            reason = 'unavailable'
+        elif output.echo_risk() or capture.started_at < output.echo_until:
+            reason = 'playback_risk'
+        elif self.trace.clock() - capture.speech_ended_at > 1.4:
+            reason = 'stale'
+        if reason:
+            self.trace.emit('laugh_skipped', capture_id=capture.capture_id, reason=reason)
+            return False
+        burst = exchange.review(capture, revision, trusted=transcript.trusted)
+        if not burst:
+            return False
+        # The ordinary model may take longer than the preauthorized local response.
+        limit = 4. if exchange.choice == 'ask' else 1.4
+        def available():
+            return free() and self.trace.clock() - burst.end <= limit
+        self.session.answer_laugh(burst, available)
+        if exchange.choice == 'ask' and exchange.window:
+            exchange.end('unavailable')
+        return True
+
     def laugh_tick(self):
         exchange = self.laughter
         if not exchange or not exchange.window:
             return False
-        def safe():
-            return (not self.stop.is_set() and not self.guarding() and not self.counting_down()
-                    and not self._music_playing() and not (self.music and self.music.audible)
-                    and not (self.drive and self.drive.moving.is_set()))
-        if not safe() or not self.session.state.can_laugh():
+        if not self._laugh_safe():
             exchange.end('unavailable')
             return False
         burst = exchange.candidate(self.trace.clock())
@@ -578,7 +613,7 @@ class VoiceRuntime:
         def available():
             # Never take the floor from queued words. A VAD-positive burst can be
             # laughter if the independent acoustic evidence covers all its speech.
-            if (not safe() or self.trace.clock()-burst.end > 1.4 or self.words_on_the_way()
+            if (not self._laugh_safe() or self.trace.clock()-burst.end > 1.4 or self.words_on_the_way()
                     or self.asr_busy.is_set() or not self.turns.empty() or not self.captures.empty()
                     or self.waiting_turns):
                 return False
@@ -609,6 +644,8 @@ class VoiceRuntime:
                 continue
             self.words_settled(capture.capture_id)
             if self.guarding() and self.sentry.hear(capture, transcript, perceived):
+                continue
+            if self.review_laugh(capture, transcript, revision):
                 continue
             delivery = self.session.process_turn(capture, transcript, revision,
                 observation=perceived.voice if perceived else None, faces=perceived.faces if perceived else (),

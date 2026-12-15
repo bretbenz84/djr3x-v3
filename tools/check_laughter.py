@@ -7,6 +7,7 @@ import time
 
 from r3x.adapters.laughter import LaughDetector, MODEL_FILE
 from r3x.capture import Frame
+from r3x.contracts import Capture
 from r3x.laughter import LaughExchange
 from r3x.laughs import ASSETS, read_pcm
 from r3x.settings import ScratchPaths
@@ -21,6 +22,10 @@ class Measurements:
         if event == 'laugh_inference':
             self.times.append(fields['seconds'] * 1000)
             self.peak = max(self.peak, fields['score'])
+
+    @staticmethod
+    def clock():
+        return 10.  # Simulated end of the independent capture below.
 
 
 def replay(exchange, pcm, at):
@@ -73,6 +78,14 @@ def main():
             if burst and not pcm:
                 raise RuntimeError('False response to silence')
             detected += int(bool(burst))
+            # No preceding joke. Include the same quiet tail as an early speech endpoint.
+            audio = (pcm or bytes(64000)) + bytes(7168)
+            capture = Capture(number, 'offline', audio, 10.-len(audio)/32000, 9.776, 10.)
+            separate = LaughExchange(detector, Measurements())
+            reviewed = separate.review(capture, 0, trusted=False)
+            print('          independent capture:', 'offer a decision' if reviewed else 'no candidate')
+            if bool(reviewed) != bool(pcm):
+                raise RuntimeError('Unexpected captured laughter result on ' + number)
         if not detected:
             raise RuntimeError('No laughter detected on shipped clips')
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss

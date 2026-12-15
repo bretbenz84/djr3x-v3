@@ -663,6 +663,8 @@ def reply_tools(context):
 def grounded_tools(context):
     """Constrain identifier syntax to the current snapshot, independently revalidated on apply."""
     import copy
+    if context.get('trigger') == 'room_laughter':
+        return [tool for tool in TOOLS if tool['name'] in ('react', 'remain_silent')]
     if context.get('sentry'):
         return []   # Speaking for the guard (sentry mode): words only, no tool.
     if context.get('jeopardy'):

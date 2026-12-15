@@ -56,8 +56,8 @@ running.
   "forget about that" drops one. (Software complete December 12; not yet run on the robot.)
 - When Rex notes that a joke landed, he can bring it back as a running gag with that person.
 - With [shared laughter](docs/SPONTANEOUS_LAUGHTER.md) enabled, Rex can join in when someone laughs
-  after a playful reply or laughs back at his own laugh. He can match a growing laugh using saved recordings. The
-  robot listening test is pending.
+  after a playful reply or laughs back at his own laugh. When he hears laughter on its own,
+  he can decide whether to join in. He uses saved recordings. Live tuning is still pending.
 
 ### Have a mind of his own
 - When nobody needs him, he picks something to do: catch up with someone he knows, get to know a

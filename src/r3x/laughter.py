@@ -2,14 +2,15 @@
 from collections import deque
 from dataclasses import dataclass
 from threading import RLock
+from uuid import uuid4
 
 
 @dataclass(frozen=True)
 class Reading:
     epoch: int
     end: float
-    scores: tuple[float, ...]   # Seven 160 ms bins, last bin clipped at 1 s.
-    levels: tuple[float, ...]   # Twenty 50 ms RMS levels, dBFS.
+    scores: tuple[float, ...]   # 160 ms bins, up to 24.
+    levels: tuple[float, ...]   # 50 ms RMS levels, dBFS.
     seconds: float
 
 
@@ -79,12 +80,49 @@ def measure(epoch, samples, floor, confidence, prior=None):
 
 
 def marker(text: str) -> bool:
-    # Never a positive trigger. Only reconcile a fully covered capture with
-    # acoustic evidence. A single "ha", real words and commands all survive.
+    # Only a hint to check the audio. A single "ha", real words and commands all survive.
     parts = text.casefold().replace(',', ' ').strip(' .!?').split()
     return (parts in ([], ['[laughter]'], ['[laughs]'], ['(laughter)']) or
             2 <= len(parts) <= 12 and all(p in ('ha', 'haha', 'hahaha') for p in parts) or
             parts in (['haha'], ['hahaha'], ['hahahaha']))
+
+
+def possible_laugh(capture, transcript):
+    """Ask for an acoustic check, never authorize a reply from words."""
+    return (bool(transcript.text.strip(' .!?')) and marker(transcript.text)
+            and marker(transcript.heard_as or '') and not capture.echo_risk
+            and not capture.overlap and not capture.truncated and not capture.wheels_risk
+            and not capture.channel and not capture.parent_capture_id
+            and capture.sample_rate == 16000 and capture.ended_by != 'playback_boundary')
+
+
+def active_bins(reading, after, floor):
+    origin = reading.end - len(reading.levels) * .05
+    for i, score in enumerate(reading.scores):
+        if score < .85:
+            continue
+        start = max(after, origin + i*.16)
+        end = min(reading.end, origin + (i+1)*.16)
+        for j, level in enumerate(reading.levels):
+            center = origin + .025 + j*.05
+            if start <= center < end and level > floor+7:
+                yield start, end, score, round(center*20-.5), level
+
+
+def covers(observed, intervals):
+    """Every voiced interval needs independent high-confidence coverage."""
+    if not intervals:
+        return False
+    spans = sorted((a-.08, b+.08) for a,b in observed)
+    for start, end in intervals:
+        if end <= start:
+            return False
+        for a,b in spans:
+            if a <= start < b:
+                start = b
+        if start < end:
+            return False
+    return True
 
 
 class LaughExchange:
@@ -100,6 +138,7 @@ class LaughExchange:
         self.history = []
         self.samples = {}
         self.failed = False
+        self.last_review = float("-inf")
 
     def arm(self, choice, turn_id, revision, at):
         with self.lock:
@@ -128,6 +167,7 @@ class LaughExchange:
                 self.playing.event.set()
                 self.playing = None
             if reason in ('stop', 'gap'):
+                self.epoch += 1
                 self.observed.clear()
                 self.summary = None
 
@@ -144,22 +184,61 @@ class LaughExchange:
             if quiet and not self.samples:
                 self.floor = max(-76., min(-45., quiet[len(quiet)//4]))
             return
-        for i, score in enumerate(r.scores):
-            if score < .85:
-                continue
-            start = max(after, r.end-1+i*.16)
-            end = min(r.end, r.end-1+(i+1)*.16)
-            if start >= end:
-                continue
-            active = False
-            for j, level in enumerate(r.levels):
-                center = r.end-.975+j*.05
-                if start <= center < end and level > self.floor+7:
-                    self.samples[round(center*20-.5)] = level
-                    self.confidence = max(self.confidence, score)
-                    active = True
-            if active and score >= .95:
+        for start, end, score, tick, level in active_bins(r, after, self.floor):
+            self.samples[tick] = level
+            self.confidence = max(self.confidence, score)
+            if score >= .95 and (not self.observed or self.observed[-1] != (start, end)):
                 self.observed.append((start, end))
+
+    def review(self, capture, revision, *, trusted):
+        """One bounded pass over a laugh-only capture on the turn worker, never the ASR thread."""
+        with self.lock:
+            epoch, window = self.epoch, self.window
+            if self.failed or self.playing or capture.ended_at <= self.last_review:
+                return None
+            self.last_review = capture.ended_at
+        # Preserve the end of a long laugh. Align to 50 ms and pad short input on the left.
+        pcm = capture.pcm[-128000:]
+        size = max(32000, ((len(pcm)+1599)//1600)*1600)
+        try:
+            reading = self.detector.analyze(epoch, capture.ended_at, pcm.rjust(size, b'\0'))
+        except Exception as exc:
+            self.trace.emit('provider_failed', capability='laughter_capture', error_type=type(exc).__name__)
+            return None
+        samples = {}
+        peak = 0.
+        spans = set()
+        for start, end, score, tick, level in active_bins(reading, capture.started_at, -65.):
+            if score >= .95:
+                spans.add((start, end))
+            samples[tick] = level
+            peak = max(score, peak)
+        self.trace.emit('laugh_review', capture_id=capture.capture_id, score=round(max(reading.scores), 4),
+                        active=len(samples)*.05, seconds=reading.seconds, armed=bool(window))
+        if trusted and not covers(spans, [(capture.started_at+a, capture.started_at+b)
+                                          for a,b in capture.voiced_intervals]):
+            self.trace.emit('laugh_skipped', capture_id=capture.capture_id, reason='incomplete_coverage')
+            return None
+        with self.lock:
+            if epoch != self.epoch or window != self.window or self.playing or self.failed:
+                return None
+            if len(samples) < 3 or self.trace.clock() - (max(samples)+1)/20 > 1.4:
+                self.trace.emit('laugh_skipped', capture_id=capture.capture_id,
+                                reason='weak_evidence' if len(samples) < 3 else 'stale')
+                return None
+            if window and (self.revision != revision or min(samples)/20 < window[1]):
+                return None
+            if window and (min(samples)/20 > window[1]+4 or self.trace.clock() > window[2]):
+                self.end('expired')
+            if not self.window:
+                # An independent laugh must earn a conversational decision. No
+                # permission to play or rearm is inherited from an earlier line.
+                self.review_capture_id = capture.capture_id
+                self.turn_id, self.revision, self.choice = uuid4().hex, revision, 'ask'
+                self.history = []
+                self.deadline = capture.ended_at + 20
+                self._open(capture.started_at)
+            return measure(self.epoch, samples, -65., peak, self.history[-1][0] if self.history else None)
 
     def _drain(self):
         while self.window and self.detector.results:
@@ -169,18 +248,7 @@ class LaughExchange:
         """Absolute voiced times only. Require evidence throughout, not just at onset."""
         with self.lock:
             self._drain()
-            if not intervals:
-                return False
-            spans = sorted((a-.08, b+.08) for a,b in self.observed)
-            for start, end in intervals:
-                if end <= start:
-                    return False
-                for a,b in spans:
-                    if a <= start < b:
-                        start = b
-                if start < end:
-                    return False
-            return True
+            return covers(self.observed, intervals)
 
     def duplicate(self, capture, transcript):
         return (not capture.overlap and not capture.truncated and not capture.echo_risk
@@ -243,7 +311,8 @@ class LaughExchange:
             self.summary = (at, {'source_turn': self.turn_id, 'room_laughter': [
                 {'started_at': b.start, 'ended_at': b.end, 'intensity': b.score, 'rex_played': t}
                 for b,t in self.history]})
-            if self.choice == 'laugh_along' and len(self.history) < 4 and at < self.deadline:
+            if self.choice in ('laugh_along', 'ask') and len(self.history) < 4 and at < self.deadline:
+                self.choice = 'laugh_along'
                 self._open(at)
             else:
                 self.trace.emit('laugh_end', reason='completed', turn_id=self.turn_id, rounds=len(self.history))

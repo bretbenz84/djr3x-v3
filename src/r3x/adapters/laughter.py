@@ -17,7 +17,7 @@ SHA256 = 'fa6445a9738c66b319d36b716d860b21703fba1fe41e1137e82ca288b04cb74f'
 class LaughDetector:
     def __init__(self, path: Path):
         self.path = path
-        self.capability = Capability('laughter', 'Zencastr', 'local reactions after a playful line',
+        self.capability = Capability('laughter', 'Zencastr', 'shared laughter and captured room laughs',
             'laughter-detection:' + REVISION[:12], ('onnxruntime', 'numpy'),
             (str(path), 'CPU:2 threads'), required=False)
         self.session = None
@@ -52,13 +52,16 @@ class LaughDetector:
         import numpy as np
         began = time.monotonic()
         wave = np.zeros((1, 64000), dtype=np.float32)
-        wave[0, :16000] = np.frombuffer(pcm, '<i2') / 32768.
+        n = len(pcm) // 2
+        if n < 16000 or n > 64000 or n % 800:
+            raise ProviderFailure('InvalidLaughterWindow')
+        wave[0, :n] = np.frombuffer(pcm, '<i2') / 32768.
         scores, valid = self.session.run(['frame_probs', 'frame_mask'],
-            {'waveform': wave, 'n_valid': np.array([16000], dtype=np.int64)})
+            {'waveform': wave, 'n_valid': np.array([n], dtype=np.int64)})
         bins = scores[valid]
-        if bins.size != 7 or not np.all((bins >= 0) & (bins <= 1)):
+        if bins.size != min(24, (n + 2559) // 2560) or not np.all((bins >= 0) & (bins <= 1)):
             raise ProviderFailure('InvalidLaughterScores')
-        levels = 10*np.log10(1e-10 + np.mean(wave[0, :16000].reshape(20, 800)**2, axis=1))
+        levels = 10*np.log10(1e-10 + np.mean(wave[0, :n].reshape(-1, 800)**2, axis=1))
         return Reading(epoch, end, tuple(map(float, bins)), tuple(map(float, levels)), time.monotonic()-began)
 
     def gap(self):

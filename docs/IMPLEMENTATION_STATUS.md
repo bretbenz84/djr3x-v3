@@ -6,6 +6,14 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Captured laughter — December 15
+
+[Shared laughter](SPONTANEOUS_LAUGHTER.md#captured-laughter-during-conversation) now survives
+a noise capture rejected as speech. A laugh-only transcript can prompt a local acoustic check
+outside the invitation window. The conversation model decides whether to join a confirmed
+independent laugh. All 67 focused blocked-I/O checks passed. The M2 detected four shipped
+clips and rejected silence offline. Real human laughter and audible output need a live test.
+
 ## Conversational arm movement — December 15
 
 [Talking and idle](SERVO_INTEGRATION.md#december-15--arms-during-conversation)

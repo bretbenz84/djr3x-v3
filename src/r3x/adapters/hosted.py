@@ -1198,6 +1198,12 @@ class OpenAIBrain(HTTPProvider):
             # Last, or just ahead of the images when they close the request.
             at = payload['input'].index(images_message) if images_message in payload['input'] else len(payload['input'])
             payload['input'].insert(at, {'role':'developer','content':voice})
+        if snapshot.context.get('trigger') == 'room_laughter':
+            payload['input'].append({'role': 'developer', 'content': self._prompt('room_laughter', (
+                'You just heard laughter in the room. You do not know who laughed or why. '
+                'If the moment feels shared and playful, join in with react using [chuckles], [laughs], '
+                '[laughs hard] or [laughs uncontrollably]. Otherwise use remain_silent, especially for '
+                'distress or a private conversation. No words.'))})
         if self.laughter_enabled and not snapshot.context.get('shared_laughter'):
             at = payload['input'].index(images_message) if images_message in payload['input'] else len(payload['input'])
             payload['input'].insert(at, {'role':'developer','content':'Leave if_they_laugh null this turn.'})

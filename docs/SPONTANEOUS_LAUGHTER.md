@@ -1,6 +1,7 @@
-# When someone laughs at Rex’s joke
+# When someone laughs with Rex
 
-December 14, 2026. Implemented for live conversation, off by default. The M2 robot listening test is pending.
+December 15, 2026. Implemented for live conversation, off by default. The M2 has run the detector
+on saved clips. Listening in the room after the December 15 repair remains unverified.
 
 ## Updating an existing robot
 
@@ -32,7 +33,8 @@ To turn it off, set the same entry to false and restart. No model download happe
 
 Ask Rex for a joke. Wait for the punchline, then give a small laugh. If he answers,
 laugh harder after his clip finishes, then ease off or start talking. Try silence on another
-joke. No spoken command starts a match. Rex chooses whether the joke invites one.
+joke. Also try a longer laugh during a playful exchange without asking for a joke. Try laughing
+followed by actual words. Rex should give the words priority. A laugh does not guarantee a reply.
 
 To follow the latest session from another terminal while Rex is awake, run
 
@@ -41,7 +43,7 @@ tail -n 100 -f "$(ls -t local/sessions/*.jsonl | head -1)" | grep --line-buffere
 ```
 
 - `laugh_armed` means Rex chose a conditional response and finished the line. Without that
-  event, silence tells you nothing about the detector.
+  event, only the separate captured-laugh check described below can notice laughter.
 - `laugh_inference` shows peak probability, inference seconds and skipped jobs.
 - `laugh_selected` shows onset and end on the session clock, active seconds, dBFS,
   pulse count, intensity, requested step and selected recording. `laugh_delivered` confirms
@@ -49,7 +51,37 @@ tail -n 100 -f "$(ls -t local/sessions/*.jsonl | head -1)" | grep --line-buffere
 - `laugh_duplicate` means the same sound also reached speech recognition.
   `laugh_end` explains why the exchange closed.
 
-## How it works
+- For a captured laugh, compare `laugh_review` (peak score and active duration), `laugh_skipped`
+  (reason), and `laugh_decision` (join or silent). A missing take ends with `take_unavailable`.
+  Check `laugh_selected` and `laugh_delivered` separately. A playback receipt cannot establish
+  what someone in the room heard.
+
+## Captured laughter during conversation
+
+In the December 15 run a brief untrusted “Okay.” closed a joke's invitation about two seconds
+after the punchline. Rejected sounds now leave it open. A trusted turn still closes it.
+In two runs five laugh-only transcripts were rejected as speech. A laugh can now be checked
+as a sound even when the voice or motion checks reject it as speech.
+
+When ASR returns just a laughter marker such as “Ha ha ha ha ha”, the conversation worker
+can run one extra local detector pass over the last four seconds of that capture, padded to
+at least a second. No audio goes to the reply model. A marker alone never authorizes playback.
+The pass needs at least three active 50 ms frames at a detector score of 0.85 or higher.
+Trusted speech additionally needs 0.95 coverage of every voiced interval. Stop and mixed
+words keep the ordinary path. Echo risk, the playback tail, overlap, split captures, wheel
+noise, stale input and queued speech can rule out the check. No capture becomes trusted
+speech or speaker evidence through this path.
+
+During an invitation, fresh confirmation can use the authorized response directly. Outside
+it, a confirmed sound gets one reply-model request with conversation history, anonymous
+duration and intensity. The only accepted response that can play is a wordless laugh via
+`react`. Silence, an invalid response, a new speaker or a late decision leave the speaker
+quiet. The initial evidence has to be fresh within 1.4 seconds. A new model choice has
+until four seconds after the last active sound to start playback. A completed laugh can
+continue locally. No always-on inference was added. Outside an invitation this path still
+depends on speech recognition producing a laugh-only marker.
+
+## Listening after a playful line
 
 The reply model may choose `if_they_laugh` in the same generation as an ordinary
 `respond_with_intent` or `respond_with_gesture` reply. Both hosted adapters offer it
@@ -68,7 +100,7 @@ with a 20-second limit on starting them. There is no second LLM or TTS request t
 [VoiceRuntime](../src/r3x/runtime.py) shares channel 0 with the [detector](../src/r3x/adapters/laughter.py)
 before speech VAD. The Flex AEC, keyword beam, Silero, Qwen3-ASR and sleep behavior stay in place.
 No second microphone or new audio recording. The optional CPU session warms once. The worker
-keeps about a second of frames and evaluates only during an open window, about every 256 ms,
+keeps about a second of frames and runs streaming checks only during an open window, about every 256 ms,
 with two CPU threads and one replaceable waiting job. It masks frames touching earlier playback
 and ones marked as echo risks. A laugh overlapping Rex needs fresh evidence after playback.
 Capture gaps invalidate the exchange. A detector failure leaves ordinary conversation available.
@@ -107,6 +139,14 @@ times, intensity and what Rex played. They identify nobody and carry no audio. T
 directly create a memory, update rapport or mark a joke as successful.
 
 ## Evidence and open questions
+
+December 15 repair. The M2 verified all 17 ranked clips against the local selection. Offline
+ONNX checks detected shipped takes 83, 90, 16 and 26 and rejected silence in both streaming
+and captured audio. Across 42 streaming windows the median was 189.1 ms and p95 was
+190.2 ms, peak process RSS 444 MiB, estimated CPU 147% of one core while active.
+The five full-capture checks took 187–189 ms each. With a scripted decision to join,
+clip 26 as input selected take 06 and delivered 2.56 seconds to a simulated sink.
+These are digital recordings. The original human laughs were not replayed.
 
 December 15. After a scripted standalone `react` laugh, a real detector replay of shipped
 clip 83 at 20%, 100% and 5% amplitude produced intensities 43, 63 and 26 through the

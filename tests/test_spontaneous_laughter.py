@@ -170,15 +170,145 @@ class Match(MemoryFixture):
         self.session.cancel()
         self.assertFalse(self.exchange.duplicate(part, Transcript('ha ha',0,True)))
 
-    def recognize(self, capture, text):
+    def recognize(self, capture, text, logprob=0.):
         from unittest.mock import patch
         runtime = self.runtime
-        runtime.asr = SimpleNamespace(transcribe=lambda part, cancel: Transcript(text, 0., True))
+        runtime.asr = SimpleNamespace(transcribe=lambda part, cancel: Transcript(text, logprob, True))
         runtime.enqueue(runtime.captures, (capture, self.session.revision), 'captures')
         with patch.object(runtime.stop, 'wait', side_effect=lambda timeout: runtime.stop.set()):
             runtime._asr_loop()
         runtime.stop.clear()
         self.assertFalse(any(r['event']=='provider_failed' for r in self.trace.rows))
+
+    def test_rejected_okay_does_not_close_the_window_before_a_real_laugh(self):
+        self.turn()
+        window = self.exchange.window
+        at = window[1]
+        self.trace.at = at + .5
+        noise = Capture('noise', 'live', bytes(12800), at+.01, at+.2, at+.41)
+        result = self.session.process_turn(noise, Transcript('Okay.', -.4, False, not_a_voice=True),
+                                           self.session.revision)
+        self.assertEqual(result.status, 'suppressed')
+        self.assertEqual(self.exchange.window, window)
+        self.burst()
+        self.assertTrue(self.runtime.laugh_tick())
+        self.assertEqual(len(self.played), 2)
+        self.assertEqual(len(self.requests), 1)
+
+    def captured_laugh(self, confidence=.99):
+        self.trace.at += 8.
+        at = self.trace.at
+        def analyze(epoch, end, pcm):
+            self.assertEqual(len(pcm), 72000)  # 2.24 s padded to 2.25, not just the last second.
+            return Reading(epoch, end, (.01,)*4+(confidence,)*8+(.01,)*3,
+                           (-85.,)*13+(-28.,)*25+(-85.,)*7, .2)
+        self.detector.analyze = analyze
+        return Capture(uuid4().hex, 'live', bytes(71680), at-2.24, at-.224, at,
+                       voiced_intervals=((.8,1.7),), motion_risk=True)
+
+    def test_long_laugh_rejected_as_speech_can_start_a_shared_laugh_without_identity(self):
+        def reply(snapshot, cancel):
+            self.requests.append(snapshot)
+            yield ToolCall('share', 'react', {'phrase':'[laughs hard]'})
+        self.session.brain = SimpleNamespace(reply=reply)
+        part = self.captured_laugh()
+        self.runtime.voice_check = SimpleNamespace(voice=lambda pcm: .01)
+        self.recognize(part, 'Ha ha ha ha ha.', -.25)
+        capture, text, revision, _ = self.runtime.turns.get_nowait()
+        self.runtime.words_settled(capture.capture_id)
+        self.assertFalse(text.trusted)
+        self.assertTrue(self.runtime.review_laugh(capture, text, revision))
+        self.assertEqual(len(self.requests), 1)
+        request = self.requests[0]
+        self.assertEqual(request.speaker, 'unresolved')
+        self.assertEqual(request.context['trigger'], 'room_laughter')
+        self.assertEqual({t['name'] for t in grounded_tools(request.context)}, {'react', 'remain_silent'})
+        self.assertFalse(self.session.history_messages())
+        self.assertEqual(len(self.played), 1)
+        self.assertEqual(self.exchange.history[0][1], 'laughs hard')
+        self.burst()
+        self.runtime.laugh_tick()
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(len(self.played), 2)
+
+    def test_only_acoustic_evidence_can_offer_a_laugh_and_silence_is_final(self):
+        def quiet(snapshot, cancel):
+            self.requests.append(snapshot)
+            yield ToolCall('skip', 'remain_silent', {'reason':'no_response_needed'})
+        self.session.brain = SimpleNamespace(reply=quiet)
+        text = Transcript('Haha.', -.4, False, not_a_voice=True)
+        check = lambda part, line=text: self.runtime.review_laugh(part, line, self.session.revision)
+        self.assertFalse(check(self.captured_laugh(.09)))
+        part = self.captured_laugh()
+        for flagged in ('echo_risk', 'overlap', 'truncated', 'wheels_risk'):
+            self.assertFalse(check(replace(part, **{flagged:True})))
+        self.assertFalse(check(part, replace(text, text='Ha ha, stop')))
+        self.assertFalse(check(part, replace(text, heard_as='wait')))
+        self.state.initiative.quiet = True
+        self.assertFalse(check(part))
+        self.state.initiative.quiet = False
+        self.assertFalse(self.requests)
+        self.assertTrue(check(part))
+        self.assertEqual(len(self.requests), 1)
+        self.assertFalse(self.exchange.window)
+        self.assertFalse(self.played)
+
+    def test_a_new_capture_can_rescue_a_missed_window_but_never_swallow_words(self):
+        self.turn()
+        original = self.exchange.window
+        text = Transcript('Ha ha.', -.2, True)
+        part = self.captured_laugh()
+        self.trace.at = original[1] + 3.
+        part = replace(part, started_at=self.trace.at-2.24, speech_ended_at=self.trace.at-.224,
+                       ended_at=self.trace.at)
+        self.assertTrue(self.runtime.review_laugh(part, text, self.session.revision))
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(len(self.played), 2)
+        self.exchange.end('words')
+        extra = replace(self.captured_laugh(), voiced_intervals=((.1,.4),(.8,1.7)))
+        self.assertFalse(self.runtime.review_laugh(extra, text, self.session.revision))
+        self.assertEqual(len(self.played), 2)
+
+    def test_expired_invitation_needs_a_new_decision_and_cannot_speak_words(self):
+        self.turn()
+        part = self.captured_laugh()
+        def words(snapshot, cancel):
+            self.requests.append(snapshot)
+            yield ToolCall('not-a-laugh', 'react', {'phrase':'Excellent!'})
+        self.session.brain = SimpleNamespace(reply=words)
+        self.assertTrue(self.runtime.review_laugh(part, Transcript('Haha.', -.5, False), self.session.revision))
+        self.assertEqual(self.requests[-1].context['trigger'], 'room_laughter')
+        self.assertEqual(len(self.played), 1)
+        self.assertFalse(self.exchange.window)
+        self.assertTrue(any(r.get('reason') == 'decision_failed' for r in self.trace.rows))
+
+    def test_echo_tail_and_capture_gap_cannot_start_a_laugh(self):
+        part = self.captured_laugh()
+        text = Transcript('Ha ha.', -.3, False)
+        self.session.output.echo_until = part.started_at + .1
+        self.assertFalse(self.runtime.review_laugh(part, text, self.session.revision))
+        part = self.captured_laugh()
+        analyze = self.detector.analyze
+        def gap(*args):
+            self.exchange.end('gap')
+            return analyze(*args)
+        self.detector.analyze = gap
+        self.assertFalse(self.runtime.review_laugh(part, text, self.session.revision))
+        self.assertFalse(self.played or self.requests or self.exchange.window)
+
+    def test_late_decision_or_new_speech_cannot_play_a_clip(self):
+        for delay in (True, False):
+            part = self.captured_laugh()
+            def late(snapshot, cancel):
+                if delay:
+                    self.trace.at += 5.
+                else:
+                    self.runtime.words_arriving('words')
+                yield ToolCall('share', 'react', {'phrase':'[laughs]'})
+            self.session.brain = SimpleNamespace(reply=late)
+            self.assertTrue(self.runtime.review_laugh(part, Transcript('Ha ha.', -.3, False), self.session.revision))
+            self.assertFalse(self.played)
+            self.assertFalse(self.exchange.window)
 
     def test_asr_before_and_after_playback_no_second_turn(self):
         self.turn()
