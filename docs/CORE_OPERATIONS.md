@@ -436,10 +436,11 @@ three actual hosted-model text-only cases passed on September 11, 2026.
 ## Conversational lulls and initiative control
 
 October 1 replacement: the shared Session maintains a persisted private character
-narrative and activity plan. `agency_planner_model` defaults to GPT-5.6 Terra; GPT-6 Luna
-handles immediate human replies and executes successive plan steps. A stronger call
-occurs only for plan creation/revision. Hosted checks exercise actual models with
-fictional evidence and simulated playback; real-room acceptance remains pending.
+narrative and activity plan. Since December 15, OpenAI uses `agency_planner_model`
+(default GPT-5.6 Terra) for planning and for each lull, ambient or reconsideration
+request on standard service. GPT-6 Luna handles direct replies and arrival greetings
+on the configured reply tier. Lull execution still starts when due and yields to speech.
+Check cost, timing and relevance in a live run. Claude routing is unchanged.
 
 `proactive_lull_seconds` is the lull floor (default 5.0, valid 3–120). Private
 preparation begins after two quiet seconds without consuming a speech opportunity;

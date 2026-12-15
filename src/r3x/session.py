@@ -688,15 +688,13 @@ class Session:
         except Exception as exc:
             self.trace.emit('state_finalize_failed', turn_id=turn_id, error_type=type(exc).__name__)
 
-    def _curiosity_followup(self, heard, context, calls, step, turn_id):
+    def _curiosity_followup(self, heard, context, calls, turn_id):
         """A question he was heard asking about something he did not know yet is spent for a while, and
-        stays open for their answer (owner, October 24). The topic is the one the reply tool or the plan
-        beat named; one that was not offered is traced and ignored."""
+        stays open for their answer (owner, October 24). Only the reply knows which question it asked.
+        A planned topic may have been replaced when the conversation moved on."""
         from . import curiosity
         topic = next((c.arguments.get('asked_about') for c in calls
                       if c.name in {'respond_with_intent', 'respond_with_gesture'} and c.arguments.get('asked_about')), None)
-        if topic is None and '?' in heard:
-            topic = (step or {}).get('curious_about')   # A planned question beat that was heard as a question.
         if not isinstance(topic, str) or self.state.frozen: return
         row = curiosity.offered(context.get('curiosity'), topic)
         if row is None:
@@ -4217,18 +4215,30 @@ class Session:
             if delivery.medium == 'audio' and delivery.first_audio_at is not None:
                 self.last_spoken_reply = {'turn_id':turn_id,'started_at':delivery.first_audio_at,
                                           'finished_at':self.trace.clock()}
+                if (self.state and context.get('shared_laughter') and len(calls) == 1
+                        and not setback[0] and not switched and delivery.status == 'completed'
+                        and delivery.completed_at is not None and not delivery.underruns and not question):
+                    # A deliberate wordless laugh can start the exchange too. Never infer
+                    # that invitation from a transcript, inline tag or nervous reaction.
+                    from .embodiment import reaction_sound
+                    from .laughter import TAGS
+                    from .output import plain_text
+                    call = calls[0]
+                    if (call.name == 'react' and not delivery.completed_text
+                            and delivery.completed_reaction in (*TAGS, 'laughs playfully')
+                            and delivery.completed_reaction == reaction_sound(call.arguments['phrase'])):
+                        laugh_choice = 'laugh_along'
+                    elif laugh_choice and (not delivery.completed_text or
+                            ' '.join(delivery.completed_text).split() != plain_text(call.arguments['text']).split()):
+                        laugh_choice = None
+                    if laugh_choice:
+                        with self._lock:
+                            if (self.revision == submitted_revision and not cancel.event.is_set()
+                                    and self.state.can_laugh()):
+                                self.state.laughter.arm(laugh_choice, turn_id, self.revision, delivery.completed_at)
                 if self.state and delivery.completed_text:
                     # What was actually heard, for the conversation clock in the picture of the present.
                     heard = ' '.join(delivery.completed_text)
-                    if (laugh_choice and not setback[0] and not switched and delivery.status == 'completed'
-                            and delivery.medium == 'audio' and delivery.first_audio_at is not None
-                            and delivery.completed_at is not None and not delivery.underruns and not question):
-                        from .output import plain_text
-                        with self._lock:
-                            if (self.revision == submitted_revision and not cancel.event.is_set()
-                                    and self.state.can_laugh() and len(calls) == 1
-                                    and heard.split() == plain_text(calls[0].arguments['text']).split()):
-                                self.state.laughter.arm(laugh_choice, turn_id, self.revision, delivery.completed_at)
                     self.state.present.rex_said(heard, self.trace.clock(), own_initiative=opportunity is not None,
                                                 answering=(context.get('speaker') or {}).get('speaker_id') or self._memory_subject,
                                                 started=delivery.first_audio_at)
@@ -4250,7 +4260,7 @@ class Session:
                         for callout_id, kind in used:
                             self.trace.emit('callout_heard', turn_id=turn_id, callout_id=callout_id, kind=kind)
                     if delivery.medium == 'audio' and delivery.status == 'completed' and not playing:
-                        self._curiosity_followup(heard, context, calls, agency_step, turn_id)
+                        self._curiosity_followup(heard, context, calls, turn_id)
             if self.state and (schedule_proposal is not None or invitation_proposal is not None):
                 with self._lock:
                     valid = (schedule_accepted and schedule_action_ok and not self.closed and not cancel.event.is_set()

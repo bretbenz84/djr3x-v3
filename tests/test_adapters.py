@@ -161,6 +161,24 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ProviderFailure,"ToolNotOffered"):call("inspect_view",{"direction":"current","question":"What is there?"})
         self.assertIsNone(call("recall",{"subject_id":None}).arguments["subject_id"])
 
+    def test_lulls_use_configured_standard_model_and_leave_fast_dialogue_alone(self):
+        from r3x.adapters.claude import reply_brain
+        from r3x.settings import Secrets, Settings
+        brain = reply_brain(Settings(agency_planner_model='gpt-6-terra', reply_service_tier='fast'),
+                            Secrets(openai_api_key='fixture'))
+        for trigger in ('conversation_lull', 'ambient', 'reconsideration', 'visual_arrival', None):
+            brain.client = Client(Response([{'type':'response.output_text.delta', 'delta':'Hey.'},
+                                            {'type':'response.completed'}]))
+            snapshot = Snapshot('s', 't', 0, (), context={'trigger':trigger} if trigger else {})
+            self.assertEqual(list(brain.reply(snapshot, Cancellation())), ['Hey.'])
+            self.assertEqual(len(brain.client.calls), 1)
+            payload = brain.client.calls[0][1]['json']
+            if trigger in ('visual_arrival', None):
+                self.assertEqual((payload['model'], payload['service_tier']), ('gpt-6-luna', 'fast'))
+            else:
+                self.assertEqual(payload['model'], 'gpt-6-terra')
+                self.assertNotIn('service_tier', payload)
+
     def test_openai_one_stream_preserves_text_and_checks_completion(self):
         response = Response([{"type":"response.output_text.delta", "delta":"Hello."}, {"type":"response.completed"}])
         brain = OpenAIBrain("synthetic-key")

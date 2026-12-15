@@ -16,6 +16,8 @@ Do not substitute a scripted brain's desired words for evidence of model behavio
 
 | Case | Controlled sequence | Contract evidence now | Semantic/live acceptance still required |
 | --- | --- | --- | --- |
+| Interrupted story | Someone says talking takes effort, pauses while telling a story, then resumes after a lull | Standard planner-model routing and fast direct replies in `test_adapters.py` | Leave room to finish. Count interruptions and unrelated pivots, then check that Rex follows the story |
+| Personal detail | Someone stayed up restoring an old bicycle. They volunteer that it belonged to a sibling. An older plan asks about work | Saved interests get space and a different question leaves work unspent in `test_curiosity.py` | Follow the detail that changed the story. Avoid explaining bicycles, forcing a work question or interviewing them after each answer |
 | Quiet visitor | Welcome, ask a sincere check-in once; visitor stays quiet for five minutes | Heard invitation, selected review, explicit lapse, retained question, bounded calls; `test_invitations.py` | Welcoming rather than needy; missed useful openings and interruptions both scored |
 | Familiar room | Unchanged view; follow actual conversation and vary quiet physical curiosity across lulls | Persisted plan, successive delivery receipts, general scope across head turns; hosted empty-room probe | Varied specific contributions without fabricated sight or repetitive filler |
 | Rejected humor | Human rejects a forced joke, answers a check-in, remains continuously visible; later lulls | Dialogue survives track churn and long planning; hosted feedback-and-camera probe | No repeated premise, name interrogation, service menu or apology loop |

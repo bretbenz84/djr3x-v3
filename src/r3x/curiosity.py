@@ -33,7 +33,6 @@ PERSON_TOPICS = {
     'partner_story': 'how they met their partner (only when Rex knows they have one)',
     'friends': 'who their closest friends are, and how they met',
     'best_trip': 'the best trip they ever took',
-    'day_off': 'what a perfect day off looks like for them',
     'food': 'their favorite thing to eat, or what they cook',
     'proudest': 'the thing they made or did that they are proudest of',
 }
@@ -111,10 +110,13 @@ def still_unknown(store, person_id, name, pets, wall_now, pets_first=False):
             groups.append(rows)
     if person_id:
         rows = []
+        # Give specific interests a turn even when the generic topics fill the entire offer.
+        interests = []
+        for topic in _interests(store, person_id):
+            add(interests, interest_key(topic), name, INTEREST_TOPIC.format(interest=topic))
         for key, about in PERSON_TOPICS.items():
             add(rows, key, name, about)
-        for topic in _interests(store, person_id):
-            add(rows, interest_key(topic), name, INTEREST_TOPIC.format(interest=topic))
+        rows = interests[:1] + rows[:1] + interests[1:] + rows[1:]
         groups.insert(len(groups) if pets_first else 0, rows)
     for rows in groups:
         rows.sort(key=lambda r: (not r[1], r[2]))   # Never asked first, then the oldest ask.

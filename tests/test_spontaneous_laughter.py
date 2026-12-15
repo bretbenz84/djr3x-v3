@@ -81,6 +81,28 @@ class Match(MemoryFixture):
         self.turn('And then?')
         self.assertIsNone(self.exchange.window)
 
+    def test_laughing_back_at_a_wordless_laugh_can_escalate(self):
+        self.session.brain = SimpleNamespace(reply=lambda *_: iter([
+            ToolCall('r', 'react', {'phrase': '[laughs]'})]))
+        self.assertEqual(self.turn('Hahaha.').status, 'completed')
+        self.assertTrue(self.exchange.window)
+        self.recognize(self.burst(-25.), 'Ha ha ha.')
+        self.assertTrue(self.runtime.turns.empty())
+        self.assertTrue(self.runtime.laugh_tick())
+        self.assertEqual(self.exchange.history[-1][1], 'laughs hard')
+        self.burst(-48.)
+        self.assertTrue(self.runtime.laugh_tick())
+        self.assertEqual(self.exchange.history[-1][1], 'chuckles')
+        self.assertEqual(len(self.played), 3)
+
+    def test_other_or_interrupted_reactions_do_not_invite_a_laugh(self):
+        for phrase in ('[sighs]', '[laughs]'):
+            self.interrupt = phrase == '[laughs]'
+            self.session.brain = SimpleNamespace(reply=lambda *_: iter([
+                ToolCall('r', 'react', {'phrase': phrase})]))
+            self.turn('Oh.')
+            self.assertIsNone(self.exchange.window)
+
     def test_completed_line_then_acoustic_only_replies_and_next_turn(self):
         self.assertEqual(self.turn().status, 'completed')
         self.assertTrue(self.requests[0].context['shared_laughter'])
@@ -177,6 +199,23 @@ class Match(MemoryFixture):
         self.runtime.laugh_tick()
         self.assertFalse(self.exchange.window)
         self.assertFalse(self.exchange.summary)
+
+    def test_expired_burst_does_not_steal_the_remaining_onset_window(self):
+        self.turn()
+        part = self.burst(-25.)
+        original = self.exchange.window
+        self.runtime.endpoint.intervals = [(part.started_at, part.ended_at)]
+        self.runtime.laugh_tick()
+        self.trace.at += 1.5
+        self.assertFalse(self.runtime.laugh_tick())
+        self.assertEqual(self.exchange.window, original)
+        self.assertEqual(len(self.played), 1)
+        self.runtime.endpoint.intervals = []
+        self.trace.at += 1.
+        self.detector.results.append(Reading(original[0], self.trace.at, (.999,)*4+(0.,)*3,
+                                             (-48.,)*12+(-80.,)*8, .05))
+        self.assertTrue(self.runtime.laugh_tick())
+        self.assertEqual(self.exchange.history[-1][1], 'chuckles')
 
     def test_stale_detector_work_expiry_gap_and_failure(self):
         self.turn()

@@ -63,7 +63,7 @@ before he speaks ([voice impressions](IMPERSONATION.md)).
    [improvement plan](IMPROVEMENT_PLAN.md)): after some seconds of quiet, once someone
    answers the previous beat, only if nobody answers it, or when an animal is in view; never
    inside the five-second lull floor. A beat whose moment never comes is let go without a
-   model call. Luna performs it with fresh context and the offered tool, adapting it to
+   model call. As of December 15 the OpenAI planner model performs lull beats with fresh context, adapting to
    whatever was just said, and after people have spoken may hold it once (`wait_for`).
 5. **Moving on when ignored** (owner, October 17; this replaced a 30/60-second quiet, which
    had replaced the October 3 easing ladder). Two of his spoken lines unanswered in a row end

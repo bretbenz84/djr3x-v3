@@ -13,9 +13,9 @@ unmeasured thresholds are distinguished below; the full robot is outside this bu
 | User requirement | Start independently in the new v3 repository and preserve knowledge from v2. |
 | User requirement | Delight, make people laugh and help improve their mood; emotional awareness guides sensitivity rather than automatic mood mirroring. |
 | User requirement | November 3: Rex sees what a face shows (V2's smile awareness): a smile at his line reaches his next line, in the first person, as one light touch. Never a speaker, identity or memory input ([details](docs/FACE_EXPRESSIONS.md)). |
-| User requirement | Develop proactive participation with the conversational core; one conversation owner selects replies and initiative. October 2 owner direction: people first (answer, then greet arrivals), then Rex pursues goals of his own instead of input-then-react. A stronger planner writes each goal; the cheaper model replies and performs beats. Shared arrivals/lulls, bounded conversational feedback and dated memory opportunities are implemented; live acceptance remains pending. |
+| User requirement | Develop proactive participation with the conversational core; one conversation owner selects replies and initiative. October 2 owner direction: people first (answer, then greet arrivals), then Rex pursues goals of his own instead of input-then-react. December 15 update for OpenAI. The planner model writes goals and performs lull beats. Luna handles direct replies and arrivals. Shared arrivals/lulls, bounded conversational feedback and dated memory opportunities are implemented; live acceptance remains pending. |
 | User requirement | At startup, greet a stable visible person before they have to speak; the model chooses the wording. Existing speech/quiet/freshness guards still apply. |
-| Working design | October 2: a persisted GOAL (catch up, get to know, investigate, entertain) is adopted from noticing someone or something, planned once in the background, steered by conversation and ended only by real reasons (beats used, its person gone, a redirection, a new arrival). Beats advance at eligible lulls (eight-second default); an unheard beat yields to people and is retried once. Ordinary replies keep one cheaper primary generation and never wait for planning. Replaces the October 1 step scripts, which live runs showed being discarded on every human turn. See [agency implementation](docs/AGENCY_IMPLEMENTATION_PLAN.md). Cadence on hardware is unaccepted. |
+| Working design | October 2: a persisted GOAL (catch up, get to know, investigate, entertain) is adopted from noticing someone or something, planned once in the background, steered by conversation and ended only by real reasons (beats used, its person gone, a redirection, a new arrival). Beats advance at eligible lulls (five-second default); an unheard beat yields to people and is retried once. Ordinary replies keep one cheaper primary generation and never wait for planning. Replaces the October 1 step scripts, which live runs showed being discarded on every human turn. See [agency implementation](docs/AGENCY_IMPLEMENTATION_PLAN.md). Cadence on hardware is unaccepted. |
 | User requirement | Learn voices through ordinary conversation and association; retain accepted original audio for later model migration. |
 | User requirement | Never use mouth-motion detection for speaker identity or enrollment. |
 | User requirement | Support one-to-three visible people, including a dev Mac with no directional audio. |
@@ -465,8 +465,8 @@ awaits live evaluation.
 
 October 2: [goal-based initiative](docs/AGENCY_IMPLEMENTATION_PLAN.md) replaces the
 October 1 step scripts. Terra plans a goal with six beat kinds (contribute, inspect, look,
-gesture, temporary pose, drive) from dialogue, saved facts and one camera frame; Luna
-performs beats through the same output owner. Presence is judged by identity and recent
+gesture, temporary pose, drive) from dialogue, saved facts and one camera frame. As of December 15 the configured OpenAI
+planner model also performs lull beats through the same output owner. Presence is judged by identity and recent
 speech, not face-track IDs. Private material waits for a real audience change (someone
 else recognized, or one more face), never for a renumbered track.
 Invitation review can end silently without treating time as an answer or rejection.

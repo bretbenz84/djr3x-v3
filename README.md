@@ -58,7 +58,7 @@ running.
   when something you say lines up with one, he brings it back as a joke. A joke of his that got a laugh can
   return as a running gag.
 - With [shared laughter](docs/SPONTANEOUS_LAUGHTER.md) enabled, Rex can join in when someone laughs
-  after a playful reply. He can chuckle once or match a growing laugh using saved recordings. The
+  after a playful reply or laughs back at his own laugh. He can match a growing laugh using saved recordings. The
   robot listening test is pending.
 
 ### Have a mind of his own
@@ -315,7 +315,8 @@ on its own. The program on the Mac does all of that and tells the model what is 
 4. The words go to ElevenLabs, and Rex speaks them while his mouth lights and head move.
 
 Most lines take one model request. When nobody is talking, a separate, occasional request plans
-what Rex might do next on his own.
+what Rex might do next on his own. With OpenAI, the configured planner model also writes the
+line when a lull arrives. Luna still handles direct replies and arrival greetings.
 
 ### Rex's tools
 

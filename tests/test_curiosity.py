@@ -84,7 +84,8 @@ class StillUnknownTests(CuriosityFixture):
         self.assertEqual(everything[0]['about'], 'Bret')
         wanted = {r['topic']: r['want_to_know'] for r in curiosity.still_unknown(self.store, bret, 'Bret', [], at)}
         self.assertIn('work', wanted)
-        # Only eight at a time; the interest story is among the person's topics once the first are asked.
+        self.assertEqual(rows[2]['topic'], curiosity.interest_key('Star Trek'))
+        self.assertIn(curiosity.interest_key('Star Trek'), wanted)
         for topic in list(curiosity.PERSON_TOPICS):
             with self.store.transaction() as conn:
                 curiosity.record(conn, {'topic': topic}, bret, at)
@@ -197,8 +198,9 @@ class PlannedQuestionTests(memory_tests.MemoryFixture):
                                  'curious_about': 'work'}
             return value
         self.planner.choose = plan
-        self.executor.choose = lambda snapshot, cancel: iter([say(
-            'So what do you actually do all day at work?' if snapshot.context.get('agency_step') else 'Hey, Bret.')])
+        self.executor.choose = lambda snapshot, cancel: iter([
+            say('So what do you actually do all day at work?', asked_about='work')
+            if snapshot.context.get('agency_step') else say('Hey, Bret.')])
         self.tick(100)                       # The greeting.
         self.tick(self.trace.at + 9)         # The goal: its first beat asks.
         subject = self.planner.requests[0]['subject']
@@ -208,6 +210,24 @@ class PlannedQuestionTests(memory_tests.MemoryFixture):
         beat = self.executor.snapshots[-1].context
         self.assertEqual(beat['agency_step']['curious_about'], 'work')
         self.assertEqual([r['topic'] for r in self.store.rows('SELECT topic FROM curiosity_asked')], ['work'])
+
+    def test_a_different_question_does_not_spend_the_planned_topic(self):
+        self.setup_owner()
+        person = self.enroll(name='Bret')
+        self.visible(person, 'bret', 100)
+        def plan(facts, cancel):
+            value = agency_tests.draft()
+            value['scope'] = 'audience'
+            value['steps'][0].update(kind='contribute', instruction='Ask about work.', curious_about='work')
+            return value
+        self.planner.choose = plan
+        self.executor.choose = lambda snapshot, cancel: iter([say(
+            'Which part kept you up?' if snapshot.context.get('agency_step') else 'Hey, Bret.')])
+        self.tick(100)
+        self.tick(self.trace.at + 9)
+        self.assertEqual(self.executor.snapshots[-1].context['agency_step']['curious_about'], 'work')
+        self.assertTrue(any(r.get('completed_text') == 'Which part kept you up?' for r in self.trace.rows))
+        self.assertFalse(self.store.rows('SELECT topic FROM curiosity_asked'))
 
     def test_a_beat_naming_its_topic_badly_is_rejected(self):
         from r3x.agency import AgencyPlan

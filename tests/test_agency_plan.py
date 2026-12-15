@@ -1019,7 +1019,7 @@ class PlannerAdapterTests(memory_tests.unittest.TestCase):
         self.assertEqual(pace['enum'],['slow','easy','normal',None])
         validate('set_robot_pose',{'poses':['look_left','look_at_people'],'look_after':None,'say_before':None,'text':None})
 
-    def test_cheaper_execution_requires_step_action_or_explicit_revision(self):
+    def test_lull_execution_requires_step_action_or_explicit_revision(self):
         from r3x.adapters.hosted import OpenAIBrain
         from tests.test_adapters import Client, Response
         from r3x.contracts import Snapshot, Cancellation
@@ -1032,6 +1032,6 @@ class PlannerAdapterTests(memory_tests.unittest.TestCase):
         result=list(brain.reply(Snapshot('s','t',0,(),context=context,tools_enabled=True),Cancellation()))
         self.assertEqual(result[0].name,'revise_agency_plan')
         payload=brain.client.calls[0][1]['json']
-        self.assertEqual(payload['model'],'gpt-6-luna')
+        self.assertEqual(payload['model'],'gpt-5.6-terra')
         self.assertEqual(payload['tool_choice']['mode'],'required')
         self.assertEqual({t['name'] for t in payload['tool_choice']['tools']},{'respond_with_intent','revise_agency_plan'})

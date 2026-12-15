@@ -54,7 +54,12 @@ tail -n 100 -f "$(ls -t local/sessions/*.jsonl | head -1)" | grep --line-buffere
 The reply model may choose `if_they_laugh` in the same generation as an ordinary
 `respond_with_intent` or `respond_with_gesture` reply. Both hosted adapters offer it
 when the capability and reviewed voice are available. The default is null. Plain text,
-an unsolicited initiative, an interrupted or unverified line and a laugh tag alone never arm it.
+an unsolicited initiative, an interrupted or unverified line and inline tags never arm it.
+Since December 15 a completed standalone `react` with chuckles, laughs, laughs hard,
+laughs uncontrollably or laughs playfully opens `laugh_along` under the same eligibility checks.
+A transcript alone cannot trigger playback. A burst over 1.4 seconds old is discarded. If
+there is still time for a fresh onset, `laugh_skipped` records the miss and listening continues
+until the original deadline. Speech and stop still take priority.
 `chuckle_once` permits one small answer. `laugh_along` permits up to four answers,
 with a 20-second limit on starting them. There is no second LLM or TTS request to laugh.
 
@@ -100,6 +105,12 @@ times, intensity and what Rex played. They identify nobody and carry no audio. T
 directly create a memory, update rapport or mark a joke as successful.
 
 ## Evidence and open questions
+
+December 15. After a scripted standalone `react` laugh, a real detector replay of shipped
+clip 83 at 20%, 100% and 5% amplitude produced intensities 43, 63 and 26 through the
+session. Simulated playback delivered a laugh, a hard laugh and a chuckle, with zero
+synthesis requests. This exercises the handoff and changing intensity. It excludes live
+capture, competing speech recognition and room noise.
 
 The owner preferred the 17-step standalone Mac experiment over four broad categories.
 The integrated offline check on the M5 Pro used the real ONNX model on silence and four

@@ -203,8 +203,19 @@ class LaughExchange:
                 return None
             burst = measure(epoch, self.samples, self.floor, self.confidence,
                             self.history[-1][0] if self.history else None)
-            if burst.start > after+4 or now-burst.end > 1.4:
+            if burst.start > after+4:
                 self.end('stale')
+                return None
+            if now-burst.end > 1.4:
+                # A short early sound may age out while speech still has the floor.
+                # Discard it without losing the rest of the original onset window.
+                if now < after+4:
+                    self.trace.emit('laugh_skipped', turn_id=self.turn_id, reason='stale',
+                                    age=now-burst.end, active=burst.duration)
+                    self.samples.clear()
+                    self.confidence = 0.
+                else:
+                    self.end('stale')
                 return None
             if now-burst.end < .35 and burst.end-burst.start < 1.85:
                 return None

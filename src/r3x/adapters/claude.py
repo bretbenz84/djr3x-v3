@@ -12,7 +12,7 @@ import time
 from ..contracts import Cancelled, ProviderFailure, ToolCall, ToolText
 from ..providers import Capability
 from . import claude_prompt
-from .hosted import HTTPProvider, OpenAIBrain, OpenAIVisualLocator, planner_content
+from .hosted import HTTPProvider, LULL_TRIGGERS, OpenAIBrain, OpenAIVisualLocator, planner_content
 
 URL = 'https://api.anthropic.com/v1/messages'
 API_VERSION = '2026-10-21'
@@ -29,7 +29,6 @@ REPLY_THINKING = {'claude-sonnet-5-5': {'type': 'between_tools'}, 'claude-haiku-
 # lull whether to speak up (266 of 1,351 since November 10), each about 6.8 cents on Sonnet; those go to Haiku 5.5,
 # about a twentieth of the price. Any line he says in a lull is Haiku's words too.
 LULL_MODEL = 'claude-haiku-5-5'
-LULL_TRIGGERS = frozenset({'conversation_lull', 'reconsideration', 'ambient'})
 MAX_TOKENS = 4000
 OPERATOR = '[Operator note, not said by anyone in the room]\n'
 # November 22 (run e54062b9): told "Hey Rex, you are in the workshop.", the whole answer was "Rex is told he's in the
@@ -87,7 +86,7 @@ def refused_save(continuation):
 
 def reply_brain(settings, secrets, switch=None):
     """The reply model the settings choose; the one place live and replay runs get it from."""
-    openai = OpenAIBrain(secrets.openai_api_key, settings.reply_service_tier)
+    openai = OpenAIBrain(secrets.openai_api_key, settings.reply_service_tier, lull_model=settings.agency_planner_model)
     if settings.llm_provider == 'claude':
         return _with_fallback(ClaudeBrain(secrets.anthropic_api_key, settings.claude_reply_model), openai, secrets, switch)
     return openai

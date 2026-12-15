@@ -43,7 +43,7 @@ class Settings:
     camera_height: int = 720
     camera_framerate: float = 30.0
     record_evaluation: bool = False
-    agency_planner_model: str = "gpt-5.6-terra"   # The planner with llm_provider "openai" only.
+    agency_planner_model: str = "gpt-5.6-terra"   # OpenAI plans and lull replies.
     # OpenAI service tier for the reply model (owner, October 22): "fast" (Fast mode, formerly priority
     # processing) at twice the Standard token price, or "default" (Standard). An asked roast, which the reply
     # waits for, uses it too (December 11); the planner and background joke material stay Standard.

@@ -1,17 +1,31 @@
 # Current implementation status
 
-Updated December 14, 2026. This is the consolidated
+Updated December 15, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Conversation and shared laughter — December 15
+
+OpenAI lull turns now use the configured planner model on standard service. Rex can ask
+one specific question as his whole reply to a volunteered detail. A saved interest now
+appears ahead of generic background questions when both are new. The ideal day off
+prompt is retired. Only the delivered reply's explicit `asked_about` spends a topic.
+A question mark alone no longer spends the planner's original topic when Rex changes course.
+Offline checks cover request routing, topic selection and question tracking. Whether
+the conversation feels more personal needs live evaluation.
+
+A completed playful wordless laugh can now start [shared laughter](SPONTANEOUS_LAUGHTER.md).
+A synthetic session answered a returning laugh with a harder laugh and then eased off.
+Live matching, speech overlap and false positives still need evaluation.
 
 ## Shared laughter — December 14
 
 [Installation, behavior and evidence](SPONTANEOUS_LAUGHTER.md). Optional local laughter detection
 and ranked replies are implemented. The owner can enable them after model preparation. The
 conversation model chooses while making a playful reply. Local audio controls when and how strongly
-Rex laughs back. The dev Mac ran the model on shipped audio. Hosted choices and the robot remain untested.
+Rex laughs back. The dev Mac ran the model on shipped audio. A live session armed twice without a completed match. Robot acceptance remains open.
 
 ## What happened to him: a memory of his own experiences — December 12
 
@@ -4392,7 +4406,7 @@ Camera-only recognition passed; combined conversation/group acceptance remains o
 
 | Status | Capability | Implementation and evidence |
 | --- | --- | --- |
-| Implemented; live acceptance pending | Persistent character plans, stronger planning/cheaper execution, immediate one-call replies, audience filtering and actual-delivery progress | [Plan and implementation](CONVERSATIONAL_INTENT_PLAN.md) |
+| Implemented; live acceptance pending | Persistent character plans, shared OpenAI planning and lull model, immediate one-call replies, audience filtering and actual-delivery progress | [Plan and implementation](CONVERSATIONAL_INTENT_PLAN.md) |
 | Implemented | Microphone capture, transcription, one conversation owner, streamed speech, cancellation, delivery receipts, bounded history and network retry | [Operations](CORE_OPERATIONS.md), [initial slices and evidence](INITIAL_TEST_PROGRAM.md) |
 | Implemented; combined live acceptance pending | ReSpeaker channel-0 capture, V2 host gain, read-only direction provider, source-linked voice/face/direction context and competing-direction learning guard | [ReSpeaker evidence and limits](RESPEAKER_INTEGRATION.md) |
 | Implemented; live reliability incomplete | Persistent face/voice profiles, self-introduced names, compatible conversational enrollment, restart, correction and forgetting | [Face path](FACE_ATTRIBUTION_PLAN.md), [introduction-first recovery](INTRODUCTION_RECOVERY.md) |
