@@ -793,7 +793,6 @@ TALK_HEAD_SECONDS = 6.     # Head moves planned per talking cycle, so a repeat i
 TALK_TAIL_PACE = 1.
 TALK_TAIL_REACH = .35
 TALK_TAIL_PAUSE = (.4, 1.2)
-THROTTLE_TALK = (((8, 4404), (9, 8560), (10, 7920)), ((8, 4828), (9, 7800), (10, 3800)))
 # Owner, October 21: held half-raised for long, the big throttle arm looks like someone
 # straining to hold it up. Between bouts of movement it rests lower: the halfway-down and
 # tucked waypoints of the startup/park route (fully parked would block talking's route).
@@ -843,8 +842,50 @@ def feeling_targets(feeling: Feeling, pitch: float) -> tuple[dict[int, int], int
     return head, VISOR_OPEN + round((visor - VISOR_OPEN)*k)
 
 
+# A beat near the current pose. Keep a folded arm folded: even a small wrist
+# bend down there would require lifting the whole arm through the tuck.
+# Shoulder rise, elbow change, wrist bend, travel seconds, pause.
+_ARM_BEATS = {
+    'neutral': (240, 260, 380, 1.45, .35),
+    'amused': (340, 340, 480, .85, .15),
+    'proud': (620, 420, 640, 1.25, .85),
+    'warm': (160, -280, -240, 1.8, .55),
+    'deflated': (-460, 180, -480, 1.9, .7),
+}
+
+
+def _throttle_accent(current, held, name, strength, delay):
+    if name not in _ARM_BEATS or set(THROTTLE).intersection(held):
+        return ()
+    rise, elbow, bend, seconds, pause = _ARM_BEATS[name]
+    start = {ch: current[ch] for ch in THROTTLE}
+    low = start[8] > dict(TUCK)[8]
+    if low and name == 'deflated':
+        return ()
+    if low:
+        bend = 0
+        if name in ('neutral', 'warm'):
+            rise = 0
+    if name in ('amused', 'neutral') and start[9] + elbow > 8560:
+        elbow = -elbow   # Room for a full beat even near the upper end.
+    target = {ch: start[ch] + round(delta * strength)
+              for ch, delta in zip(THROTTLE, (-rise, elbow, bend))}
+    # A short clip may end on the outward beat. Keep successive accents
+    # within conversational reach even when the return was cut short.
+    for ch, (bottom, top) in zip(THROTTLE, ((4404, SHOULDER_DOWN), (7480, 8560), (2048, 7920))):
+        target[ch] = _clamp(target[ch], min(bottom, start[ch]), max(top, start[ch]))
+    # Skip an optional accent if it would need a detour from this pose.
+    if not throttle_clear(start, target) or max(abs(start[ch] - target[ch]) for ch in THROTTLE) < 40:
+        return ()
+    beat = Beat(tuple(target.items()), wait=delay, dwell=pause, throttle_duration=seconds,
+                wrist_speed=THROTTLE_WRIST_SPEED)
+    if name == 'deflated':
+        return (beat,)  # Let the drop last until idle takes over.
+    return (beat, Beat(tuple(start.items()), throttle_duration=seconds * 1.3, wrist_speed=THROTTLE_WRIST_SPEED))
+
+
 def _feeling_lanes(current, held, neck, pitch, feeling, quiet):
-    """Give the expression room. Delight gets a small hero-hand beat between rests."""
+    """One arm accents the feeling. Doubt and offense stay still."""
     head, visor = feeling_targets(feeling, pitch)
     aim = {0: neck, **head}
     lanes = []
@@ -859,6 +900,10 @@ def _feeling_lanes(current, held, neck, pitch, feeling, quiet):
         rest = ((4, 6720), (5, HERO_WRIST_MID))
         lanes.append((replace(eased_beat(current, top, .95, .25), wait=.25),
                       eased_beat(dict(top), rest, 1.1, 1.5)))
+    if not quiet:
+        throttle = _throttle_accent(current, held, feeling.name, feeling.strength, .35)
+        if throttle:
+            lanes.append(throttle)
     for lane in lanes:
         for beat in lane:
             validate_pose(dict(beat.targets))
@@ -913,7 +958,8 @@ def _vocal_accent(current, held, neck, pitch, cue):
 def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = None, held=frozenset(),
                   neck: int | None = None, pitch: float | None = None, rng=None,
                   flair: bool = False, quiet: bool = False,
-                  feeling: Feeling | None = None, cue: VocalCue | None = None) -> tuple[tuple[Beat, ...], ...]:
+                  feeling: Feeling | None = None, cue: VocalCue | None = None,
+                  arms: bool = True) -> tuple[tuple[Beat, ...], ...]:
     """Speech lanes around stable head anchors, not interrupted poses.
 
     pitch is where the gaze had the head pitched when the reply began (looking down at a
@@ -923,13 +969,13 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
     jarring as it began. The head now moves as one (neck, lift, nod and cock on one smooth
     curve, servo by servo arriving together), somewhere different each time, livelier than
     idle; the hero elbow and wrist move together on a curve; the visor, arm and throttle
-    start a moment after the head instead of all at once. Channel 7 (microphone) stays fixed.
+    can start after the head. Only one reaching arm leads an ordinary reply. Channel 7 (microphone) stays fixed.
     flair: pride mode's bigger, quicker hero arm and curled throttle wrist.
     quiet: leave the arms alone and keep the neck on its anchor through the phrase.
     """
     if feeling:
         return _feeling_lanes(current, held, current[0] if neck is None else neck,
-                              pitch if pitch is not None else 0., feeling, quiet)
+                              pitch if pitch is not None else 0., feeling, quiet or not arms)
     if not quiet and cue in _VOCAL_BEATS:
         return _vocal_accent(current, held, current[0] if neck is None else neck, pitch or 0., cue)
     if quiet:
@@ -937,16 +983,20 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
         if neck is None:
             neck = current[0]
     rng = rng or random.Random()
-    targets = ()
-    talk = (tuple(tuple((ch, FLAIR_THROTTLE_WRIST if ch == 10 else value) for ch, value in pose) for pose in THROTTLE_TALK)
-            if flair else THROTTLE_TALK)
-    if not set(THROTTLE).intersection(held):
-        try:   # From the lowered rest the arm rises through the tuck first.
-            targets = tuple(tuple(stage.items()) for stage in throttle_route(current, dict(talk[0]))[:-1]) + talk
-        except ValueError:
-            raise ValueError('TalkingRouteOutsideClearance')
-        if not throttle_clear(dict(talk[0]), dict(talk[1])):
-            raise ValueError('TalkingRouteOutsideClearance')
+    # No automatic lift on speech onset. One leading hand or neither.
+    choice = rng.random() if arms and not quiet else 1.
+    hero = arms and not quiet and (flair or .32 <= choice < .74)
+    throttle = ()
+    if arms and flair and not quiet and not set(THROTTLE).intersection(held):
+        # The explicit theatrical voice mode keeps its broad, curled flourish.
+        for shoulder, elbow in ((4404, 8560), (4828, 7800)):
+            at = dict(throttle[-1].targets) if throttle else current
+            stages = throttle_route(at, {8: shoulder, 9: elbow, 10: FLAIR_THROTTLE_WRIST})
+            throttle += tuple(Beat(tuple(stage.items()), dwell=.3, throttle_duration=1.7,
+                                   wrist_speed=THROTTLE_WRIST_SPEED) for stage in stages)
+        throttle = (replace(throttle[0], wait=.4), *throttle[1:])
+    elif choice < .32:
+        throttle = _throttle_accent(current, held, 'neutral', rng.uniform(.65, 1.), rng.uniform(.6, 1.3))
     origin = dict(current if head_origin is None else head_origin)
     if neck is not None:
         origin[0] = max(LIMITS[0][0], min(LIMITS[0][1], int(neck)))
@@ -978,20 +1028,19 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
         planned += beat.seconds + beat.dwell
     head.append(eased_head_beat(at, home, dwell=.15, pace=TALK_EASE))
     visor = talking_visor(rng)
-    # V2 neutral-expression elbow/wrist range, channels 4/5, not channel 7 (the
-    # microphone-bearing hero-arm axis). The arm moves as a whole, as in idle.
-    out, back = ((4,7100),(5,7600)), ((4,6740),(5,4300))   # Wrist 1900 / 1075 us (November 24; was 1780 / 1220).
-    arm = (replace(eased_beat(dict(back), out, rng.uniform(.9, 1.2), rng.uniform(.25, .4)), wait=rng.uniform(.2, .5)),
-           eased_beat(dict(out), back, rng.uniform(.9, 1.2), rng.uniform(.25, .4)))
-    if flair:
-        out, back = FLAIR_ARM
-        arm = tuple(eased_beat(dict(start), end, rng.uniform(*FLAIR_SWING_SECONDS), rng.uniform(.05, .2))
-                    for start, end in ((back, out), (out, back)) * 2)
-        arm = (replace(arm[0], wait=rng.uniform(.1, .3)), *arm[1:])
-    # Short pauses (were 1 s): the arm is rarely standing still when a line ends.
-    throttle = tuple(Beat(p,dwell=rng.uniform(.2, .5),throttle_duration=1.7,wrist_speed=THROTTLE_WRIST_SPEED) for p in targets)
-    if throttle:
-        throttle = (replace(throttle[0], wait=rng.uniform(.3, .6)), *throttle[1:])
+    arm = ()
+    if hero and not {4, 5}.intersection(held):
+        if flair:
+            out, back = FLAIR_ARM
+            arm = tuple(eased_beat(dict(start), end, rng.uniform(*FLAIR_SWING_SECONDS), rng.uniform(.05, .2))
+                        for start, end in ((back, out), (out, back)) * 2)
+            arm = (replace(arm[0], wait=rng.uniform(.1, .3)), *arm[1:])
+        else:
+            back = ((4, current[4]), (5, current[5]))
+            out = ((4, min(7100, current[4] + rng.randint(140, 300))),
+                   (5, current[5] + (1 if current[5] <= HERO_WRIST_MID else -1) * rng.randint(500, 1050)))
+            arm = (replace(eased_beat(current, out, 1.25, .38), wait=rng.uniform(.5, 1.1)),
+                   eased_beat(dict(out), back, 1.55))
     # Owner, October 21: the poker arm did nothing while he spoke. Its cat's-tail sway, quicker.
     poker = ()
     if not set((6, *POKER)).intersection(held):
@@ -1010,18 +1059,25 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
                 break
             poker += (replace(more, dwell=rng.uniform(*TALK_TAIL_PAUSE)),)
         poker = (replace(poker[0], wait=rng.uniform(.2, .5)), *poker[1:])
-    # Each wrist twists and each hand's fingers gesture with the line (November 24: in lanes of their own,
-    # the fingers curling and flicking), then come back to where they began, so a lane can repeat while
-    # slower lanes finish.
+    # Follow the chosen arm with its hand. The poker twist keeps its own rhythm.
     hands = []
     for wrist, fingers, reach in ((14, 15, HAND_TALK_REACH), (POKER_TWIST, None, TIPS_TALK_REACH),
                                   (None, HERO_FINGERS, TIPS_TALK_REACH)):
-        lead = rng.uniform(.2, .6)
+        if (wrist == 14 and not throttle) or (fingers == HERO_FINGERS and not arm):
+            continue
+        lead = throttle[0].wait if wrist == 14 else arm[0].wait if fingers == HERO_FINGERS else rng.uniform(.2, .6)
         for ch in (wrist, fingers):
             if ch is None or ch in held:
                 continue
-            lane = (hand_moves(rng, current, reach, rng.randint(3, 4), HAND_TALK_SECONDS, HAND_TALK_DWELL, channels=(ch,))
-                    if ch == wrist else finger_moves(rng, current, ch, reach, FINGER_TALK, HAND_TALK_SECONDS_PLANNED))
+            if ch != POKER_TWIST and not flair:
+                # A small turn or uncurl with the arm, then settle.
+                amount = rng.randint(180, 420) if ch in FINGERS else rng.randint(350, 720)
+                direction = 1 if current[ch] <= sum(LIMITS[ch]) / 2 else -1
+                lane = (eased_beat(current, ((ch, current[ch] + direction * amount),), .95, .35),)
+            elif ch == wrist:
+                lane = hand_moves(rng, current, reach, rng.randint(3, 4), HAND_TALK_SECONDS, HAND_TALK_DWELL, channels=(ch,))
+            else:
+                lane = finger_moves(rng, current, ch, reach, FINGER_TALK, HAND_TALK_SECONDS_PLANNED)
             reached = {**current, **{c: value for beat in lane for c, value in beat.targets}}
             lane += (eased_beat(reached, ((ch, current[ch]),), rng.uniform(*HAND_TALK_SECONDS)),)
             hands.append((replace(lane[0], wait=lead), *lane[1:]))
@@ -1054,7 +1110,6 @@ class IdlePhrase:
     swing: bool = False   # The hero arm's move includes its shoulder, which carries the microphone array.
     tail_settle: bool = False   # The poker arm's sway ends: it eases back to its awake pose and rests.
     throttle_rest: bool = False   # The throttle arm's bout ends: it lowers to rest (THROTTLE_RELAXED).
-    throttle_run_on: tuple[tuple[int, int, int, int], ...] = ()   # (channel, target, speed, acceleration) still under way.
     energy: float = 0.   # 1 just after speech, fading to 0: livelier, quicker arm moves (idle_motion).
     feeling_visor: int | None = None
     steady_neck: bool = False   # Continue small nods while longer arm moves finish.
@@ -1401,6 +1456,9 @@ def poker_tail(rng, start, settle=False, pace=1., reach=1.):
     for ch, (time, acceleration) in timing.items():
         speed, covered = _eased(abs(aim[ch] - start[ch]), time, acceleration)
         way = 1 if aim[ch] >= start[ch] else -1
+        if reach < 1.:
+            # Rounding to a board speed can overshoot a small speaking sway.
+            covered = min(covered, abs(aim[ch] - start[ch]))
         targets.append((ch, aim[ch] if settle else max(ranges[ch][0], min(ranges[ch][1], start[ch] + way * covered))))
         profiles.append((ch, speed, acceleration))
     return Beat(tuple(targets), speed=max(s for _, s, _ in profiles), profiles=tuple(profiles))
@@ -1435,14 +1493,14 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
     if phrase is None:
         phrase = IdlePhrase(tuple((part, 0.) for part in IDLE_CHANNELS), swing=True)
     clamp = lambda ch, value: max(LIMITS[ch][0], min(LIMITS[ch][1], round(value)))
-    quicken = lambda by: 1 - by * phrase.energy   # Just after speech the arms still move near its pace.
+    quicken = lambda by: 1 - by * phrase.energy   # The reaching arms keep their idle pace.
     lanes, head_at, extra = [], None, []
     for part, wait in phrase.parts:
         channels = IDLE_CHANNELS[part]
         if set(channels).intersection(held):
             if part == 'throttle' and not set(THROTTLE_HAND).intersection(held):
                 # The arm is held (kept in, parked for a drive); its hand still twists and flexes.
-                extra += hand_idle_lanes(rng, current, 14, 15, HAND_IDLE_REACH, 0., wait, quicken(.4), held)
+                extra += hand_idle_lanes(rng, current, 14, 15, HAND_IDLE_REACH, 0., wait, 1., held)
             continue
         if part == 'head':
             head_at = len(lanes)
@@ -1489,13 +1547,13 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
                 reached = {**current, **dict(out.targets)}
                 lane = (out, beat(reached, ((7, 5984), *bend(reached, 100)), rng.uniform(2.2, 3.2)))
             else:
-                first = beat(current, bend(current, 200), rng.uniform(1.1, 2.) * quicken(.4))
+                first = beat(current, bend(current, 200), rng.uniform(1.1, 2.))
                 lane = (first,)
                 if rng.random() < .3:    # Roll a little past, pause, ease back: both joints again.
                     reached = {**current, **dict(first.targets)}
                     ease = tuple((ch, clamp(ch, reached[ch] + (-1 if reached[ch] > current[ch] else 1) * rng.randint(*by)))
                                  for ch, by in ((4, (60, 150)), (5, (300, 650))))
-                    lane = (replace(first, dwell=rng.uniform(.3, .9)), beat(reached, ease, rng.uniform(.9, 1.5) * quicken(.4)))
+                    lane = (replace(first, dwell=rng.uniform(.3, .9)), beat(reached, ease, rng.uniform(.9, 1.5)))
             tip = HERO_FINGERS
         elif part == 'poker':
             # During a bout of swaying the scheduler moves it in every phrase: half a tail sway
@@ -1510,20 +1568,17 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
                 lane = (Beat(((6, POKER_TAIL[6][0]), *route[0].targets), speed=12, acceleration=3), *route[1:])
             tip = POKER_TWIST
         elif part == 'throttle':
-            start, lane = current, ()
-            if phrase.throttle_run_on:
-                # Just after a line: finish the talking move at its own pace, then straight on.
-                lane = (Beat(tuple((ch, value) for ch, value, _, _ in phrase.throttle_run_on),
-                             profiles=tuple((ch, speed, acceleration) for ch, _, speed, acceleration in phrase.throttle_run_on)),)
-                start = {**current, **{ch: value for ch, value, _, _ in phrase.throttle_run_on}}
-            poses = THROTTLE_RELAXED if phrase.throttle_rest else THROTTLE_IDLE + THROTTLE_TALK
-            target = rng.choice([p for p in poses if any(abs(start[ch]-v) > 2 for ch, v in p)])
+            # Some idle bouts stay low. Save large flourishes for deliberate moves.
+            poses = THROTTLE_RELAXED if phrase.throttle_rest else THROTTLE_IDLE
+            if not phrase.throttle_rest and current[8] > dict(TUCK)[8] and rng.random() < .5:
+                poses = THROTTLE_RELAXED
+            target = rng.choice([p for p in poses if any(abs(current[ch]-v) > 2 for ch, v in p)])
             try:
-                stages = throttle_route(start, dict(target))
+                stages = throttle_route(current, dict(target))
             except ValueError:
                 raise ValueError('IdleRouteOutsideClearance')
             # Firmer than the old 2-3.2 s glide, which let the stiff joints slip (October 21).
-            lane += tuple(Beat(tuple(stage.items()), throttle_duration=rng.uniform(1.3, 2.) * quicken(.3),
+            lane = tuple(Beat(tuple(stage.items()), throttle_duration=rng.uniform(1.5, 2.),
                                wrist_speed=THROTTLE_WRIST_SPEED) for stage in stages)
             # Its hand moves with it in a lane of its own (added after the parts' lanes): a small
             # twist and flex of the fingers together, or back to the middle as the arm lowers to rest.
@@ -1532,7 +1587,7 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
                 extra.append((replace(hand[0], wait=wait + rng.uniform(0., .4)), *hand[1:]))
             else:   # Twisting and gesturing for about as long as the arm moves.
                 extra += hand_idle_lanes(rng, current, 14, 15, HAND_IDLE_REACH, max(0., _lane_seconds(lane, current) - 1.),
-                                         wait, quicken(.4), held)
+                                         wait, 1., held)
         else:
             raise ValueError('UnknownIdlePart')
         if part in ('hero', 'poker'):
@@ -1540,7 +1595,7 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
             # fingers gesture, the poker hand twists.
             until = max(0., _lane_seconds(lane, current) - 1.)
             extra += hand_idle_lanes(rng, current, *((None, tip) if tip == HERO_FINGERS else (tip, None)),
-                                     TIPS_IDLE_REACH, until, wait, quicken(.4), held)
+                                     TIPS_IDLE_REACH, until, wait, quicken(.4) if part == 'poker' else 1., held)
         if wait > 0:
             lane = (replace(lane[0], wait=wait), *lane[1:])
         for beat in lane:

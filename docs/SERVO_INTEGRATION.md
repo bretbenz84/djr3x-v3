@@ -6,6 +6,30 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 15 — arms during conversation
+
+This replaces the old two raised throttle poses, repeating hero swing and
+automatic arm restart at each phrase boundary. On an ordinary reply the first
+eligible talking cycle offers the throttle a small beat 32% of the time, the
+hero arm 42%, and neither 26%. These are initial choices before holds, clearance
+and playback length. A short line may finish before the movement starts.
+The selected hand follows its arm. The separate theatrical pride voice mode
+keeps its broad flourish. The poker arm keeps its smaller sway.
+
+A [delivered expression](EMBODIMENT_PLAN.md#arms-during-a-reply) can still
+give the turn one expressive accent. Completed reaching-arm lanes stay done
+while the head, visor and poker finish. The servo owner checks the throttle
+route against current pulses again before sending. A decorative accent that
+would need a detour is skipped. Wrist caps and the speed floor for stiff
+joints still apply. Duration sets a speed profile and is no guarantee of
+physical travel time.
+
+After a completed phrase, sent targets can finish. Neither reaching arm gets
+a fresh idle move for at least three seconds. Longer rests survive speech,
+the arms take separate turns and both keep their idle pace. A low throttle
+can now adjust just the elbow and hand during an idle bout. Idle no longer
+draws from the old high talking poses. Stop and interruption still hold motion.
+
 ## December 12: negotiating servo conflicts
 
 [ServoNegotiator](../src/r3x/servo_negotiator.py) gives the existing

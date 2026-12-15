@@ -120,8 +120,21 @@ class VocalMotionTests(unittest.TestCase):
             self.assertEqual(pose[0], self.neck)
             self.assertTrue({p[1] for p in packets} <= {*HEAD, 3})
         self.say('That sounds sarcastic. [laughs] Maybe.')
-        self.assertTrue(self.values(4))
+        self.assertTrue(self.values(6))  # Ordinary sway resumes.
         self.assertIsNone(self.output.embodiment.sample())
+
+    def test_proud_throttle_accent_once_across_cycles_and_phrases(self):
+        self.robot.talking.feeling = lambda turn: Feeling('proud', 1.)
+        def shoulder(cycle):
+            return [p[3] + 128*p[4] for p in self.cycles[cycle][1] if p[0] == 0x9F and p[2] == 8]
+        start = self.port.pose[8]
+        self.say('I fixed it.', 2)
+        rise, back = shoulder(0)
+        self.assertLess(rise, start)
+        self.assertEqual(back, start)
+        self.assertFalse(shoulder(1))
+        self.say('All by myself.')
+        self.assertFalse(shoulder(0))
 
     def test_excitement_uses_the_existing_one_hand_accent_budget(self):
         self.say('[excited] New wheels!', 2)
@@ -144,7 +157,7 @@ class VocalMotionTests(unittest.TestCase):
     def test_explicit_performance_overrides_a_conflicting_cue(self):
         self.say(Performance('[laughs] Really?', Gesture('g', 'deflated', 'unfocused', 'normal', 130.),
                              'after_speech', lambda: True, lambda: None))
-        self.assertTrue(self.values(4))   # Ordinary speech, no automatic laugh before the requested gesture.
+        self.assertTrue(self.values(6))   # Ordinary speech, no automatic laugh before the requested gesture.
         self.assertEqual(self.output.embodiment.sample(), Feeling('deflated', 1.))
         self.say('[excited] A second phrase.')
         self.assertLess(self.cycles[0][2][1], HEAD_LIFT_NORMAL)

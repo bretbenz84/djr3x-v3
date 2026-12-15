@@ -1,6 +1,7 @@
 """Synthetic pulse transport only; the normal runner blocks serial/hardware."""
 from dataclasses import replace
 from queue import Queue
+import random
 import threading
 import unittest
 
@@ -447,20 +448,21 @@ class ServoTests(unittest.TestCase):
         self.owner.start()
         self.assertEqual(self.execute('talking').status, 'rejected')
         self.execute()
+        self.owner.rng = random.Random(9)
         self.port.packets.clear()
         self.assertEqual(self.execute('talking').status, 'pulses_reached')
-        self.assertTrue(any(p[0]==0x9F for p in self.port.targets))
         channels = {p[1] for p in self.port.targets if p[0]==0x84}
         self.assertTrue({0,1,2,3,4,5} <= channels)
         self.assertNotIn(7,channels)
 
-    def test_head_elbow_and_wrist_repeat_without_waiting_for_throttle_lane(self):
+    def test_hero_accent_runs_once_while_the_head_and_visor_keep_moving(self):
         self.owner.start()
         self.execute()
+        self.owner.rng = random.Random(9)
         self.port.packets.clear()
         result = self.execute('talking')
         self.assertEqual(result.status,'pulses_reached')
-        self.assertEqual(result.completed_lanes,(0,1,2,3,4,5,6,7,8))   # Head, visor, hero arm, throttle, poker, then each wrist and each hand's fingers.
+        self.assertEqual(len(result.completed_lanes), 6)
         def targets(ch):
             return [p[2]+128*p[3] for p in self.port.targets if p[:2]==bytes((0x84,ch))]
         self.assertGreater(len(targets(3)),4)
@@ -474,10 +476,10 @@ class ServoTests(unittest.TestCase):
         for left,right in zip(targets(2),targets(11)):
             pitch,tilt=head_pose({2:left,11:right})
             self.assertLessEqual(abs(pitch),.07);self.assertLessEqual(abs(tilt),.11)   # A small nod and cock.
-        # The arm moves as a whole: elbow and wrist together, between V2's neutral poses.
-        self.assertGreater(len(targets(4)),2)
-        self.assertEqual(len(targets(4)),len(targets(5)))
-        self.assertEqual(set(zip(targets(4),targets(5))),{(7100,7600),(6740,4300)})   # Wrist widened November 24 (was 7120 / 4880).
+        self.assertEqual(len(targets(4)), 2)
+        self.assertEqual(len(targets(5)), 2)
+        self.assertEqual(len(targets(17)), 2)
+        self.assertFalse(any(p[0] == 0x9F and p[2] == 8 for p in self.port.targets))
         # The head starts first; the visor and arm follow a moment later, not all at once.
         first=lambda ch:next(i for i,p in enumerate(self.port.targets) if p[:2]==bytes((0x84,ch)))
         self.assertLess(first(0),first(3));self.assertLess(first(0),first(4))
@@ -487,6 +489,7 @@ class ServoTests(unittest.TestCase):
     def test_repeating_lanes_drain_sent_targets_before_success(self):
         self.owner.start()
         self.execute()
+        self.owner.rng = random.Random(9)
         pending = {}
         original_write,original_read = self.port.write,self.port.read
         def delayed_write(packet):
@@ -637,6 +640,7 @@ class ServoTests(unittest.TestCase):
                     if len(port.targets) >= 30:
                         ready.set()
                 port.on_target = observe
+                motion.owner.rng = random.Random(9)  # Same hero opportunity for every phrase.
                 started(1.)
                 if not ready.wait(2.):
                     raise AssertionError('no motion during playback')
@@ -659,6 +663,7 @@ class ServoTests(unittest.TestCase):
         self.owner.start()
         self.execute()
         self.port.packets.clear()
+        self.owner.rng = random.Random(9)  # Hero-led phrase.
         moved = threading.Event()
         def observe():
             channels = {p[1] for p in self.port.targets if p[0]==0x84}

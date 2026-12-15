@@ -10,6 +10,26 @@ stage to itself.
 The [preference plan](REX_PREFERENCES_PLAN.md) proposes how Rex's own tastes
 could influence which reactions he chooses and how those tastes could evolve.
 
+## Arms during a reply
+
+December 15. The same delivered feeling that shapes the head can give a reply
+one arm accent across streamed phrases. A subtle expression reduces travel.
+The arm starts from its current position. Quiet delivery and held joints take
+priority. The first values need a live viewing.
+
+| Feeling | What to watch for |
+| --- | --- |
+| Amused | A short throttle bounce with a brief pause. |
+| Proud | A larger, longer lift, separate from the occasional hero flourish. |
+| Warm | A small, gentle movement. From low rest only the elbow moves. |
+| Deflated | A raised throttle sinks and stays there for idle to take over. A low one stays low. |
+| Delighted | The existing single hero hand accent. |
+| Skeptical or offended | The head carries it and the arms stay quiet. |
+
+[Ordinary speech and idle](SERVO_INTEGRATION.md#december-15--arms-during-conversation)
+can leave both reaching arms at rest. These movements use phrase timing.
+They do not track individual words or infer a mood from the transcript.
+
 ## Groundwork in the code
 
 | Moment | What changes in this slice |
@@ -48,7 +68,7 @@ carry the feeling through the rest of the reply and into idle. A direct
 | --- | --- | --- |
 | `skeptical` | Small head tilt and lowered chin, visor at the narrow end of its speaking range. Arms rest. | The tilt and visor relax while gaze stays available. |
 | `wiggle` (delighted) | After the playful wiggle, Rex stands taller with a more open visor. A free hero elbow and wrist get at most one accent during ordinary speech. | Poker movement can continue while height and visor ease toward normal. |
-| `deflated` | Lift and chin stay lowered, visor droops and arms rest. | The head gradually comes up. Decorative arm movement resumes after recovery. |
+| `deflated` | Lift and chin stay lowered, visor droops and a raised throttle sinks. | The head gradually comes up. Decorative arm movement resumes after recovery. |
 
 The existing `subtle` intensity halves the offsets. There are no additional
 model requests. Neither speech keywords nor facial observations set a feeling.
@@ -379,7 +399,7 @@ The model's gesture selects it. No prompt or tool wording changed.
 | --- | --- | --- |
 | `laugh` | amused | Riding a little high, chin up, a slight lean the other way from skeptical. Poker sway continues. |
 | `proud` | proud | Tall, chin up. Poker sway continues. |
-| `sympathetic` | warm | A soft lean toward the person, a little lower. Arms rest. |
+| `sympathetic` | warm | A soft lean toward the person with a gentle throttle accent. |
 | `angry` | offended | Chin up, eye narrowed. Arms rest. |
 
 With the same replay the mix becomes skeptical 104, delighted 63, amused 39, warm 15,
@@ -450,7 +470,7 @@ how often this would fire.
 `local/studio/index.html`. Each of the seven expressions, at both sizes, runs through
 the production servo owner, talking motion and idle motion against a simulated board,
 beside the same steps with no feeling. Small charts show neck, head height, chin, lean,
-eye and hero arm, with a table view and what idle moved as the feeling held and faded.
+eye, hero arm and throttle, with a table view and what idle moved as the feeling held and faded.
 The simulated board reaches each target at once, so travel time is not shown. It saves
 nothing back into the code and has no hardware preview.
 

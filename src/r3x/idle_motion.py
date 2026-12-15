@@ -36,7 +36,7 @@ from .drive_space import neck_pulse
 from .gaze import FACE_Y, framing_pitch
 from .peripheral import GLANCE_DEG as PERIPHERAL_DEG
 from .servo_poses import (DRIVE_HEAD, HEAD, HEAD_PAIR, HEAD_SMALL, IDLE_CHANNELS, LISTEN_DIP, LISTEN_HOLD_SECONDS,
-                          LISTEN_TILT, LOOK_NECK_DEG, NECK_CENTER, THROTTLE, NECK_PER_DEG, PITCH_SMALL, TILT_SMALL,
+                          LISTEN_TILT, LOOK_NECK_DEG, NECK_CENTER, NECK_PER_DEG, PITCH_SMALL, TILT_SMALL,
                           IdlePhrase, feeling_targets, degrees_from_pitch, head_pose, head_pulses, pitch_from_degrees)
 from .servos import ServoRequest
 
@@ -111,7 +111,6 @@ class IdleMotion:
         self._tail_until = None    # When the poker arm's bout of swaying ends; None while it rests.
         self._throttle_left = None   # Throttle moves left in this bout; 0 lowers it to rest.
         self._spoke_at = float('-inf')   # When Rex's last line finished playing.
-        self._run_on = False       # The throttle is still finishing its talking move.
         self._rest = {}            # part -> time until which Rex's own pose is left alone
         self.gaze = 'people'
         self._anchor = None        # Head pulses of a model-chosen look.
@@ -375,8 +374,7 @@ class IdleMotion:
         return math.exp(-max(0., now - self._spoke_at) / AFTER_SPEECH_SECONDS)
 
     def after_speech(self):
-        """A line just finished playing: the arms, still moving from talking, carry on at once,
-        then slow to the idle pace; the throttle arm gets a move or two before it rests lower."""
+        """Let sent arm targets finish. Preserve the throttle's existing bout and rest."""
         with self._lock:
             if self.closed:
                 return
@@ -386,14 +384,13 @@ class IdleMotion:
             self._resumed(now)
             if self.feeling():
                 self._due['head'] = now
-            # The throttle finishes the talking move it is on, then goes straight on (October 21:
-            # waiting for it to arrive first still read as stopping the moment he stopped).
-            for part, after in (('hero', 0.), ('throttle', 0.), ('poker', .1), ('visor', .3)):
+            # A phrase boundary must not wake the throttle or replay a stale target.
+            for part in ('hero', 'throttle'):
+                self._due[part] = max(self._due.get(part, now), now + 3.)
+            for part, after in (('poker', .1), ('visor', .3)):
                 self._due[part] = min(self._due.get(part, now + after), now + after)
-            self._run_on = True
             if self._tail_until is None:
                 self._tail_until = now + self.rng.uniform(*TAIL_SWAY_SECONDS)
-            self._throttle_left = self.rng.randint(1, 2)
 
     def _compose(self, now, calm):
         held = set(self.owner.held_channels)
@@ -413,9 +410,7 @@ class IdleMotion:
         expressive = not calm and pace != 'still' and not self.listening(now) and self.mode(now) == 'people'
         feeling = self.feeling() if expressive else None
         if feeling:
-            # The arm run-on belongs to ordinary talking motion. Sample recovery
-            # often enough that a slow idle rhythm cannot hide the whole fade.
-            self._run_on = False
+            # Sample recovery often enough that a slow idle rhythm cannot hide the whole fade.
             self._due.setdefault('head', now)
             if feeling.restrained:
                 energy = 0.
@@ -436,7 +431,7 @@ class IdleMotion:
         for _, part in due:
             # After the speech run-on, stagger the two reaching arms. Keep the
             # continuous tail sway independent. Deferred parts retain their due time.
-            if energy < .5 and part in ('hero', 'throttle') and ('hero' in chosen or 'throttle' in chosen):
+            if part in ('hero', 'throttle') and ('hero' in chosen or 'throttle' in chosen):
                 continue
             chosen.append(part)
             if len(chosen) >= PHRASE_PARTS + round(energy):
@@ -455,11 +450,10 @@ class IdleMotion:
         for part in chosen:
             parts.append((part, round(wait, 2)))
             wait += self.rng.uniform(.2, .8) * (1 - .6 * energy)
-            # Keep the original brisk arm timing as a line trails off.
+            # Reaching arms keep their own cadence as a line trails off.
             span = PART_SECONDS[part]
-            if energy >= .5:
-                span = {'hero': (2.5, 6.), 'throttle': (3., 7.)}.get(part, span)
-            self._due[part] = now + self.rng.uniform(*span) * (1 - .7 * energy) * (
+            rhythm = 1. if part in ('hero', 'throttle') else 1 - .7 * energy
+            self._due[part] = now + self.rng.uniform(*span) * rhythm * (
                 1. if part == 'head' else stretch)   # The head keeps following people at its own pace.
         if feeling and 'head' in chosen:
             self._due['head'] = min(self._due['head'], now + 1.)
@@ -470,13 +464,7 @@ class IdleMotion:
             elif now >= self._tail_until:
                 settle, self._tail_until = True, None
                 self._due['poker'] = now + self.rng.uniform(*TAIL_REST_SECONDS) * stretch
-        lower, run_on = False, ()
-        if 'throttle' in chosen and self._run_on:
-            sent = self.owner.profiles_sent
-            run_on = tuple((ch, self.owner.commanded[ch], *sent[ch]) for ch in THROTTLE
-                           if ch in self.owner.commanded and ch in sent)
-            run_on = run_on if len(run_on) == len(THROTTLE) else ()
-            self._run_on = False
+        lower = False
         if 'throttle' in chosen:
             if self._throttle_left is None:
                 self._throttle_left = self.rng.randint(*THROTTLE_BOUT_MOVES)
@@ -495,7 +483,7 @@ class IdleMotion:
         else:
             head, dwell = self._head(now, calm) if 'head' in chosen else ((), 0.)
         return IdlePhrase(tuple(parts), tuple((ch, round(value)) for ch, value in head), dwell, swing, settle,
-                          throttle_rest=lower, throttle_run_on=run_on, energy=round(energy, 3), feeling_visor=visor,
+                          throttle_rest=lower, energy=round(energy, 3), feeling_visor=visor,
                           steady_neck=reply is not None, listening='head' in chosen and self.listening(now))
 
     # Scheduling -----------------------------------------------------------

@@ -25,15 +25,16 @@ from r3x.servos import ServoRequest, SpeechPosture   # noqa: E402
 
 WHAT = {'skeptical': 'A sideways lean with the chin down and the eye narrowed. Arms rest.',
         'delighted': 'Standing taller with the eye more open; one flick of the hero hand while he talks.',
-        'deflated': 'Head, pole and eye all lowered. Arms rest.',
-        'amused': 'Riding a little high, chin up, a slight lean the other way from skeptical.',
-        'proud': 'Tall with the chin up. At full size, one flourish of the hero hand with the gesture.',
-        'warm': 'A soft lean toward the person, a little lower. Arms rest.',
+        'deflated': 'Head, pole and eye lowered. The throttle sinks if raised.',
+        'amused': 'Riding a little high, chin up, a slight lean the other way from skeptical. A quick throttle bounce.',
+        'proud': 'Tall with the chin up and a measured throttle lift. At full size, one flourish of the hero hand with the gesture.',
+        'warm': 'A soft lean toward the person, a little lower. One gentle throttle movement.',
         'offended': 'Chin up and eye narrowed. At full size the head turns aside, then checks back. Arms rest.'}
 # What a viewer reads, each on its own small chart (never two scales on one).
 READINGS = (('neck', 'Neck, degrees to his left'), ('lift', 'Head height, pole pulse (µs)'),
             ('pitch', 'Chin, up is positive (share of travel)'), ('tilt', 'Side lean (share of travel)'),
-            ('visor', 'Eye opening, lower is wider (µs)'), ('elbow', 'Hero elbow (µs)'), ('wrist', 'Hero wrist (µs)'))
+            ('visor', 'Eye opening, lower is wider (µs)'), ('elbow', 'Hero elbow (µs)'), ('wrist', 'Hero wrist (µs)'),
+            ('shoulder', 'Throttle shoulder, lower is higher (µs)'), ('bend', 'Throttle elbow (µs)'))
 
 
 class SimulatedBoard:
@@ -63,7 +64,7 @@ class SimulatedBoard:
 def reading(pose):
     pitch, tilt = head_pose(pose) if set(HEAD_PAIR) <= pose.keys() else (0., 0.)
     return {'neck': round(neck_degrees(pose[0]), 1), 'lift': pose[1] / 4, 'pitch': round(pitch, 3), 'tilt': round(tilt, 3),
-            'visor': pose[3] / 4, 'elbow': pose[4] / 4, 'wrist': pose[5] / 4}
+            'visor': pose[3] / 4, 'elbow': pose[4] / 4, 'wrist': pose[5] / 4, 'shoulder': pose[8] / 4, 'bend': pose[9] / 4}
 
 
 def run(primitive, intensity, expressive, seed=7):
@@ -103,7 +104,7 @@ def run(primitive, intensity, expressive, seed=7):
         phase('talking')
         for index in range(2):
             speech = SpeechPosture(owner.commanded.get(0), owner.gaze_pitch or 0., False, False,
-                                   Feeling(feeling.name, feeling.strength) if feeling else None)
+                                   Feeling(feeling.name, feeling.strength) if feeling else None, arms=index == 0)
             check(owner.execute(ServoRequest(f't:talk:{index}', owner.version, 'talking', clock() + 30, speech=speech),
                                 Cancellation()), 'talking')
         robot.idle._spoke_at = clock()

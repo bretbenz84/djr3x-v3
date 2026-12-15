@@ -59,6 +59,7 @@ class SpeechPosture:
     quiet: bool = False
     feeling: Feeling | None = None
     cue: VocalCue | None = None
+    arms: bool = True
 
 
 @dataclass(frozen=True)
@@ -145,7 +146,6 @@ class ServoOwner:
         self._motion = threading.Event()
         self.motion_until = 0.
         self.coasting = frozenset()   # Channels a cancellation lets run on to their sent targets (COAST).
-        self.profiles_sent: dict[int, tuple[int, int]] = {}   # Board (speed, acceleration) last set per channel.
         self.microphone_hold = (0., 0.)
         self.on_motion = lambda: None
         self.on_camera_motion = lambda moving, request_id, kind: None
@@ -205,7 +205,7 @@ class ServoOwner:
                 targets.update({ch: readback[ch] or rest[ch] for ch in pair})
         pose = {**readback, **targets}
         validate_pose(pose)
-        self._profiles({ch: (10, 2) for ch in self.energized_channels})
+        self._bus.profiles({ch: (10, 2) for ch in self.energized_channels})
         self._bus.targets(targets)
         # The board applies new targets on its next 20 ms servo period; until then
         # a just-energized channel still reads 0.
@@ -352,7 +352,7 @@ class ServoOwner:
                 return   # Recentre once the other joints have settled.
             self._motion.set()
             self.on_motion()
-            self._profiles({7:(22,6)})
+            self._bus.profiles({7:(22,6)})
             self._bus.targets({7:center})
             self.commanded[7] = center
             self.microphone_moved_until = self.clock() + 5.5
@@ -447,7 +447,7 @@ class ServoOwner:
             validate_pose(current)
             lanes = (talking_lanes(current, self._talking_head_origin, self.held_channels, request.speech.neck,
                                    request.speech.pitch, self.rng, request.speech.flair, request.speech.quiet,
-                                   request.speech.feeling, request.speech.cue) if request.kind == 'talking' else
+                                   request.speech.feeling, request.speech.cue, request.speech.arms) if request.kind == 'talking' else
                      idle_lanes(current,self.rng,self.held_channels,request.idle) if request.kind == 'idle' else
                      expressive_lanes(current,request.kind,request.target,request.primitive,request.intensity,
                                       request.hold_seconds,self.held_channels,request.follow_through) if request.kind in {'attention','gesture'} else
@@ -544,6 +544,8 @@ class ServoOwner:
                     if lane_id in completed:
                         # An accent happens once, even if the visor takes longer than the head.
                         if (request.kind != 'talking' or request.speech.cue is not None
+                                or request.speech.feeling is not None
+                                or any(ch in (4, 5, *THROTTLE, *THROTTLE_HAND, HERO_FINGERS) for ch, _ in lane[0].targets)
                                 or (len(completed) == len(lanes) and lane_id not in active)):
                             continue
                     if lane_id not in active:
@@ -558,7 +560,7 @@ class ServoOwner:
                         changes = {ch for ch,value in targets.items() if abs(observed[ch]-value)>2}
                         if beat.throttle_duration and not throttle_clear(observed, targets):
                             raise ProviderFailure('ThrottleRouteChanged')
-                        self._profiles(motion_profiles(beat, observed))
+                        self._bus.profiles(motion_profiles(beat, observed))
                         cancel.check()
                         if claim.interrupted_by or self._cancel.is_set():
                             raise Cancelled()
@@ -766,7 +768,7 @@ class ServoOwner:
                         validate_pose(observed)
                         if set(THROTTLE).issubset(targets) and not throttle_clear(observed, targets):
                             raise ProviderFailure('ThrottleRouteChanged')
-                        self._profiles(motion_profiles(beat, observed))
+                        self._bus.profiles(motion_profiles(beat, observed))
                         self._bus.targets(targets)
                         changed.update(ch for ch, value in targets.items() if abs(observed[ch]-value) > 2)
                         self.commanded.update(targets)
@@ -851,7 +853,7 @@ class ServoOwner:
                     targets = dict(beat.targets)
                     observed = self._bus.positions(targets)
                     validate_pose(observed)
-                    self._profiles(motion_profiles(beat, observed))
+                    self._bus.profiles(motion_profiles(beat, observed))
                     self._bus.targets(targets)
                     changed.update(ch for ch, value in targets.items() if abs(observed[ch] - value) > 2)
                     self.commanded.update(targets)
@@ -891,10 +893,6 @@ class ServoOwner:
             self.visor_talking = False
             self.motion_until = max(self.motion_until, self.clock() + SETTLE_SECONDS +
                                     (COAST_SECONDS if finished() else 0.))
-
-    def _profiles(self, profiles: dict[int, tuple[int, int]]) -> None:
-        self._bus.profiles(profiles)
-        self.profiles_sent.update(profiles)
 
     def _link_hiccup(self, reason: str) -> str:
         """Name a send timeout or short reply by whether the board then answers every channel.
@@ -938,7 +936,8 @@ class TalkingMotion:
         self.after_speech = lambda: None   # A line played to its end (RobotServos: idle carries on).
         self.gaze = None   # callable -> fresh SpeakerAim, initial neck pulse or None
         self.feeling = lambda turn_id: None
-        self._delight_beat = None   # One hero-hand accent per turn, even across streamed phrases.
+        self._plain_turn = None
+        self._expressive_turn = None
         self.flair = None  # callable -> True while pride mode is on (the state owner's voice modes)
         self.visor_only = False   # Beside a drive: only the visor moves (ServoOwner.talk_visor).
         self._finished = False
@@ -982,11 +981,15 @@ class TalkingMotion:
                 # A laugh or glance gives way to restrained motion on longer phrases.
                 speech = replace(anchor, feeling=feeling, cue=accent if index == 0 else None,
                                  quiet=quiet or (accent is not None and feeling is None and index > 0))
-                if feeling and feeling.name == 'delighted':
-                    if self._delight_beat == turn_id:
-                        speech = replace(speech, quiet=True)
-                    elif not quiet:
-                        self._delight_beat = turn_id
+                # Streamed phrases share one ordinary opportunity. A later
+                # delivered feeling can still replace ordinary movement.
+                if feeling:
+                    speech = replace(speech, arms=not quiet and self._expressive_turn != turn_id)
+                    if not quiet:
+                        self._expressive_turn = turn_id
+                elif not speech.quiet and not accent:
+                    speech = replace(speech, arms=turn_id not in (self._plain_turn, self._expressive_turn))
+                    self._plain_turn = turn_id
                 self.result = self.owner.execute(ServoRequest(
                     f'{turn_id}:talk:{index}', self.owner.version, 'talking',
                     self.owner.clock() + 30., speech=speech), self._token)

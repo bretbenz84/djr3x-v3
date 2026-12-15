@@ -47,6 +47,17 @@ One at a time, provoke each feeling and watch the seconds after the gesture.
 - **Tell me:** which postures you could not tell apart, and any that looked wrong
   or blocked his eye too long.
 
+### Conversational arms
+
+Start with the throttle relaxed. Compare a short answer, a longer explanation
+and a reply in several phrases. Watch for the shoulder staying down on ordinary
+speech, pauses between gestures and no new lift each time audio stops. Repeat
+with the arm already up. Compare [the seven feelings](EMBODIMENT_PLAN.md#arms-during-a-reply)
+with the sound off. Check whether the quick amused bounce reads differently
+from the sustained proud lift and whether disappointment leaves the arm lower.
+Record any stiffness, chatter, repeated lift or movement that obscures a gesture.
+The preview shows pulse targets. Only the robot can show actual travel and noise.
+
 ### Brief reactions
 
 Tell Rex a joke that gives him the last word, then pause. Try a small piece of

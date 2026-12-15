@@ -147,6 +147,9 @@ bad voice data must cover recordings, derived references, and in-memory proposal
 
 ## Verification and communication
 
+When work is complete, commit the changes for that task and push to `main`
+unless the user asks otherwise. Leave unrelated work out of the commit.
+
 Use the v3 environment and its eventual documented runner. V2 checks must use the
 v2 venv and `tools/run_lean_checks.py` with modules in separate processes; never
 substitute a v3 environment or unrestricted v2 discovery for that runner.

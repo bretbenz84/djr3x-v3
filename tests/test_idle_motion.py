@@ -189,24 +189,20 @@ class IdleTests(unittest.TestCase):
         self.assertGreater(len(aims),60)                              # Somewhere different each time.
         self.assertLess(max(spreads),.2)
 
-    def test_after_a_line_the_arms_carry_on_at_once_and_slow_to_idle_pace(self):
-        # Owner, October 21: when speech ended the arms froze for a few seconds before idle
-        # moved them; alive, then suddenly not. Now they move at once and slow down over time.
-        self.execute('startup');self.clock.wait(30.)
-        for part in self.idle._due:self.idle._due[part]=self.clock()+60.   # Nothing due on its own.
-        self.idle.after_speech();ended=self.clock()
-        sent=[];self.port.on_target=lambda:sent.append(self.clock())
-        early=self.run_scheduler(3.);self.port.on_target=lambda:None
-        self.assertTrue(early and sent[0]-ended<=.5,(ended,sent[:1]))   # Moving within moments...
-        self.assertTrue(any({4,5}&channels for _,channels in early))         # ...the hero arm among them,
-        self.assertTrue(any({6,12,13}&channels for _,channels in early))     # and the poker arm.
-        self.assertGreater(self.idle.energy(ended+.3),.95)   # The last phrase can run past the 3 s window.
-        self.assertLess(self.idle.energy(self.clock()+20.),.05)              # About 20 s later: idle pace.
-        def arm_moves(seconds):
-            return sum(bool({4,5,8,9,10}&channels) for _,channels in self.run_scheduler(seconds))
-        self.idle.after_speech();lively=arm_moves(10.)
-        self.clock.wait(30.);calm=arm_moves(10.)
-        self.assertGreater(lively,calm)
+    def test_speech_can_trail_off_without_starting_a_fresh_arm_gesture(self):
+        self.execute('startup')
+        self.clock.wait(30.)
+        self.idle.after_speech()
+        ended = self.clock()
+        early = self.run_scheduler(2.9)
+        self.assertTrue(any({6,12,13} & channels for _, channels in early))
+        self.assertFalse(any({4,5,8,9,10} & channels for _, channels in early))
+        self.assertGreater(self.idle.energy(ended+.3), .95)
+        self.assertLess(self.idle.energy(ended+20.), .05)
+        later = self.run_scheduler(20.)
+        self.assertTrue(any(4 in channels for _, channels in later))
+        self.assertTrue(any(8 in channels for _, channels in later))
+        self.assertFalse(any({4,8} <= channels for _, channels in later))
 
     def test_the_throttle_arm_moves_firmly_in_bouts_and_rests_lower_between(self):
         # Owner, October 21: its stiff joints slipped during the slow idle glide, and held
@@ -230,23 +226,19 @@ class IdleTests(unittest.TestCase):
         self.assertLess(lowered,.9)                            # ...between bouts of movement.
         self.assertTrue(speeds);self.assertGreaterEqual(min(speeds),THROTTLE_MIN_SPEED)   # Never a creep.
 
-    def test_after_a_line_the_throttle_finishes_its_move_and_goes_straight_on(self):
-        # Owner, October 21 (later): the throttle still stopped the moment he stopped speaking.
-        from r3x.servo_poses import THROTTLE,THROTTLE_TALK
-        self.execute('startup');self.clock.wait(.6)
-        self.owner._profiles({8:(30,7),9:(50,12),10:(12,5)})      # As talking left them...
-        self.owner.commanded.update(dict(THROTTLE_TALK[0]))          # ...on the way to a talking pose.
-        for part in self.idle._due:self.idle._due[part]=self.clock()+60.
-        self.idle.after_speech()
-        phrase=self.idle._compose(self.clock(),False)
-        self.assertIn('throttle',[part for part,_ in phrase.parts])   # In the very first phrase.
-        self.assertEqual({(ch,t) for ch,t,_,_ in phrase.throttle_run_on},set(THROTTLE_TALK[0]))
-        self.assertEqual({ch:(s,a) for ch,_,s,a in phrase.throttle_run_on},{8:(30,7),9:(50,12),10:(12,5)})
-        lane=next(lane for lane in idle_lanes({**self.port.pose,**dict(THROTTLE_TALK[0])},random.Random(2),phrase=phrase)
-                  if set(dict(lane[0].targets))==set(THROTTLE))
-        self.assertEqual(lane[0].profiles,((8,30,7),(9,50,12),(10,12,5)))   # Same pace: no change mid-move.
-        self.assertGreater(len(lane),1)                                    # Then straight on to a new pose.
-        self.assertEqual(lane[1].dwell,0.)
+    def test_streamed_speech_does_not_restart_a_resting_throttle(self):
+        self.execute('startup')
+        now = self.clock()
+        self.idle._due['throttle'] = now + 25.
+        for _ in range(3):
+            self.idle.after_speech()
+            phrase = self.idle._compose(self.clock(), False)
+            if phrase:
+                self.assertNotIn('throttle', dict(phrase.parts))
+            self.clock.wait(2.)
+        self.assertEqual(self.idle._due['throttle'], now + 25.)
+        self.clock.wait(20.)
+        self.assertTrue(any(8 in channels for _, channels in self.run_scheduler(10.)))
 
     def test_the_throttle_rests_with_the_shoulder_fully_down_and_gets_out_again(self):
         # Owner, October 21 (later): when it rests, the shoulder relaxes fully; the elbow stays partway.
@@ -262,7 +254,7 @@ class IdleTests(unittest.TestCase):
                 stages=[dict(b.targets) for b in pose_lanes(name,start)[0]]
                 self.assertEqual(stages[0],dict(TUCK))                   # Up through the tuck first.
             talk=[l for l in talking_lanes(start,start,rng=random.Random(1)) if set(dict(l[0].targets))==set(THROTTLE)][0]
-            self.assertEqual(dict(talk[0].targets),dict(TUCK))
+            self.assertTrue(all(dict(b.targets)[8] == SHOULDER_DOWN for b in talk))
             path=[relaxed]+[dict(b.targets) for b in talk]
             self.assertTrue(all(throttle_clear(a,b) for a,b in zip(path,path[1:])))
             for beat in talk:                                            # The wrist goes gently...

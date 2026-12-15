@@ -1,6 +1,7 @@
 """Natural-language model choices executed by production owners; synthetic I/O only."""
 from dataclasses import replace
 from types import SimpleNamespace
+import random
 import unittest
 from r3x.capture import Endpoint, Frame
 from r3x.contracts import Cancellation, Cancelled, Capture, Transcript, ToolCall
@@ -410,9 +411,14 @@ class HeldPoseContinuationTests(MemoryFixture):
         self.assertEqual(result.status,'completed')
         self.assertFalse(robot.owner.held_channels)
         before={ch:port.pose[ch] for ch in THROTTLE}
+        robot.owner.rng = random.Random(1)  # A throttle-led phrase.
+        port.packets.clear()
         receipt=robot.owner.execute(ServoRequest('talk',robot.owner.version,'talking',clock()+60),Cancellation())
         self.assertEqual(receipt.status,'pulses_reached')
-        self.assertNotEqual(before,{ch:port.pose[ch] for ch in THROTTLE})
+        moves = [p for p in port.targets if p[0] == 0x9F and p[2] == 8]
+        self.assertEqual(len(moves), 2)
+        self.assertNotEqual(moves[0], moves[1])
+        self.assertEqual(before,{ch:port.pose[ch] for ch in THROTTLE})
         brain.text='Moving normally.'
         turn(3,'Hello again.')
         self.assertEqual(brain.snapshots[-1].context['robot_pose_state']['held_parts'],[])

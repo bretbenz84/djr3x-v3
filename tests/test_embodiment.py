@@ -270,6 +270,42 @@ class EmbodimentTests(unittest.TestCase):
             self.assertEqual({4, 5}.intersection(channels), {4, 5} if first else set())
             self.assertNotIn(7, channels)
 
+    def test_throttle_feelings_from_rest_and_raised_with_clearance_and_pacing(self):
+        from r3x.servo_poses import (REST, THROTTLE, THROTTLE_RELAXED, THROTTLE_MIN_SPEED,
+                                     THROTTLE_WRIST_SPEED, UNPOWERED_REST, motion_profiles, throttle_clear)
+        for start in (REST, *THROTTLE_RELAXED):
+            current = {**dict(UNPOWERED_REST), **dict(start)}
+            def accent(name, strength=1., **options):
+                lanes = talking_lanes(current, feeling=Feeling(name, strength), **options)
+                return next((lane for lane in lanes if 8 in dict(lane[0].targets)), ())
+            for name in ('skeptical', 'offended', 'delighted'):
+                self.assertFalse(accent(name))
+            for name in ('warm', 'proud', 'amused', 'deflated'):
+                self.assertFalse(accent(name, quiet=True))
+                self.assertFalse(accent(name, held={9}))
+                self.assertFalse(accent(name, arms=False))
+                at = current
+                for beat in accent(name):
+                    target = dict(beat.targets)
+                    self.assertEqual(set(target), set(THROTTLE))
+                    self.assertTrue(throttle_clear(at, target))
+                    profiles = motion_profiles(beat, at)
+                    self.assertGreaterEqual(min(speed for speed, _ in profiles.values()), THROTTLE_MIN_SPEED)
+                    self.assertLessEqual(profiles[10][0], THROTTLE_WRIST_SPEED)
+                    at = target
+                if name != 'deflated':
+                    self.assertEqual(at, dict(start))
+                elif start == REST:
+                    self.assertGreater(at[8], current[8])
+                else:
+                    self.assertFalse(accent(name))
+            proud, amused, warm = (accent(name)[0] for name in ('proud', 'amused', 'warm'))
+            self.assertLess(dict(proud.targets)[8], dict(amused.targets)[8])
+            self.assertGreater(proud.dwell, amused.dwell)
+            self.assertLess(dict(proud.targets)[8], dict(accent('proud', .5)[0].targets)[8])
+            self.assertGreater(motion_profiles(amused, current)[9][0], motion_profiles(warm, current)[9][0])
+            self.assertLess(dict(warm.targets)[9], current[9])
+
     def test_speaking_profiles_keep_aim_and_respect_quiet_and_held_channels(self):
         clock = test_servos.Clock()
         robot, port = test_physical_attention.robot_fixture(clock, clock.wait)
@@ -280,8 +316,8 @@ class EmbodimentTests(unittest.TestCase):
                 return {ch: value for lane in lanes for beat in lane for ch, value in beat.targets}
             pose = targets()
             self.assertEqual(pose[0], 4610)
-            self.assertEqual(set(pose) - {*HEAD, 3}, {4, 5} if name == 'delighted' else set())
-            self.assertEqual(targets((*HEAD, 3, 4)), {})
+            self.assertEqual(set(pose) - {*HEAD, 3}, {4, 5} if name == 'delighted' else {8, 9, 10} if name == 'deflated' else set())
+            self.assertEqual(targets((*HEAD, 3, 4, 8)), {})
             self.assertEqual(set(targets(quiet=True)), {*HEAD, 3})
             if name == 'delighted':
                 self.assertGreater(pose[1], HEAD_LIFT_NORMAL)

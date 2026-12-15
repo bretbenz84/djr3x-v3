@@ -6,6 +6,21 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Conversational arm movement — December 15
+
+[Talking and idle](SERVO_INTEGRATION.md#december-15--arms-during-conversation)
+now leave room for a pause or one small gesture. The [seven feelings](EMBODIMENT_PLAN.md#arms-during-a-reply)
+shape the choice of arm, travel and timing. Expression Studio shows throttle
+shoulder and elbow targets alongside the hero arm.
+
+All 208 focused blocked-I/O checks passed. The full suite completed with
+2,807 tests, 14 skipped and no failures. A separate simulation used 100
+seeds at each of five upright and two relaxed poses. None of the 200 ordinary
+starts from low rest raised the shoulder. Both strengths of all seven feelings
+passed pulse and route checks from those poses. The 14 Studio previews generated
+without controller errors. Actual travel, noise and how the movements read
+remain open for [live evaluation](EMBODIMENT_LIVE_TESTS.md#conversational-arms).
+
 ## Requested jokes — December 15
 
 The background comedy writer, pending batches and separate feedback calls are retired.

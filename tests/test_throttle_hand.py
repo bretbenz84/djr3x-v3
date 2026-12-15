@@ -72,11 +72,11 @@ class HandMotionTests(unittest.TestCase):
                 low, high = hand_span(ch, reach)
                 self.assertTrue(low <= value <= high, (ch, value, low, high))
 
-    def test_talking_moves_more_than_idle_and_ends_where_it_began(self):
+    def test_theatrical_talking_moves_more_than_idle_and_ends_where_it_began(self):
         talk_spread, idle_spread = [], []
         for seed in range(40):
             rng = random.Random(seed)
-            lanes = talking_lanes(self.current, rng=rng)
+            lanes = talking_lanes(self.current, rng=rng, flair=True)
             for ch in THROTTLE_HAND:   # The wrist and the fingers each in a lane of their own.
                 hand = [lane for lane in lanes if set(dict(lane[0].targets)) == {ch}]
                 self.assertEqual(len(hand), 1)
@@ -98,7 +98,7 @@ class HandMotionTests(unittest.TestCase):
         low, high = LIMITS[15]
         reached, idle_moves, flicks = set(), [], 0
         for seed in range(40):
-            lanes = talking_lanes(self.current, rng=random.Random(seed))
+            lanes = talking_lanes(self.current, rng=random.Random(seed), flair=True)
             fingers = next(lane for lane in lanes if set(dict(lane[0].targets)) == {15})
             values = [dict(beat.targets)[15] for beat in fingers]
             reached |= set(values)
@@ -112,6 +112,24 @@ class HandMotionTests(unittest.TestCase):
         self.assertGreater(max(reached) - min(reached), .75 * (high - low))
         self.assertGreater(flicks, 40)
         self.assertGreater(sum(idle_moves) / len(idle_moves), 3)   # The hero swing lasts several seconds.
+
+    def test_ordinary_speech_can_rest_or_use_one_hand_for_one_small_beat(self):
+        choices = set()
+        for seed in range(80):
+            lanes = talking_lanes(self.current, rng=random.Random(seed))
+            by_channel = {ch: lane for lane in lanes for ch, _ in lane[0].targets}
+            arms = frozenset(by_channel) & {4, 8}
+            choices.add(arms)
+            self.assertEqual(4 in arms, 17 in by_channel)
+            for ch in THROTTLE_HAND:
+                self.assertEqual(8 in arms, ch in by_channel)
+            for ch in (4, 5, *THROTTLE, *THROTTLE_HAND, 17):
+                if ch in by_channel:
+                    out, back = by_channel[ch]
+                    self.assertGreaterEqual(out.wait, .5)
+                    self.assertLessEqual(abs(dict(out.targets)[ch] - self.current[ch]), 1050)
+                    self.assertEqual(dict(back.targets)[ch], self.current[ch])
+        self.assertEqual(choices, {frozenset(), frozenset({4}), frozenset({8})})
 
     def test_held_hand_stays_still(self):
         lanes = talking_lanes(self.current, held=frozenset(THROTTLE_HAND), rng=random.Random(1))
@@ -224,7 +242,7 @@ class OtherHandsTests(unittest.TestCase):
                 self.assertEqual(tips(idle_lanes(current, random.Random(seed), held=frozenset({ch}),
                                                  phrase=IdlePhrase(((part, 0.),))), ch), [])
             for ch in (16, 17):
-                talk = [lane for lane in talking_lanes(current, rng=random.Random(seed)) if set(dict(lane[0].targets)) == {ch}]
+                talk = [lane for lane in talking_lanes(current, rng=random.Random(seed), flair=True) if set(dict(lane[0].targets)) == {ch}]
                 self.assertEqual(len(talk), 1)
                 targets = [dict(beat.targets) for beat in talk[0]]
                 low, high = hand_span(ch, TIPS_TALK_REACH)
