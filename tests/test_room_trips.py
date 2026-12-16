@@ -396,6 +396,22 @@ class RoomTripValidationTests(unittest.TestCase):
         looks = self.propose(step('look_around'))
         self.assertEqual([s.action for s in looks.steps], ['look_around'])
 
+    def test_known_room_id_supplies_missing_name_alone_or_after_directions(self):
+        from tests.test_drive_session import step
+        go = {**step('go_to', target='lr'), 'pace': 'slow'}
+        trip = self.propose(go).steps[0]
+        self.assertEqual((trip.target, trip.description, trip.pace, trip.directed),
+                         ('lr', 'living room', 'slow', False))
+        plan = self.propose(step('move', meters=.3), step('turn', degrees=-90), go)
+        self.assertEqual([s.action for s in plan.steps], ['move', 'turn', 'go_to'])
+        last = plan.steps[-1]
+        self.assertEqual((last.description, last.prefer, last.directed), ('living room', 'right', True))
+        for invalid in (step('go_to'), step('go_to', target='unknown'), {**go, 'meters': 1}):
+            with self.assertRaisesRegex(ValueError, 'DriveStepFieldsMismatch:go_to'):
+                self.propose(invalid)
+        with self.assertRaisesRegex(ValueError, 'RoomTripsOnlyWhenAsked'):
+            self.propose(go, origin='self_initiated')
+
     def test_plans_the_model_writes_other_ways_still_go_into_the_room(self):
         from tests.test_drive_session import step
         go = {**step('go_to'), 'description': 'the living room', 'target': 'lr'}

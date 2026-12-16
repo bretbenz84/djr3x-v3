@@ -708,6 +708,14 @@ him he got there and he re-surveyed the room he should already know." Times are 
 how the arm rule does beside counters and the island, and a map trip along an extended way. The kitchen passage and
 the workshop threshold's guess saved tonight are still as they were; being moved on and told again corrects them.
 
+## Room ID without a name — December 15, 2026
+
+Eight kitchen requests supplied a known room ID with a null description. The state owner rejected
+each whole plan before motion, including any requested moves and turns. It now fills the missing
+description from the rooms offered for that turn. All eight saved calls passed offline validation
+with the kitchen entry in a test context. Synthetic checks cover directed trips, missing and unknown
+targets, extra fields and self-initiated trips. No wheels moved. Clearance checks are unchanged.
+
 ## Not in this plan
 
 A gamepad tour, a floor plan with every wall, lidar or a depth camera, stairs and other floors,

@@ -496,6 +496,8 @@ class CoreState:
                     if len(same) == 1:
                         named = same[0]
                         raw = {**raw, 'target': named}
+                if action == 'go_to' and named in rooms and raw.get('description') is None:
+                    raw = {**raw, 'description': rooms[named]}
                 if action == 'go_to' and named is None and isinstance(raw.get('description'), str):
                     # Review, November 22 (second): no id at all, only the room's name as they said it. A room he
                     # knows by exactly that name ("kitchen", "the kitchen") is that room, so his map is used.
