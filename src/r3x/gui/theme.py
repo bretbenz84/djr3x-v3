@@ -234,7 +234,7 @@ class HoloPanel(QFrame):
 
     HEADER_H = 44
 
-    def __init__(self, index: str, title: str, content: QWidget, parent=None) -> None:
+    def __init__(self, index: str, title: str, content: QWidget, parent=None, *, action: QWidget | None = None) -> None:
         super().__init__(parent)
 
         self.setObjectName("holoPanel")
@@ -257,6 +257,8 @@ class HoloPanel(QFrame):
         header.addWidget(glyphs)
         header.addWidget(label)
         header.addStretch(1)
+        if action is not None:
+            header.addWidget(action)
         head_box = QWidget()
         head_box.setLayout(header)
         head_box.setFixedHeight(self.HEADER_H - 6)

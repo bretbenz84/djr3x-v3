@@ -33,6 +33,38 @@ renders only; see [Evidence](#evidence).
 The wake supervisor still starts Rex headless (V2 owner ruling, August 8: no window on every
 wake). `--gui` is for hand-started runs. The terminal console keeps working alongside it.
 
+## Camera preview
+
+The operator preview uses a green hologram palette, scanlines and a slow sweep.
+Brief randomized brightness dips, static and occasional partial dropouts
+follow frame time. Separate horizontal tears briefly pull bands of the picture and
+face glow sideways, wrapping at the edges while tracking labels stay steady.
+Repainting a frozen image never animates the signal.
+Moving grain follows capture time. The bright region hugs each tracked face,
+tapers at the chin and fades over the shoulders. The room stays dimly visible
+even when no face is tracked. This visual
+effect does not isolate exact silhouettes or provide privacy. Rex still receives
+the original frames.
+
+Toggle **Objects** to show or hide person and object outlines, names, expressions
+and confidence scores. This starts on and keeps its setting when the doors close.
+Face lighting and Rex’s detection stay active either way.
+
+Between face readings the preview follows motion in small grayscale copies of
+the displayed frames. It keeps up to 24 in memory to align delayed detections
+with the current picture. The glow and face boxes move together. Poor contrast
+or fast turns can leave them behind until the next reading. These estimates stay
+in the preview and are discarded when the doors close.
+
+Use **Hide** beside Visual Feed to close two sliding doors over the last displayed
+frame. **Show** reopens the preview. Clicking again during travel reverses the doors.
+The panel stops copying new images as soon as it starts closing and releases the held
+image and labels when shut. Each dashboard session starts with the preview visible.
+
+This covers the operator preview only. Rex still uses the camera. The camera indicator,
+face tracking and Scene tab keep working. This control does not disable capture or
+change recording settings.
+
 ## What it shows
 
 The console keeps the three-column layout from V2 with a 16:9 camera panel over the Systems tabs, the rigged 3D droid in
@@ -426,3 +458,8 @@ arm isolation, grip travel, the audio cue, eye timing and chest lock. No physica
 servo angles, display latencies or live LED timing were measured. An offline mesh check
 found no intersections between the hanging link and housing at 1° intervals over the
 displayed shoulder range of −60° to +8°.
+
+December 16, 2026. All eight offscreen preview tests passed with synthetic frames
+and OpenCV, including mid-slide reversal, frozen interference and motion between
+face readings. The blocked-I/O run passed 110 checks and skipped 10, including
+the OpenCV motion check. Live camera performance remains unmeasured.

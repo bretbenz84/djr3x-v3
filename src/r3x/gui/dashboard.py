@@ -43,11 +43,36 @@ class LandscapeCameraPanel(ChromePanel):
     """Prefer a 16:9 camera viewport as the operator resizes the columns (V2)."""
 
     def __init__(self, index, title, content):
-        super().__init__(index, title, content)
+        controls = QWidget()
+        buttons = QHBoxLayout(controls)
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(4)
+        self.boxes_button = theme.ConsoleButton("Objects")
+        self.boxes_button.setFixedSize(100, 30)
+        self.boxes_button.setCheckable(True)
+        self.boxes_button.setChecked(True)
+        self.boxes_button.setAccessibleName("Objects and people in the preview")
+        self.boxes_button.setToolTip("Toggle person and object boxes and labels. Rex keeps detecting both.")
+        buttons.addWidget(self.boxes_button)
+        self.preview_button = theme.ConsoleButton("Hide")
+        self.preview_button.setFixedSize(74, 30)
+        self.preview_button.setToolTip("Hide or show this preview only. Rex’s camera stays unchanged.")
+        self.preview_button.setAccessibleName("Hide camera preview")
+        self.preview_button.setCheckable(True)
+        buttons.addWidget(self.preview_button)
+        super().__init__(index, title, content, action=controls)
+        self.boxes_button.toggled.connect(content.set_boxes_visible)
+        self.preview_button.toggled.connect(content.set_covered)
+        self.preview_button.toggled.connect(self._update_label)
         policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
         self.setMinimumHeight(224)
+
+    def _update_label(self, covered):
+        action = "Show" if covered else "Hide"
+        self.preview_button.setText(action.upper())
+        self.preview_button.setAccessibleName(action + " camera preview")
 
     def heightForWidth(self, width):
         viewport_width = max(1, width - 20 - 24)

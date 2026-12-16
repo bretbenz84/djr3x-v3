@@ -354,7 +354,7 @@ class DashboardFeed:
         faces = []
         for row in camera.latest(now):
             person = row.get('identity')
-            faces.append({'box': row.get('box'), 'track_id': row.get('track_id'), 'person_id': person,
+            faces.append({'at': row.get('at'), 'box': row.get('box'), 'track_id': row.get('track_id'), 'person_id': person,
                           'name': self._name(parts, person) if person else None, 'position': row.get('position'),
                           'expression': expression_text(row)})
         return {'frame': frame, 'age': now - frame.at if frame else None, 'faces': faces, 'fps': fps,
