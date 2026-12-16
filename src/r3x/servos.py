@@ -142,6 +142,7 @@ class ServoOwner:
         self._visor_cancel = threading.Event()
         self._visor_wait = wait or self._visor_cancel.wait
         self.visor_talking = False   # talk_visor is moving the visor with a line beside a drive.
+        self._hero_at = self._throttle_at = float('-inf')
         self._talking_head_origin: dict[int, int] | None = None
         self._motion = threading.Event()
         self.motion_until = 0.
@@ -447,7 +448,8 @@ class ServoOwner:
             validate_pose(current)
             lanes = (talking_lanes(current, self._talking_head_origin, self.held_channels, request.speech.neck,
                                    request.speech.pitch, self.rng, request.speech.flair, request.speech.quiet,
-                                   request.speech.feeling, request.speech.cue, request.speech.arms) if request.kind == 'talking' else
+                                   request.speech.feeling, request.speech.cue, request.speech.arms,
+                                   (self.clock() - self._hero_at, self.clock() - self._throttle_at)) if request.kind == 'talking' else
                      idle_lanes(current,self.rng,self.held_channels,request.idle) if request.kind == 'idle' else
                      expressive_lanes(current,request.kind,request.target,request.primitive,request.intensity,
                                       request.hold_seconds,self.held_channels,request.follow_through) if request.kind in {'attention','gesture'} else
@@ -573,6 +575,11 @@ class ServoOwner:
                                 self.on_camera_motion(True, request.request_id, request.kind)
                         touched.update(targets)  # Include partially sent batches on failure.
                         self._bus.targets(targets)
+                        if request.kind in ('idle', 'talking'):
+                            if changes.intersection((4, 5)):
+                                self._hero_at = self.clock()
+                            if changes.intersection(THROTTLE):
+                                self._throttle_at = self.clock()
                         changed.update(changes)
                         self.commanded.update(targets)
                         if 7 in targets:
@@ -936,7 +943,7 @@ class TalkingMotion:
         self.after_speech = lambda: None   # A line played to its end (RobotServos: idle carries on).
         self.gaze = None   # callable -> fresh SpeakerAim, initial neck pulse or None
         self.feeling = lambda turn_id: None
-        self._plain_turn = None
+        self._flair_turn = None
         self._expressive_turn = None
         self.flair = None  # callable -> True while pride mode is on (the state owner's voice modes)
         self.visor_only = False   # Beside a drive: only the visor moves (ServoOwner.talk_visor).
@@ -981,15 +988,15 @@ class TalkingMotion:
                 # A laugh or glance gives way to restrained motion on longer phrases.
                 speech = replace(anchor, feeling=feeling, cue=accent if index == 0 else None,
                                  quiet=quiet or (accent is not None and feeling is None and index > 0))
-                # Streamed phrases share one ordinary opportunity. A later
-                # delivered feeling can still replace ordinary movement.
+                # Theatrical flourishes and emotional accents stay once per turn.
+                # Ordinary gestures follow actual arm activity across phrases.
                 if feeling:
                     speech = replace(speech, arms=not quiet and self._expressive_turn != turn_id)
                     if not quiet:
                         self._expressive_turn = turn_id
-                elif not speech.quiet and not accent:
-                    speech = replace(speech, arms=turn_id not in (self._plain_turn, self._expressive_turn))
-                    self._plain_turn = turn_id
+                elif speech.flair and not speech.quiet and not accent:
+                    speech = replace(speech, flair=self._flair_turn != turn_id)
+                    self._flair_turn = turn_id
                 self.result = self.owner.execute(ServoRequest(
                     f'{turn_id}:talk:{index}', self.owner.version, 'talking',
                     self.owner.clock() + 30., speech=speech), self._token)

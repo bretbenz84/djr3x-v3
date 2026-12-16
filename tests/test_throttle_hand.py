@@ -44,21 +44,16 @@ class HandRangeTests(unittest.TestCase):
                          {'throttle_wrist': 69, 'throttle_fingers': 43})   # Level wrist 1451 us; fingers 1706 us (of 1500-1975).
 
     def test_the_servo_menu_mirrors_the_limits(self):
-        # Read the menu's table as written: importing the app would load its serial and menu machinery.
-        import ast
-        from pathlib import Path
-        source = (Path(__file__).resolve().parent.parent / 'operator_tools/tools/rex_servo_menubar.py').read_text()
-        values = {node.targets[0].id if isinstance(node, ast.Assign) else node.target.id: node.value
-                  for node in ast.parse(source).body
-                  if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None
-                  and isinstance(node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)}
-        table = {cfg['ch']: cfg for cfg in ast.literal_eval(values['_SERVO_DEFAULTS']).values()}
+        from tests.test_servo_wiring import servo_menu
+        menu = servo_menu()
+        table = {cfg['ch']: cfg for cfg in menu._SERVO_DEFAULTS.values()}
+        self.assertEqual((table[8]['min'], table[8]['max']), (4280, 5994))
         self.assertEqual(sorted(table), sorted(LIMITS))
         for ch in THROTTLE_HAND:
             self.assertEqual((table[ch]['min'], table[ch]['max'], table[ch]['neutral']), (*LIMITS[ch], dict(HAND_PARK)[ch]))
         for ch, value in TIPS_PARK:
             self.assertEqual((table[ch]['min'], table[ch]['max'], table[ch]['neutral']), (*LIMITS[ch], value))
-        self.assertEqual(set(ast.literal_eval(values['_HAND_DIRECTIONS'])),
+        self.assertEqual(set(menu._HAND_DIRECTIONS),
                          {'throttle_wrist', 'throttle_fingers', 'poker_wrist', 'hero_fingers'})
 
 
@@ -113,23 +108,31 @@ class HandMotionTests(unittest.TestCase):
         self.assertGreater(flicks, 40)
         self.assertGreater(sum(idle_moves) / len(idle_moves), 3)   # The hero swing lasts several seconds.
 
-    def test_ordinary_speech_can_rest_or_use_one_hand_for_one_small_beat(self):
-        choices = set()
+    def test_ordinary_speech_staggers_both_arms_and_hands_without_looping(self):
+        leaders, starts = set(), []
         for seed in range(80):
             lanes = talking_lanes(self.current, rng=random.Random(seed))
             by_channel = {ch: lane for lane in lanes for ch, _ in lane[0].targets}
-            arms = frozenset(by_channel) & {4, 8}
-            choices.add(arms)
-            self.assertEqual(4 in arms, 17 in by_channel)
-            for ch in THROTTLE_HAND:
-                self.assertEqual(8 in arms, ch in by_channel)
+            hero, throttle = by_channel[4][0].wait, by_channel[8][0].wait
+            leaders.add(hero < throttle)
+            starts.append(min(hero, throttle))
+            self.assertGreater(abs(hero - throttle), 1.3)
+            self.assertLess(max(hero, throttle), 3.9)
             for ch in (4, 5, *THROTTLE, *THROTTLE_HAND, 17):
-                if ch in by_channel:
-                    out, back = by_channel[ch]
-                    self.assertGreaterEqual(out.wait, .5)
-                    self.assertLessEqual(abs(dict(out.targets)[ch] - self.current[ch]), 1050)
-                    self.assertEqual(dict(back.targets)[ch], self.current[ch])
-        self.assertEqual(choices, {frozenset(), frozenset({4}), frozenset({8})})
+                out, back = by_channel[ch]
+                self.assertEqual(out.wait, hero if ch in (4, 5, 17) else throttle)
+                self.assertLessEqual(abs(dict(out.targets)[ch] - self.current[ch]), 1050)
+                self.assertEqual(dict(back.targets)[ch], self.current[ch])
+        self.assertEqual(leaders, {True, False})
+        self.assertGreater(sum(t < .5 for t in starts), len(starts) / 2)
+        self.assertGreater(max(starts), 1.)
+
+    def test_free_arm_leads_when_the_other_is_held(self):
+        for held, free in (((4, 5, 17), 8), ((*THROTTLE, *THROTTLE_HAND), 4)):
+            lanes = talking_lanes(self.current, held=held, rng=random.Random(5))
+            by_channel = {ch: lane for lane in lanes for ch, _ in lane[0].targets}
+            self.assertFalse(set(held).intersection(by_channel))
+            self.assertLess(by_channel[free][0].wait, 1.6)
 
     def test_held_hand_stays_still(self):
         lanes = talking_lanes(self.current, held=frozenset(THROTTLE_HAND), rng=random.Random(1))

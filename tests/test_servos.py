@@ -305,10 +305,49 @@ class ServoTests(unittest.TestCase):
         self.assertEqual(self.port.targets, [])
 
     def test_unsafe_throttle_rejects_before_head_moves(self):
-        self.port.pose.update({8:7200,9:5600,10:8800})
+        self.port.pose.update({8:5800,9:5600,10:8800})
         self.owner.start()
         self.assertEqual(self.execute().status, 'rejected')
         self.assertEqual(self.port.targets, [])
+
+    def test_recorded_lower_limit_applies_to_named_and_direct_commands(self):
+        self.owner.start()
+        self.execute()
+        measured = {8: 5994, 9: 4201, 10: 6689}
+        for bad in ({8: 5995}, {8: 7400}, {8: 5994, 9: 5589, 10: 9511}):
+            self.port.packets.clear()
+            result = self.owner.execute(self.request('pose', pose=bad), Cancellation())
+            self.assertEqual(result.status, 'rejected')
+            self.assertFalse(self.port.targets)
+        result = self.owner.execute(self.request('pose', pose='throttle_down'), Cancellation())
+        self.assertEqual(result.status, 'pulses_reached')
+        self.assertEqual({ch: self.port.pose[ch] for ch in THROTTLE}, measured)
+        self.assertEqual(self.execute('shutdown').status, 'pulses_reached')
+        self.assertLess(self.port.pose[8], measured[8])
+
+    def test_throttle_routes_keep_the_recorded_bend_through_the_last_descent(self):
+        from r3x.servo_poses import (NAMED_POSES, THROTTLE_GRAB, THROTTLE_IDLE,
+                                     THROTTLE_RELAXED, throttle_route)
+        poses = [dict(p) for p in (PARK, TUCK, THROTTLE_GRAB, FULL_DOWN, REST,
+                                  NAMED_POSES['throttle_offer'], NAMED_POSES['throttle_high_five'],
+                                  *THROTTLE_IDLE, *THROTTLE_RELAXED)]
+        for start in poses:
+            for end in poses:
+                at = start
+                for target in throttle_route(start, end):
+                    self.assertLessEqual(target[8], 5994)
+                    if max(at[8], target[8]) > 5800:
+                        # Neither joint can swing during the final approach or retraction.
+                        for pose in (at, target):
+                            self.assertEqual((pose[9], pose[10]), (4201, 6689))
+                    at = target
+                self.assertEqual(at, end)
+
+    def test_old_low_readback_fails_before_energizing_any_joint(self):
+        self.port.pose.update({8: 7400, 4: 0})
+        with self.assertRaisesRegex(ValueError, 'InvalidServoPulse'):
+            self.owner.start()
+        self.assertFalse(self.port.targets)
 
     def test_full_down_retracts_shoulder_before_tuck_and_park(self):
         self.port.pose.update(dict(FULL_DOWN))
@@ -455,14 +494,14 @@ class ServoTests(unittest.TestCase):
         self.assertTrue({0,1,2,3,4,5} <= channels)
         self.assertNotIn(7,channels)
 
-    def test_hero_accent_runs_once_while_the_head_and_visor_keep_moving(self):
+    def test_both_arm_accents_run_once_while_the_head_and_visor_keep_moving(self):
         self.owner.start()
         self.execute()
         self.owner.rng = random.Random(9)
         self.port.packets.clear()
         result = self.execute('talking')
         self.assertEqual(result.status,'pulses_reached')
-        self.assertEqual(len(result.completed_lanes), 6)
+        self.assertEqual(len(result.completed_lanes), 9)
         def targets(ch):
             return [p[2]+128*p[3] for p in self.port.targets if p[:2]==bytes((0x84,ch))]
         self.assertGreater(len(targets(3)),4)
@@ -479,7 +518,7 @@ class ServoTests(unittest.TestCase):
         self.assertEqual(len(targets(4)), 2)
         self.assertEqual(len(targets(5)), 2)
         self.assertEqual(len(targets(17)), 2)
-        self.assertFalse(any(p[0] == 0x9F and p[2] == 8 for p in self.port.targets))
+        self.assertEqual(sum(p[0] == 0x9F and p[2] == 8 for p in self.port.targets), 2)
         # The head starts first; the visor and arm follow a moment later, not all at once.
         first=lambda ch:next(i for i,p in enumerate(self.port.targets) if p[:2]==bytes((0x84,ch)))
         self.assertLess(first(0),first(3));self.assertLess(first(0),first(4))
@@ -597,6 +636,34 @@ class ServoTests(unittest.TestCase):
             # Each emphasis is measured from the startup anchor, never from where the last stopped.
             self.assertLessEqual(abs(self.port.pose[0]-5472),7*NECK_PER_DEG+1)
             self.assertLessEqual(abs(self.port.pose[1]-HEAD_LIFT_NORMAL),160)
+
+    def test_short_phrases_take_turns_and_long_phrases_still_use_both_arms(self):
+        self.owner.start()
+        self.execute()
+        self.owner.rng = random.Random(9)
+        motion = TalkingMotion(self.owner)
+        self.addCleanup(motion.stop)
+        def phrase(seconds):
+            # Playback can cross a cycle boundary. Observe the whole phrase.
+            initial = self.port.pose.copy()
+            moved = set()
+            def record():
+                moved.update(ch for ch, value in self.port.pose.items() if value != initial[ch])
+            self.port.on_target = record
+            until = self.clock() + seconds
+            motion.start('same-reply', Cancellation(guard=lambda: self.clock() < until))
+            motion._thread.join(2.)
+            result = motion.stop(finished=True)
+            self.assertEqual(result.status, 'cancelled')
+            self.assertNotIn(7, moved)
+            self.clock.wait(.25)
+            return moved & {4, 8, 9}
+        self.assertFalse(phrase(.1))  # An interrupted start cannot spend either movement.
+        first, second = phrase(.85), phrase(.85)
+        self.assertTrue(first and second and first.isdisjoint(second))
+        self.assertTrue({4, 9} <= first | second)
+        for _ in range(2):
+            self.assertTrue({4, 9} <= phrase(5.))
 
     def test_long_speech_refreshes_face_aim_between_cycles(self):
         from r3x.gaze import SpeakerAim

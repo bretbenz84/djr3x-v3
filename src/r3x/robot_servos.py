@@ -486,7 +486,7 @@ class RobotServos:
         return receipt
 
     def _put_down(self, request_id):
-        """Put what he holds on the floor (owner, November 20): the arm lowers all the way (throttle_down's
+        """Lower what he holds to the recorded stop (throttle_down's
         pose, by way of a raised arm, so the front right must be clear), then the fingers open and the
         arm rests a moment later."""
         from .servo_poses import FINGERS_OPEN, FULL_DOWN

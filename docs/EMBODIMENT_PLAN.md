@@ -27,7 +27,8 @@ priority. The first values need a live viewing.
 | Skeptical or offended | The head carries it and the arms stay quiet. |
 
 [Ordinary speech and idle](SERVO_INTEGRATION.md#december-15--arms-during-conversation)
-can leave both reaching arms at rest. These movements use phrase timing.
+stagger the arms. Short lines give one hand time to lead, longer ones let
+the other answer. These movements use phrase timing.
 They do not track individual words or infer a mood from the transcript.
 
 ## Groundwork in the code

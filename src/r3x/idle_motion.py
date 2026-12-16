@@ -44,8 +44,8 @@ from .servos import ServoRequest
 # October 12), so each arm is one part.
 # The head keeps a short rhythm while the arms rest independently. During a bout
 # the poker arm still sways in each phrase so its tail motion stays continuous.
-PART_SECONDS = {'head': (.75, 1.4), 'visor': (4., 9.), 'hero': (5., 10.), 'poker': (0., 0.),
-                'throttle': (4., 8.)}
+PART_SECONDS = {'head': (.75, 1.4), 'visor': (4., 9.), 'hero': (3.5, 6.5), 'poker': (0., 0.),
+                'throttle': (3., 5.5)}
 # The hero arm's shoulder joins its move at most this often: it carries the microphone
 # array, and each swing invalidates the bearing and the voice-learning hold.
 SWING_SECONDS = (30., 60.)
@@ -56,7 +56,7 @@ TAIL_REST_SECONDS = (25., 50.)
 # Owner, October 21: the throttle arm held half-raised looks like a person straining. It moves
 # in short bouts (between bouts it was the old 5-11 s rhythm), then lowers and rests.
 THROTTLE_BOUT_MOVES = (1, 3)
-THROTTLE_REST_SECONDS = (18., 35.)
+THROTTLE_REST_SECONDS = (11., 20.)
 # Owner, October 21: when a line ended every arm froze for seconds; it read as alive, then
 # suddenly not. The arms run on, then idle carries the liveliness of talking and lets it fade:
 # energy 1 as speech ends, e^(-t/AFTER_SPEECH_SECONDS) after, shortening part rhythms and moves.
@@ -135,6 +135,7 @@ class IdleMotion:
         # What the head is doing and since when, for Rex's own sense of where he is looking
         # (October 14, 1662b007: asked "what are you looking at?" he could only describe the view).
         self.activity = ('following_people', float('-inf'))
+        self._arm_counts = {}
         self._counts = {}          # Phrase outcomes since the last summary row.
         self._report_at = float('-inf')
         self.closed = False
@@ -386,7 +387,7 @@ class IdleMotion:
                 self._due['head'] = now
             # A phrase boundary must not wake the throttle or replay a stale target.
             for part in ('hero', 'throttle'):
-                self._due[part] = max(self._due.get(part, now), now + 3.)
+                self._due[part] = max(self._due.get(part, now), now + .9)
             for part, after in (('poker', .1), ('visor', .3)):
                 self._due[part] = min(self._due.get(part, now + after), now + after)
             if self._tail_until is None:
@@ -545,10 +546,12 @@ class IdleMotion:
             if not allowed:
                 self._stop()
                 return
-            if self.trace and now >= self._report_at:
+            if self.trace and now >= self._report_at and not (self._thread and self._thread.is_alive()):
                 # One row per phrase would be about 40 a minute; summarize every half minute.
                 if self._counts:
-                    self.trace.emit('idle_motion_summary', phrases=dict(self._counts), gaze=self.gaze)
+                    self.trace.emit('idle_motion_summary', phrases=dict(self._counts), gaze=self.gaze,
+                                    arm_changes=dict(self._arm_counts))
+                self._arm_counts = {}
                 self._counts, self._report_at = {}, now + 30.
             if self._thread is not None:
                 if self._thread.is_alive(): return
@@ -635,6 +638,7 @@ class IdleMotion:
         elif self._return_look:
             return   # Let the camera settle without an intervening idle phrase.
         else:
+            previous_bout = self._throttle_left
             phrase = self._compose(now, calm)
         if phrase is None:
             return
@@ -643,6 +647,17 @@ class IdleMotion:
         token = self._cancel = Cancellation()
         def run():
             result = self.owner.execute(request, token)
+            for part, _ in phrase.parts:
+                if part not in ('hero', 'throttle', 'poker'):
+                    continue
+                if set(IDLE_CHANNELS[part]).intersection(result.changed_channels):
+                    self._arm_counts[part] = self._arm_counts.get(part, 0) + 1
+                elif not glance and part != 'poker' and result.status == 'cancelled':
+                    # Speech often wins before a delayed lane sends anything.
+                    # Don't spend a whole rest on a motion that never started.
+                    self._due[part] = now
+                    if part == 'throttle':
+                        self._throttle_left = previous_bout
             if glance:
                 if (result.status == 'pulses_reached' and result.completed_lanes
                         and 0 in result.changed_channels and not token.event.is_set()):

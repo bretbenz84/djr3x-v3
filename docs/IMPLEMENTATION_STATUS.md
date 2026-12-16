@@ -14,19 +14,32 @@ outside the invitation window. The conversation model decides whether to join a 
 independent laugh. All 67 focused blocked-I/O checks passed. The M2 detected four shipped
 clips and rejected silence offline. Real human laughter and audible output need a live test.
 
+## Throttle lower stop — December 15
+
+After chassis contact, the [recorded pose](SERVO_INTEGRATION.md#december-15--throttle-lower-stop-after-chassis-contact)
+sets the software limit. Idle, wake, park and drive use higher shoulders.
+Simulated checks cover old targets, startup refusal, menu slider limits and
+full-down return. The display model puts the fingertips roughly 7–11 cm
+above the floor at the stop. Physical travel, object release height and
+clearance still need an empty-hand check on Rex.
+
 ## Conversational arm movement — December 15
 
 [Talking and idle](SERVO_INTEGRATION.md#december-15--arms-during-conversation)
-now leave room for a pause or one small gesture. The [seven feelings](EMBODIMENT_PLAN.md#arms-during-a-reply)
-shape the choice of arm, travel and timing. Expression Studio shows throttle
-shoulder and elbow targets alongside the hero arm.
+now stagger the reaching arms. Ordinary movement can continue across a reply.
+The [seven feelings](EMBODIMENT_PLAN.md#arms-during-a-reply) still have their
+own accents and pauses. Idle retries an arm interrupted before it moved.
 
-All 208 focused blocked-I/O checks passed. The full suite completed with
-2,807 tests, 14 skipped and no failures. A separate simulation used 100
-seeds at each of five upright and two relaxed poses. None of the 200 ordinary
-starts from low rest raised the shoulder. Both strengths of all seven feelings
-passed pulse and route checks from those poses. The 14 Studio previews generated
-without controller errors. Actual travel, noise and how the movements read
+A simulated board used the timing of 23 conversational phrases from the
+December 15 run, treating all as ordinary speech without intervening idle
+motion. Across 20 seeds, a changed hero or throttle target occurred in an
+average of 22.2 phrases, up from 6.4 with the one-gesture limit. Both arms
+moved in 13.1 phrases on average. The board reaches targets instantly.
+
+A separate check used 100 seeds per pose across five upright and two relaxed
+poses. All ordinary throttle routes passed clearance checks. All 200 starts
+from low rest moved the elbow and left the shoulder down. Expression Studio
+generated all 14 previews. Actual travel, noise and how the movements read
 remain open for [live evaluation](EMBODIMENT_LIVE_TESTS.md#conversational-arms).
 
 ## Requested jokes — December 15

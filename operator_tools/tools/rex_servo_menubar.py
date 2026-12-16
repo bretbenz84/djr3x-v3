@@ -20,11 +20,6 @@ How it shares the serial port with main.py (ports are exclusive-open):
   and updates the sliders; channels reporting 0 (servo off) show their
   neutral slider placeholder with an explicit off label instead.
 
-"Restart Pololu" sends the Maestro GO HOME command (0xA2): every channel
-returns to its configured home/startup position — the recover-a-weird-pose
-button. (The Maestro has no soft-reboot over serial; go-home + a fresh
-position read is the meaningful restart.)
-
 November 23, 2026: the board was rewired from the top of Rex down. Each "ch" in the table is the
 servo's fixed id in Rex's program; servo_wiring.toml says which board channel it is on, the sliders
 are listed and labelled by that channel, and only the wire reads and writes translate.
@@ -90,7 +85,8 @@ log = logging.getLogger("rex_servo")
 
 from tools.throttle_sequences import Recorder, load_sequence, require_start_pose, validate_pose
 from r3x.servo_wiring import load as _load_wiring
-from r3x.servo_poses import POKER, THROTTLE, UNPOWERED_REST as _LIMP_REST, poker_route, throttle_route
+from r3x.servo_poses import (LIMITS, POKER, THROTTLE, SHOULDER_FOLDED, full_down_corridor,
+                             UNPOWERED_REST as _LIMP_REST, poker_route, throttle_route)
 
 # Each servo's "ch" below is its fixed id in Rex's program; servo_wiring.toml (repository root) says
 # which board channel carries it (owner, November 23). Only the wire writes and reads translate.
@@ -114,7 +110,6 @@ _CMD_SET_TARGET = 0x84        # Pololu compact protocol (hardware/servos.py)
 _CMD_SET_SPEED = 0x87
 _CMD_SET_ACCEL = 0x89
 _CMD_GET_POSITION = 0x90
-_CMD_GO_HOME = 0xA2
 
 # Mirror of src/r3x/servo_poses.py LIMITS (q-µs). Keep in sync when the robot changes.
 _SERVO_DEFAULTS: dict[str, dict[str, int]] = {
@@ -136,7 +131,7 @@ _SERVO_DEFAULTS: dict[str, dict[str, int]] = {
     "hero_fingers": {"ch": 17, "min": 4968, "max": 6992, "neutral": 6000,  # 1242–1748 µs, mid 1500 (Nov 22)
                     "speed": 20, "acceleration": 4},
     # Neutral is only an unsent slider placeholder, never a startup command.
-    "throttle_shoulder": {"ch": 8, "min": 4280, "max": 7840, "neutral": 6000,  # 1070-1960 us (Nov 22); 1850 straight down
+    "throttle_shoulder": {"ch": 8, "min": LIMITS[8][0], "max": LIMITS[8][1], "neutral": 4960,
                           "speed": 30, "acceleration": 6},
     "throttle_elbow": {"ch": 9, "min": 2000, "max": 10000, "neutral": 6000,
                        "speed": 70, "acceleration": 12},
@@ -245,7 +240,7 @@ _snap_lock = threading.Lock()
 _snap: dict = {
     "mode": "connecting",       # connecting | live | dormant | no_port
     "detail": "starting…",
-    # channel → q-µs read from the board at (re)connect / after go-home; the UI
+    # channel → q-µs read from the board at (re)connect; the UI
     # timer applies these to the sliders once, then clears the entry.
     "pending_positions": {},
 }
@@ -287,7 +282,6 @@ def _take_pending_positions() -> dict[int, int]:
 
 _tx_lock = threading.Lock()
 _targets: dict[int, int] = {}
-_go_home = threading.Event()
 _park = threading.Event()
 
 
@@ -297,12 +291,6 @@ def _queue_target(channel: int, qus: int) -> None:
             _update(sequence_status="Stop playback before using manual controls")
             return
         _targets[channel] = int(qus)
-
-
-def _queue_go_home() -> None:
-    with _tx_lock:
-        _targets.clear()      # a queued drag must not immediately undo the home
-    _go_home.set()
 
 
 def _queue_park() -> None:
@@ -346,6 +334,8 @@ def _run_park(ser, by_channel) -> dict[int, int]:
 
 
 def _encode_set_target(channel: int, qus: int) -> bytes:
+    if channel == 8 and not LIMITS[8][0] <= qus <= LIMITS[8][1]:
+        raise ValueError("Throttle shoulder outside measured travel")
     return bytes([_CMD_SET_TARGET, _board(channel), qus & 0x7F, (qus >> 7) & 0x7F])
 
 
@@ -372,7 +362,24 @@ def _write_target(ser, cfg: dict[str, int], qus: int, *, playback=False) -> None
         invalidate_park()
     # The board cannot ramp a limp servo's first pulse (it does not know where the servo is), so the
     # first goes where it most likely hangs and the move to the slider then eases from there.
-    limp = not playback and _read_positions(ser, [ch]).get(ch) == 0
+    current = _read_positions(ser, [ch]).get(ch) if not playback or ch == 8 else None
+    limp = not playback and current == 0
+    # Enter the last part of travel only with the recorded elbow and
+    # forearm. Finish the shoulder move before accepting another slider.
+    crossing = False
+    if ch == 8:
+        if current is None:
+            raise ValueError("Cannot read throttle shoulder")
+        crossing = max(current, qus) > SHOULDER_FOLDED
+        if qus > SHOULDER_FOLDED:
+            _require_stationary(ser)
+            joints = _read_positions(ser, [9, 10])
+            if len(joints) != 2 or not full_down_corridor({8: qus, **joints}):
+                raise ValueError("Lower only with the recorded throttle elbow and forearm")
+    elif ch in (9, 10):
+        shoulder = _read_positions(ser, [8]).get(8)
+        if shoulder is None or shoulder > SHOULDER_FOLDED:
+            raise ValueError("Raise the throttle shoulder before changing the elbow or forearm")
     commands = []
     for key, cmd in (("acceleration", _CMD_SET_ACCEL), ("speed", _CMD_SET_SPEED)):
         if key in cfg:
@@ -384,6 +391,8 @@ def _write_target(ser, cfg: dict[str, int], qus: int, *, playback=False) -> None
     for command in commands:
         if ser.write(command) != len(command):
             raise OSError("Incomplete Maestro command write")
+    if crossing:
+        _wait_still(ser)
     if _recorder is not None and not playback and ch in (8, 9, 10):
         _recorder.record(ch, qus, cfg["speed"], cfg["acceleration"])
         _update(sequence_status=f"Recording: {_recorder.data['name']} · {len(_recorder.data['events'])} commands")
@@ -570,7 +579,6 @@ def _worker() -> None:
             ser = None
         with _tx_lock:
             _targets.clear()
-        _go_home.clear()
         _park.clear()
         _discard_measurement_requests()
         _cancel_sequence_state()
@@ -604,25 +612,6 @@ def _worker() -> None:
             _update(mode="live", detail=f"live on {port}",
                     pending_positions=positions)
 
-        # Go-home outranks queued targets (it also cleared them at queue time).
-        if _go_home.is_set() and (_recorder is not None or _playback is not None):
-            _go_home.clear()
-            _update(sequence_status="Finish or stop the sequence before go-home")
-        if _go_home.is_set():
-            _go_home.clear()
-            try:
-                invalidate_park()
-                ser.write(bytes([_CMD_GO_HOME]))
-                log.info("Sent GO HOME — all channels to their home positions.")
-                time.sleep(0.6)                     # let the servos travel
-                positions = _read_positions(ser, channels)
-                with _snap_lock:
-                    _snap["pending_positions"].update(positions)
-            except Exception as exc:
-                log.warning("GO HOME failed (%s) — reopening.", exc)
-                _close()
-                continue
-
         if _park.is_set():
             _park.clear()
             if _recorder is not None or _playback is not None:
@@ -648,6 +637,10 @@ def _worker() -> None:
         for ch, qus in pending.items():
             try:
                 _write_target(ser, by_channel[ch], qus)
+            except ValueError as exc:
+                # A rejected slider target must not look like the accepted position.
+                _update(detail=str(exc), pending_positions=_read_positions(ser, list(pending)))
+                break
             except Exception as exc:
                 log.info("set_target write failed (%s) — reopening.", exc)
                 _close()
@@ -662,7 +655,7 @@ def _worker() -> None:
                 try:
                     # Keep slider targets from racing the readback snapshot.
                     with _tx_lock:
-                        if pending or _targets or _go_home.is_set():
+                        if pending or _targets or _park.is_set():
                             raise ValueError("Wait for pending movement, then try again")
                         positions = _capture_measurement(ser, by_channel, request[1])
                         summary = " / ".join(f"{positions[ch] / 4:g}" for ch in (8, 9, 10))
@@ -680,7 +673,7 @@ def _worker() -> None:
             if request is not None:
                 try:
                     with _tx_lock:
-                        if pending or _targets or _go_home.is_set():
+                        if pending or _targets or _park.is_set():
                             raise ValueError("Wait for pending movement, then try again")
                         _sequence_request(ser, by_channel, request)
                 except Exception as exc:
@@ -807,9 +800,7 @@ def run_app() -> int:
                 menu += [label, slider]
                 self._set_label(name, cfg["neutral"], "unread")
             self._park = rumps.MenuItem("Park all servos (slowly)", callback=self._on_park)
-            self._restart = rumps.MenuItem("Restart Pololu (all home)",
-                                           callback=self._on_restart)
-            menu += [None, self._park, self._restart]
+            menu += [None, self._park]
             self.menu = menu
             self._timer = rumps.Timer(self._refresh, 1.0)
             self._timer.start()
@@ -918,14 +909,6 @@ def run_app() -> int:
             log.info("User clicked Park all servos.")
             _queue_park()
 
-        def _on_restart(self, _item):
-            if _snapshot()["mode"] != "live":
-                return
-            if _measurement_mode.is_set() or _snapshot().get("sequence_mode") in ("recording", "playing"):
-                return
-            log.info("User clicked Restart Pololu — queueing GO HOME.")
-            _queue_go_home()
-
         def _refresh(self, _timer):
             s = _snapshot()
             mode_line = {
@@ -938,7 +921,6 @@ def run_app() -> int:
             self._sequence_status.title = s.get("sequence_status", "Sequence: idle")
             self._refresh_sequences()
             self._measurement_status.title = s.get("measurement_status", "Measurement: off")
-            self._restart.hidden = (s["mode"] != "live" or _measurement_mode.is_set() or s.get("sequence_mode") in ("recording", "playing"))
             self._park.hidden = s["mode"] != "live" or s.get("sequence_mode") in ("recording", "playing")
             for ch, qus in _take_pending_positions().items():
                 name = self._by_channel.get(ch)

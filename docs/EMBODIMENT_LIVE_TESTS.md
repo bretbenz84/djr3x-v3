@@ -50,8 +50,10 @@ One at a time, provoke each feeling and watch the seconds after the gesture.
 ### Conversational arms
 
 Start with the throttle relaxed. Compare a short answer, a longer explanation
-and a reply in several phrases. Watch for the shoulder staying down on ordinary
-speech, pauses between gestures and no new lift each time audio stops. Repeat
+and a reply in several phrases. Look for a small movement early, then a
+smaller response from the other arm if the line continues. Check that the
+lowered shoulder stays down during ordinary speech and the elbow still moves.
+Interrupt a line and watch for a natural return to idle between replies. Repeat
 with the arm already up. Compare [the seven feelings](EMBODIMENT_PLAN.md#arms-during-a-reply)
 with the sound off. Check whether the quick amused bounce reads differently
 from the sustained proud lift and whether disappointment leaves the arm lower.

@@ -6,15 +6,44 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 15 — throttle lower stop after chassis contact
+
+The owner's Servo Control recording **lowest safe throttle pose** supersedes
+all earlier lower limits and home instructions. Larger shoulder pulses lower
+the arm. The shoulder range is now 1070–1498.5 µs (logical servo 8, board 9).
+
+| Position | Shoulder µs | Elbow µs | Forearm µs |
+| --- | ---: | ---: | ---: |
+| Recorded full down | 1498.5 | 1050.25 | 1672.25 |
+| Folded park | 1450 | 2496 | 512 |
+| Idle rest | 1450 | 2000 or 2100 | 512 |
+| Tuck | 1412.5 | 2100 | 512 |
+
+Only the first row was measured. Below folded park, Rex checks the elbow
+and forearm against the recording within 0.5 µs. He aligns those joints
+while raised before lowering and retracts the shoulder before folding.
+The new full-down pose needs front clearance. It also ends the lowering
+step of `hand_put_down`, which still opens the fingers there. The hand may
+now release above the floor. Verify with an empty hand before using objects.
+
+Rex refuses an out-of-range startup reading before writing targets.
+Servo Control shares the shoulder limit, checks the final approach and
+keeps the other two joints fixed there. Use **Park all servos**. The raw
+board home shortcut bypassed these limits and has been removed. Restart
+Rex and Servo Control to pick up the changes. No board settings changed.
+Power-on behavior, unpowered sag and physical clearance along each path
+remain unverified. Maestro readback reports pulses, not shaft position.
+
 ## December 15 — arms during conversation
 
-This replaces the old two raised throttle poses, repeating hero swing and
-automatic arm restart at each phrase boundary. On an ordinary reply the first
-eligible talking cycle offers the throttle a small beat 32% of the time, the
-hero arm 42%, and neither 26%. These are initial choices before holds, clearance
-and playback length. A short line may finish before the movement starts.
-The selected hand follows its arm. The separate theatrical pride voice mode
-keeps its broad flourish. The poker arm keeps its smaller sway.
+During ordinary speech the free arm that has been still longer leads with a
+small movement after 0.18–1.58 seconds, usually within half a second.
+If speech continues, the other arm follows 1.35–2.25 seconds later with a
+smaller movement. Each hand follows its arm. A new cycle or phrase waits until at least 1.8 seconds after that arm's
+last changed idle or speech target. A cancelled movement that never started causes no delay.
+A relaxed throttle can bend at the elbow without raising the shoulder.
+The theatrical pride voice keeps its broad flourish once per turn.
+The poker arm keeps its smaller sway.
 
 A [delivered expression](EMBODIMENT_PLAN.md#arms-during-a-reply) can still
 give the turn one expressive accent. Completed reaching-arm lanes stay done
@@ -25,10 +54,16 @@ joints still apply. Duration sets a speed profile and is no guarantee of
 physical travel time.
 
 After a completed phrase, sent targets can finish. Neither reaching arm gets
-a fresh idle move for at least three seconds. Longer rests survive speech,
+a fresh idle move for at least 0.9 seconds. Longer rests survive speech,
 the arms take separate turns and both keep their idle pace. A low throttle
 can now adjust just the elbow and hand during an idle bout. Idle no longer
 draws from the old high talking poses. Stop and interruption still hold motion.
+
+At normal idle pace the hero arm is due every 3.5–6.5 seconds and the throttle
+every 3–5.5 seconds during a bout, with 11–20 seconds of lower rest between
+bouts. Other activity can delay these moves. Cancellation before the first
+changed arm target leaves the move due. The idle summary counts phrases
+with changed targets for each arm in `arm_changes`.
 
 ## December 12: negotiating servo conflicts
 
@@ -244,7 +279,7 @@ bends already lay inside the range. The hero fingers (channel 17) are 1242–174
 that range around it. The Maestro's stored ranges for channels 5 and 17 must allow these.
 Synthetic checks only; nothing has moved.
 
-## November 22: the throttle shoulder's range is 1070–1960 µs
+## November 22: previous throttle range (superseded December 15)
 
 Owner: channel 8 runs 1070–1960 µs (`LIMITS[8]` 4280–7840; was 906–2000 µs). Straight down
 (1850 µs), the 45° rest (1240 µs) and every other shoulder pose already lie inside it. Fully up
@@ -632,7 +667,7 @@ Pololu" sends the lift to that home, not to 1093 µs, until the owner changes it
 Center. Synthetic checks only (simulated board); the height, the 1.5 s rise and how the surprise
 looks are **not yet seen on the robot**.
 
-## November 14: the reworked throttle shoulder
+## November 14: the reworked throttle shoulder (superseded December 15)
 
 Owner, after reworking the throttle arm's shoulder (channel 8): lower limit 2000 µs, straight down
 1850 µs (the lower rest), 45° up 1240 µs, upper limit 906 µs (`LIMITS[8]` 3624–8000; was
@@ -648,10 +683,8 @@ the clearance rule's shoulder thresholds, to the same place in the swing, betwee
 talking 3360/4000 → 4404/4828, idle 3920–4480 → 4776–5100, the startup route's 4800/3680 →
 5260/4616, thresholds 5540/6546/6810 → 5629/6134/6263. The elbow and wrist are unchanged.
 
-Unseen: whether the scaled poses look right and the clearance rule still keeps the reworked arm
-clear. The Maestro's stored range and home for channel 8 must lie within 906–2000 µs: targets
-outside the range never arrive, and the servo menu's "Restart Pololu" sends every channel to its
-stored home. Not checked against the board. Synthetic checks only; not yet run on the robot.
+These were synthetic checks. The December 15 stop supersedes the old home
+and range guidance. The unchecked board home action has since been removed.
 
 ## November 12: a new head-lift range, park and normal height
 

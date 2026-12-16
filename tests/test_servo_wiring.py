@@ -148,9 +148,26 @@ class MenuGentleMoveTests(unittest.TestCase):
         self.assertEqual(self.menu._limp_start(0, self.cfg), hang)
 
     def test_a_servo_with_its_own_pace_keeps_it(self):
-        self.port.replies = {9: 6000}
-        self.menu._write_target(self.port, dict(self.menu._SERVO_DEFAULTS['throttle_shoulder']), 6100)
+        self.port.replies = {9: 5000}
+        self.menu._write_target(self.port, dict(self.menu._SERVO_DEFAULTS['throttle_shoulder']), 5100)
         self.assertEqual(self.sent()[:2], [bytes((0x89, 9, 6, 0)), bytes((0x87, 9, 30, 0))])
+
+    def test_shoulder_slider_stops_at_recorded_pose_and_locks_the_other_joints(self):
+        menu = self.menu
+        shoulder = menu._SERVO_DEFAULTS['throttle_shoulder']
+        self.port.replies = {9: 5000, 10: 4201, 11: 6689}
+        read = self.port.read
+        self.port.read = lambda n: bytes([0]) if n == 1 else read(n)
+        menu._write_target(self.port, shoulder, 7400)
+        self.assertEqual([p for p in self.sent() if p[0] == 0x84], [bytes((0x84, 9, 5994 & 127, 5994 >> 7))])
+        self.port.replies[9] = 5994
+        with self.assertRaises(ValueError):
+            menu._write_target(self.port, menu._SERVO_DEFAULTS['throttle_elbow'], 5400)
+        self.port.replies.update({9: 5000, 10: 5589})
+        with self.assertRaises(ValueError):
+            menu._write_target(self.port, shoulder, 5994)
+        with self.assertRaises(ValueError):
+            menu._encode_set_target(8, 5995)
 
 
 class MenuParkTests(unittest.TestCase):

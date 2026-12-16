@@ -684,8 +684,10 @@ class ArmGeometryTests(unittest.TestCase):
                 if batch['group'] in ('throttle_front', 'throttle_back'):
                     transform = down[batch['group']]
                     tips.append((vertices[:, :3] @ transform[2, :3] + transform[2, 3]).min())
-            self.assertGreaterEqual(min(tips), 0.)
-            self.assertLess(min(tips), .025)
+            # The new endpoint is above the floor in the estimated rig.
+            # Fitting the display angles to make the hand touch would hide that gap.
+            self.assertGreater(min(tips), .05)
+            self.assertLess(min(tips), .15)
         groups = {b['group'] for b, vertices in parts if len(vertices)}
         rest = rig.pose_matrices(rig.rig_values(rig.AWAKE_PULSES))
         for arm, channels in (('hero_pair', (4, 5, 7, 17)), ('throttle_front', (8, 9, 10, 14, 15)),

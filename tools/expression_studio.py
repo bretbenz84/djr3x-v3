@@ -104,7 +104,7 @@ def run(primitive, intensity, expressive, seed=7):
         phase('talking')
         for index in range(2):
             speech = SpeechPosture(owner.commanded.get(0), owner.gaze_pitch or 0., False, False,
-                                   Feeling(feeling.name, feeling.strength) if feeling else None, arms=index == 0)
+                                   Feeling(feeling.name, feeling.strength) if feeling else None, arms=not feeling or index == 0)
             check(owner.execute(ServoRequest(f't:talk:{index}', owner.version, 'talking', clock() + 30, speech=speech),
                                 Cancellation()), 'talking')
         robot.idle._spoke_at = clock()

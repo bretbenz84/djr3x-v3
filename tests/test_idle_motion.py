@@ -189,17 +189,23 @@ class IdleTests(unittest.TestCase):
         self.assertGreater(len(aims),60)                              # Somewhere different each time.
         self.assertLess(max(spreads),.2)
 
-    def test_speech_can_trail_off_without_starting_a_fresh_arm_gesture(self):
+    def test_speech_trails_off_then_reaching_arms_resume_one_at_a_time(self):
         self.execute('startup')
         self.clock.wait(30.)
         self.idle.after_speech()
         ended = self.clock()
-        early = self.run_scheduler(2.9)
+        early = self.run_scheduler(.85)
         self.assertTrue(any({6,12,13} & channels for _, channels in early))
         self.assertFalse(any({4,5,8,9,10} & channels for _, channels in early))
         self.assertGreater(self.idle.energy(ended+.3), .95)
         self.assertLess(self.idle.energy(ended+20.), .05)
-        later = self.run_scheduler(20.)
+        starts = []
+        def record_arm():
+            if self.commands()[-1][0] in (4, 5, 8, 9, 10):
+                starts.append(self.clock() - ended)
+        self.port.on_target = record_arm
+        later = self.run_scheduler(12.)
+        self.assertLess(min(starts), 4.)
         self.assertTrue(any(4 in channels for _, channels in later))
         self.assertTrue(any(8 in channels for _, channels in later))
         self.assertFalse(any({4,8} <= channels for _, channels in later))
@@ -226,6 +232,21 @@ class IdleTests(unittest.TestCase):
         self.assertLess(lowered,.9)                            # ...between bouts of movement.
         self.assertTrue(speeds);self.assertGreaterEqual(min(speeds),THROTTLE_MIN_SPEED)   # Never a creep.
 
+    def test_interrupted_idle_before_throttle_target_does_not_cost_a_rest(self):
+        self.execute('startup')
+        self.clock.wait(1.)
+        now = self.clock()
+        self.idle._resume = now
+        self.idle._due.update(head=now-1, throttle=now)
+        self.idle._throttle_left = 0
+        self.port.on_target = lambda: self.idle._cancel.event.set()
+        self.idle._start(now, False)
+        self.idle._thread.join(2.)
+        self.port.on_target = lambda: None
+        self.assertFalse(self.idle._arm_counts.get('throttle'))
+        self.assertTrue(any(8 in channels for _, channels in self.run_scheduler(6.)))
+        self.assertEqual(self.idle._arm_counts['throttle'], 1)
+
     def test_streamed_speech_does_not_restart_a_resting_throttle(self):
         self.execute('startup')
         now = self.clock()
@@ -240,21 +261,19 @@ class IdleTests(unittest.TestCase):
         self.clock.wait(20.)
         self.assertTrue(any(8 in channels for _, channels in self.run_scheduler(10.)))
 
-    def test_the_throttle_rests_with_the_shoulder_fully_down_and_gets_out_again(self):
-        # Owner, October 21 (later): when it rests, the shoulder relaxes fully; the elbow stays partway.
-        # November 14: fully relaxed is straight down, inside the reworked shoulder's lower limit.
+    def test_the_throttle_rests_above_the_lower_limit_and_gets_out_again(self):
         from r3x.servo_poses import (LIMITS,SHOULDER_DOWN,THROTTLE,THROTTLE_RELAXED,THROTTLE_WRIST_SPEED,TUCK,motion_profiles,
                                      pose_lanes,talking_lanes,throttle_clear)
         for relaxed in THROTTLE_RELAXED:
             relaxed=dict(relaxed)
-            self.assertEqual(relaxed[8],SHOULDER_DOWN)
+            self.assertLess(relaxed[8],SHOULDER_DOWN)
             self.assertIn(relaxed[9],(8000,8400))
             start={**self.port.pose,**relaxed,0:NECK_CENTER}
             for name in ('throttle_rest','throttle_offer','throttle_high_five','release_poses'):
                 stages=[dict(b.targets) for b in pose_lanes(name,start)[0]]
                 self.assertEqual(stages[0],dict(TUCK))                   # Up through the tuck first.
             talk=[l for l in talking_lanes(start,start,rng=random.Random(1)) if set(dict(l[0].targets))==set(THROTTLE)][0]
-            self.assertTrue(all(dict(b.targets)[8] == SHOULDER_DOWN for b in talk))
+            self.assertTrue(all(dict(b.targets)[8] == relaxed[8] for b in talk))
             path=[relaxed]+[dict(b.targets) for b in talk]
             self.assertTrue(all(throttle_clear(a,b) for a,b in zip(path,path[1:])))
             for beat in talk:                                            # The wrist goes gently...

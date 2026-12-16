@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..drive_space import neck_degrees
 from ..servo_poses import (DRIVE_HEAD, HEAD_PAIR, LIMITS, NECK_CENTER, UNPOWERED_REST, VISOR_DOWN, VISOR_OPEN,
-                           AWAKE_ARMS, FULL_DOWN, REST, POKER_UP, SHOULDER_DOWN, SHOULDER_45,
+                           AWAKE_ARMS, REST, POKER_UP, SHOULDER_45,
                            POKER_ELBOW_45, POKER_WRIST_LEVEL, POKER_WRIST_STRAIGHT, degrees_from_pitch, head_pose)
 
 ASSET_DIR = Path(__file__).resolve().parent / 'assets' / 'rex'
@@ -48,9 +48,10 @@ def _travel(channel, low, high, *anchors):
 
 
 ARM_CURVES = {
-    'throttle_shoulder': _travel(8, -60, 8, (SHOULDER_45, -45), (SHOULDER_DOWN, 0)),
-    'throttle_elbow': _travel(9, 124, -28, (dict(FULL_DOWN)[9], 49), (dict(REST)[9], 25)),
-    'throttle_forearm': _travel(10, 6, 86, (dict(REST)[10], 23), (dict(FULL_DOWN)[10], 79)),
+    # Mechanical reference angles stay fixed when the software clips travel.
+    'throttle_shoulder': (8, ((4280, -60), (SHOULDER_45, -45), (7400, 0), (7840, 8))),
+    'throttle_elbow': _travel(9, 124, -28, (5589, 49), (dict(REST)[9], 25)),
+    'throttle_forearm': _travel(10, 6, 86, (dict(REST)[10], 23), (9511, 79)),
     'poker_elbow': _travel(12, 52, -38, (POKER_ELBOW_45, 7)),
     'poker_forearm': _travel(13, -65, 130, (POKER_WRIST_LEVEL, -7), (POKER_WRIST_STRAIGHT, 38)),
     'throttle_wrist': _travel(14, -90, 50, (BOOT_PULSES[14], 0)),

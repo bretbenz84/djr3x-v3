@@ -21,7 +21,7 @@ from .embodiment import Feeling, VocalCue
 # Calibrated limits per channel. The October 10 servo-console readings (Maestro
 # microseconds x 4) are the limits of the two head servos and the poker elbow/wrist.
 # Head lift (1): owner, November 12, 832-2496 us (was 656-1936).
-# Throttle shoulder (8): owner, November 14, after its rework, 906-2000 us (was 544-2272); November 22, 1070-1960 us.
+# Throttle shoulder (8): owner, November 14, after its rework, 906-2000 us (was 544-2272); December 15, 1070–1498.5 us.
 # Throttle hand (14 wrist twist, 15 two-finger pincher): owner, November 20, once installed, the
 # limits programmed into the Maestro ("throttlehandwrst" 560-1856 us, "throttlefingers" 1264-1856 us).
 # Owner, November 22: two more hand servos, the poker hand's twist (16, the Maestro's "pokerhandtwst")
@@ -32,7 +32,7 @@ from .embodiment import Feeling, VocalCue
 LIMITS = MappingProxyType({
     0: (1984, 8960), 1: (3328, 9984), 2: (4032, 8128), 3: (4544, 6976),
     4: (6300, 7424), 5: (3072, 8400), 6: (3968, 8000), 7: (3968, 8000),
-    8: (4280, 7840), 9: (2048, 9984), 10: (2048, 9984),
+    8: (4280, 5994), 9: (2048, 9984), 10: (2048, 9984),
     11: (5248, 7616), 12: (2192, 6132), 13: (2352, 9920),
     14: (2240, 7424), 15: (6000, 7900),   # Fingers 1500-1975 us (owner, November 21 night; was 1530).
     16: (2000, 10000), 17: (4968, 6992),
@@ -256,19 +256,16 @@ def joint_percents(commanded) -> dict[str, int]:
     return result
 
 
-# Throttle shoulder, owner, November 14, after its rework: straight down 1850 us (park and the
-# relaxed rest), 45 degrees up 1240 us (the awake rest) and fully up 906 us (the upper limit).
-# 2000 us, the lower limit, is past straight down and only the joint tool and servo menu reach it.
-# Owner, November 22: the range is 1070-1960 us, so fully up (RAISED: the offer, the high five and the
-# way out of the lowered full-down pose) is 1070 us; 1960 us is still past straight down.
-# Every other shoulder position below, and the clearance rule's shoulder thresholds, were scaled
-# from the old ones to the same place in the swing between those three points (owner's choice;
-# old fully up 544, awake rest 1050 and fully down 2272 us).
-SHOULDER_DOWN, SHOULDER_45, RAISED = 7400, 4960, LIMITS[8][0]
-PARK = ((8, SHOULDER_DOWN), (9, 9984), (10, 2048))
-TUCK = ((8, 6132), (9, 8400), (10, 2048))
+# Owner, December 15, "lowest safe throttle pose" after chassis contact.
+# Larger shoulder pulses lower the arm. The recorded endpoint is reserved for
+# deliberate lowering. Keep folded rests and the wake above it.
+RAISED, SHOULDER_DOWN = LIMITS[8]
+SHOULDER_45, SHOULDER_FOLDED = 4960, 5800
+PARK = ((8, SHOULDER_FOLDED), (9, 9984), (10, 2048))
+TUCK = ((8, 5650), (9, 8400), (10, 2048))
 REST = ((8, SHOULDER_45), (9, 7720), (10, 5120))
-FULL_DOWN = ((8, SHOULDER_DOWN), (9, 5589), (10, 9511))
+FULL_DOWN = ((8, SHOULDER_DOWN), (9, 4201), (10, 6689))
+DOWN_RAISED = MappingProxyType({**dict(FULL_DOWN), 8: RAISED})
 # The throttle hand parks, and rests while awake, here. The wrist at 1451 us, where the hand is level
 # (owner, November 21: its mid point; not the middle of its range, 1208 us); the fingers at 1706 us,
 # the owner's mid (November 21; their range is 1500-1975 us since that night). Idle and talking motion centre on these.
@@ -337,6 +334,8 @@ def validate_pose(pose: dict[int, int]) -> None:
                         (POKER, 'IncompletePokerPose')):
         if set(pose).intersection(pair) and not set(pair).issubset(pose):
             raise ValueError(error)
+    if 8 in pose and pose[8] > SHOULDER_FOLDED and not full_down_corridor(pose):
+        raise ValueError('ThrottleOutsideLoweringPose')
     if set(HEAD_PAIR).issubset(pose) and _fit_head(pose)[2] > HEAD_ENVELOPE:
         raise ValueError('HeadPairOutsideEnvelope')
     if set(POKER).issubset(pose) and not poker_clear(pose):
@@ -345,18 +344,18 @@ def validate_pose(pose: dict[int, int]) -> None:
 
 def full_down_corridor(pose: dict[int, int]) -> bool:
     return (RAISED - 2 <= pose[8] <= SHOULDER_DOWN + 2 and
-            abs(pose[9] - 5589) <= 2 and abs(pose[10] - 9511) <= 2)
+            all(abs(pose[ch] - DOWN_RAISED[ch]) <= 2 for ch in (9, 10)))
 
 
 def throttle_route(current, target) -> list[dict[int, int]]:
     """Clearance-checked throttle stages from current to target (target last): direct when
-    clear, else through the waypoints that are. The lowered rest (October 21: shoulder fully
-    down, wrist folded) is reached and left through the tuck."""
+    clear, else through the waypoints that are. The lowered rest (October 21: shoulder
+    lowered, wrist folded) is reached and left through the tuck."""
     start, target = {ch: current[ch] for ch in THROTTLE}, dict(target)
     if throttle_clear(start, target):
         routes = ([target],)
     elif full_down_corridor(start):
-        routes = ([{8:RAISED,9:5589,10:9511}, {8:RAISED,9:8400,10:2048}, target],)
+        routes = ([dict(DOWN_RAISED), {8:RAISED,9:8400,10:2048}, target],)
     elif full_down_corridor(target):
         routes = ([{**start,8:RAISED}, {**target,8:RAISED}, target],)
     else:
@@ -371,21 +370,26 @@ def throttle_route(current, target) -> list[dict[int, int]]:
 
 def throttle_clear(start: dict[int, int], end: dict[int, int]) -> bool:
     """Empirical clearance for independent joint progress, not Cartesian safety."""
+    shoulder = max(start[8], end[8])
+    if shoulder > SHOULDER_DOWN:
+        return False
     if full_down_corridor(start) and full_down_corridor(end):
         return True
-    shoulder = max(start[8], end[8])
     elbow = min(start[9], end[9])
     wrist = max(start[10], end[10])
-    minimum = 1546 if shoulder > 6263 else 636 if shoulder > 6134 else 500
-    if elbow < minimum * 4 - 2:
+    # Below the tuck keep the wrist folded unless following the recorded
+    # full-down line. At the bottom only that line is allowed.
+    if shoulder > SHOULDER_FOLDED:
+        return False
+    if shoulder > dict(TUCK)[8] + 2:
+        return elbow >= 6182 and wrist <= 2050
+    if elbow < 1998:
         return False
     if shoulder <= RAISED + 2:
         return True
     if shoulder <= 5629 and elbow >= 2046 and wrist <= 9019:
         return True
-    if shoulder <= 6134:
-        return wrist <= 6002 or elbow >= 3598
-    return elbow >= 6182 and wrist <= 2050
+    return wrist <= 6002 or elbow >= 3598
 
 
 @dataclass(frozen=True)
@@ -537,7 +541,7 @@ def throttle_park_stages(current) -> list[dict[int, int]] | None:
     start = {ch: current[ch] for ch in THROTTLE}
     first = [dict(TUCK), dict(PARK)]
     if full_down_corridor(start):
-        first = [{8: RAISED, 9: 5589, 10: 9511}, {8: RAISED, 9: 8400, 10: 2048}, *first]
+        first = [dict(DOWN_RAISED), {8: RAISED, 9: 8400, 10: 2048}, *first]
     routes = [first, [dict(REST), dict(TUCK), dict(PARK)]]
     try:
         routes.append(throttle_route(start, dict(PARK)))
@@ -642,11 +646,11 @@ def wake_lanes(current: dict[int, int], first_look: str = 'left') -> tuple[tuple
 #
 # Each row: (seconds into the wake it begins, seconds to arrive, the pose).
 WAKE_THROTTLE = (   # (shoulder, elbow, wrist bend); the shoulder lifts as its pulse falls.
-    (5.8, 1.0, (6600, 9200, 2048)),             # A shrug as the sound comes back,
-    (6.9, .8, (7100, 9700, 2048)),              # and most of the way down again.
-    (7.8, 1.3, (5900, 8400, 2048)),             # With his second try the shoulder comes up past the tuck,
-    (9.1, .8, (5900, 8300, 3400)),              # where the wrist can flex a little,
-    (10.0, .9, (6100, 8600, 2500)),             # and sags with him.
+    (5.8, 1.0, (5540, 9200, 2048)),             # A shrug as the sound comes back,
+    (6.9, .8, (5750, 9700, 2048)),              # and most of the way down again.
+    (7.8, 1.3, (5310, 8400, 2048)),             # With his second try the shoulder comes up past the tuck,
+    (9.1, .8, (5310, 8300, 3400)),              # where the wrist can flex a little,
+    (10.0, .9, (5410, 8600, 2500)),             # and sags with him.
     (11.2, 1.4, tuple(value for _, value in REST)),       # Out to its awake rest with the last rise.
 )
 WAKE_POKER = (      # (elbow, wrist), from straight up at its park: down a little and back, further, back, and to the awake 45 degrees.
@@ -715,7 +719,7 @@ def lifecycle_lanes(kind: str, current: dict[int, int], first_look: str = 'left'
     throttle_start = {ch: current[ch] for ch in THROTTLE}
     bridge = ()
     if full_down_corridor(throttle_start):
-        bridge = (((8, RAISED), (9, 5589), (10, 9511)),
+        bridge = (tuple(DOWN_RAISED.items()),
                   ((8, RAISED), (9, 8400), (10, 2048)))
     if kind == 'startup':
         throttle = bridge + (TUCK, ((8, 5260), (9, 8000), (10, 3800)),
@@ -793,12 +797,9 @@ TALK_HEAD_SECONDS = 6.     # Head moves planned per talking cycle, so a repeat i
 TALK_TAIL_PACE = 1.
 TALK_TAIL_REACH = .35
 TALK_TAIL_PAUSE = (.4, 1.2)
-# Owner, October 21: held half-raised for long, the big throttle arm looks like someone
-# straining to hold it up. Between bouts of movement it rests lower: the halfway-down and
-# tucked waypoints of the startup/park route (fully parked would block talking's route).
-# Later that night: the shoulder relaxes fully (its lowest), the elbow stays partway as it was;
-# fully down the wrist must be folded (clearance), and the tuck is the way in and out.
-THROTTLE_RELAXED = (((8, SHOULDER_DOWN), (9, 8400), (10, 2048)), ((8, SHOULDER_DOWN), (9, 8000), (10, 2048)))
+# Rest with a partway bend and folded wrist between bouts. Stay above
+# the recorded lower stop and enter or leave the folded rest via TUCK.
+THROTTLE_RELAXED = (((8, SHOULDER_FOLDED), (9, 8400), (10, 2048)), ((8, SHOULDER_FOLDED), (9, 8000), (10, 2048)))
 THROTTLE_MIN_SPEED = 4      # No throttle joint creeps slower than this (board units).
 THROTTLE_WRIST_SPEED, THROTTLE_WRIST_ACCEL = 12, 5   # The gentler wrist while talking and idle.
 TALK_NECK_DEG = (3., 7.)    # Emphasis either side of the addressee (V2's 260 pulses barely read).
@@ -846,7 +847,7 @@ def feeling_targets(feeling: Feeling, pitch: float) -> tuple[dict[int, int], int
 # bend down there would require lifting the whole arm through the tuck.
 # Shoulder rise, elbow change, wrist bend, travel seconds, pause.
 _ARM_BEATS = {
-    'neutral': (240, 260, 380, 1.45, .35),
+    'neutral': (340, 460, 620, 1.55, .38),
     'amused': (340, 340, 480, .85, .15),
     'proud': (620, 420, 640, 1.25, .85),
     'warm': (160, -280, -240, 1.8, .55),
@@ -866,13 +867,20 @@ def _throttle_accent(current, held, name, strength, delay):
         bend = 0
         if name in ('neutral', 'warm'):
             rise = 0
+    if name == 'neutral' and not low:
+        # A short phrase may cut off the return. Bias the next movement back
+        # toward the relaxed middle instead of ratcheting the shoulder up.
+        if start[8] < SHOULDER_45:
+            rise = -rise
+        if start[10] > dict(REST)[10]:
+            bend = -bend
     if name in ('amused', 'neutral') and start[9] + elbow > 8560:
         elbow = -elbow   # Room for a full beat even near the upper end.
     target = {ch: start[ch] + round(delta * strength)
               for ch, delta in zip(THROTTLE, (-rise, elbow, bend))}
     # A short clip may end on the outward beat. Keep successive accents
     # within conversational reach even when the return was cut short.
-    for ch, (bottom, top) in zip(THROTTLE, ((4404, SHOULDER_DOWN), (7480, 8560), (2048, 7920))):
+    for ch, (bottom, top) in zip(THROTTLE, ((4404, SHOULDER_FOLDED), (7480, 8560), (2048, 7920))):
         target[ch] = _clamp(target[ch], min(bottom, start[ch]), max(top, start[ch]))
     # Skip an optional accent if it would need a detour from this pose.
     if not throttle_clear(start, target) or max(abs(start[ch] - target[ch]) for ch in THROTTLE) < 40:
@@ -955,11 +963,28 @@ def _vocal_accent(current, held, neck, pitch, cue):
     return tuple(lanes)
 
 
+def _arm_delays(rng, held, ages: tuple[float, float]) -> tuple[float, float]:
+    """Lead with the arm that has been still longer. The other can follow on longer lines."""
+    hero, throttle = ages
+    if {4, 5}.intersection(held):
+        hero_first = False
+    elif set(THROTTLE).intersection(held):
+        hero_first = True
+    else:
+        hero_first = hero > throttle if hero != throttle else rng.random() < .55
+    # Usually start early, sometimes let a short line pass with just the head.
+    onset = .18 + 1.4 * rng.random() ** 4
+    first = max(onset, 1.8 - (hero if hero_first else throttle))
+    second = max(first + rng.uniform(1.35, 2.25), 1.8 - (throttle if hero_first else hero))
+    return (first, second) if hero_first else (second, first)
+
+
 def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = None, held=frozenset(),
                   neck: int | None = None, pitch: float | None = None, rng=None,
                   flair: bool = False, quiet: bool = False,
                   feeling: Feeling | None = None, cue: VocalCue | None = None,
-                  arms: bool = True) -> tuple[tuple[Beat, ...], ...]:
+                  arms: bool = True, arm_ages: tuple[float, float] = (math.inf, math.inf)
+                  ) -> tuple[tuple[Beat, ...], ...]:
     """Speech lanes around stable head anchors, not interrupted poses.
 
     pitch is where the gaze had the head pitched when the reply began (looking down at a
@@ -969,7 +994,7 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
     jarring as it began. The head now moves as one (neck, lift, nod and cock on one smooth
     curve, servo by servo arriving together), somewhere different each time, livelier than
     idle; the hero elbow and wrist move together on a curve; the visor, arm and throttle
-    can start after the head. Only one reaching arm leads an ordinary reply. Channel 7 (microphone) stays fixed.
+    can start after the head. The reaching arms take turns through a reply. Channel 7 (microphone) stays fixed.
     flair: pride mode's bigger, quicker hero arm and curled throttle wrist.
     quiet: leave the arms alone and keep the neck on its anchor through the phrase.
     """
@@ -983,9 +1008,8 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
         if neck is None:
             neck = current[0]
     rng = rng or random.Random()
-    # No automatic lift on speech onset. One leading hand or neither.
-    choice = rng.random() if arms and not quiet else 1.
-    hero = arms and not quiet and (flair or .32 <= choice < .74)
+    # Delays are relative to this cycle. Only sent movements affect the next one.
+    hero_wait, throttle_wait = _arm_delays(rng, held, arm_ages) if arms and not quiet else (0., 0.)
     throttle = ()
     if arms and flair and not quiet and not set(THROTTLE).intersection(held):
         # The explicit theatrical voice mode keeps its broad, curled flourish.
@@ -995,8 +1019,11 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
             throttle += tuple(Beat(tuple(stage.items()), dwell=.3, throttle_duration=1.7,
                                    wrist_speed=THROTTLE_WRIST_SPEED) for stage in stages)
         throttle = (replace(throttle[0], wait=.4), *throttle[1:])
-    elif choice < .32:
-        throttle = _throttle_accent(current, held, 'neutral', rng.uniform(.65, 1.), rng.uniform(.6, 1.3))
+    elif arms and not quiet:
+        reach = rng.uniform(.78, 1.) if throttle_wait < hero_wait else rng.uniform(.55, .82)
+        throttle = _throttle_accent(current, held, 'neutral', reach, throttle_wait)
+        if not throttle and hero_wait > throttle_wait:
+            hero_wait = max(throttle_wait, 1.8 - arm_ages[0])
     origin = dict(current if head_origin is None else head_origin)
     if neck is not None:
         origin[0] = max(LIMITS[0][0], min(LIMITS[0][1], int(neck)))
@@ -1029,7 +1056,7 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
     head.append(eased_head_beat(at, home, dwell=.15, pace=TALK_EASE))
     visor = talking_visor(rng)
     arm = ()
-    if hero and not {4, 5}.intersection(held):
+    if arms and not quiet and not {4, 5}.intersection(held):
         if flair:
             out, back = FLAIR_ARM
             arm = tuple(eased_beat(dict(start), end, rng.uniform(*FLAIR_SWING_SECONDS), rng.uniform(.05, .2))
@@ -1037,10 +1064,15 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
             arm = (replace(arm[0], wait=rng.uniform(.1, .3)), *arm[1:])
         else:
             back = ((4, current[4]), (5, current[5]))
-            out = ((4, min(7100, current[4] + rng.randint(140, 300))),
-                   (5, current[5] + (1 if current[5] <= HERO_WRIST_MID else -1) * rng.randint(500, 1050)))
-            arm = (replace(eased_beat(current, out, 1.25, .38), wait=rng.uniform(.5, 1.1)),
-                   eased_beat(dict(out), back, 1.55))
+            # A smaller answering movement. Bend either way, including from
+            # an already raised elbow, and let the return take a little longer.
+            reach = 1. if hero_wait < throttle_wait else .7
+            elbow = round(reach * rng.randint(180, 330))
+            wrist = round(reach * rng.randint(550, 1050))
+            out = ((4, current[4] + (elbow if current[4] <= 6850 else -elbow)),
+                   (5, current[5] + (wrist if current[5] <= HERO_WRIST_MID else -wrist)))
+            arm = (replace(eased_beat(current, out, rng.uniform(1.05, 1.45), rng.uniform(.2, .55)), wait=hero_wait),
+                   eased_beat(dict(out), back, rng.uniform(1.4, 1.8)))
     # Owner, October 21: the poker arm did nothing while he spoke. Its cat's-tail sway, quicker.
     poker = ()
     if not set((6, *POKER)).intersection(held):
@@ -1570,7 +1602,7 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
         elif part == 'throttle':
             # Some idle bouts stay low. Save large flourishes for deliberate moves.
             poses = THROTTLE_RELAXED if phrase.throttle_rest else THROTTLE_IDLE
-            if not phrase.throttle_rest and current[8] > dict(TUCK)[8] and rng.random() < .5:
+            if not phrase.throttle_rest and current[8] > dict(TUCK)[8] and rng.random() < .32:
                 poses = THROTTLE_RELAXED
             target = rng.choice([p for p in poses if any(abs(current[ch]-v) > 2 for ch, v in p)])
             try:
@@ -1768,7 +1800,7 @@ ARM_HOLD = (4, 5, 6, *POKER, *THROTTLE, *THROTTLE_HAND, POKER_TWIST, HERO_FINGER
 # the throttle arm to the owner's grab position (shoulder 1136, elbow 1554, wrist 743 us since November 21; it needs the
 # front right clear) with the hand level and the fingers open; RobotServos also looks down and to the right and
 # closes the fingers three seconds after the arm is out (hand_hold.CLOSE_AFTER_S). hand_grip closes them now;
-# hand_let_go opens them, and the arm goes back to rest a moment later; hand_put_down lowers it to the floor first.
+# hand_let_go opens them, and the arm goes back to rest a moment later; hand_put_down lowers it to the recorded stop first.
 FINGERS_CLOSED, FINGERS_OPEN = LIMITS[15][0], LIMITS[15][1]
 THROTTLE_GRAB = ((8, 4544), (9, 6216), (10, 2972))   # Owner, November 21: 1136 / 1554 / 743 us (was 1242 / 1720 / 887).
 FINGER_SPEED, FINGER_ACCEL = 80, 0   # The whole travel in about a quarter second (0: no acceleration limit).
@@ -1776,7 +1808,7 @@ HAND_POSES = {
     'hand_take': (*THROTTLE_GRAB, (14, dict(HAND_PARK)[14]), (15, FINGERS_OPEN)),
     'hand_grip': ((15, FINGERS_CLOSED),),
     'hand_let_go': ((15, FINGERS_OPEN),),
-    # Put it on the floor: RobotServos lowers the arm here (throttle_down), then opens the fingers.
+    # RobotServos lowers the arm here (throttle_down), then opens the fingers.
     'hand_put_down': FULL_DOWN,
 }
 HAND_STEPS = tuple(HAND_POSES)
@@ -1806,7 +1838,7 @@ def neck_target(name, current, further=True) -> int:
 
 # Owner, November 20: a fully extended throttle needs 0.5 m clear at the front right. Every awake,
 # idle and talking pose keeps the elbow folded at 7480 or more; the offer opens it to 2601.
-# Lowered fully, the shoulder points the arm at the floor, not ahead.
+# The new lower stop leaves the arm angled forward even at full down.
 THROTTLE_EXTENDED_ELBOW = 6000
 
 
@@ -1816,8 +1848,7 @@ def throttle_extends(name, current) -> bool:
     if not set(pose).intersection(THROTTLE):
         return False
     arm = {**{ch: current.get(ch) for ch in THROTTLE}, **{ch: v for ch, v in pose.items() if ch in THROTTLE}}
-    return (arm[9] is not None and arm[9] < THROTTLE_EXTENDED_ELBOW
-            and (arm[8] is None or arm[8] < SHOULDER_DOWN - 600))
+    return arm[9] is not None and arm[9] < THROTTLE_EXTENDED_ELBOW
 
 
 def pose_channels(name) -> tuple[int, ...]:
