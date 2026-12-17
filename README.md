@@ -45,7 +45,9 @@ running.
 - You can correct something he got wrong, or ask him to forget it.
 - Leave a message for someone ("when Jeremy gets here, tell him dinner's in the fridge") and he passes it on
   the next time he sees or hears them. "Never mind" takes it back.
-- Name a pet or an object and he remembers what it looks like.
+- Name a pet or an object and he remembers what it looks like. Ask him which dog he sees
+  and he can compare the pictures. Routine sightings stay quiet unless you've asked him for
+  a celebrity entrance and that bit is due.
 - He remembers what he's said lately, so he doesn't keep repeating the same topics, and he notices
   how long it has been since he last saw you.
 - He remembers what happened to him: something he went looking for and found, a trip to another room, a
@@ -54,7 +56,8 @@ running.
   and did, keeping what he saw apart from what he was only told. Ask what it looked like and he looks back
   at the picture he kept. These memories last two weeks unless his daily reflection keeps one for good, and
   "forget about that" drops one. (Software complete December 12; not yet run on the robot.)
-- When Rex notes that a joke landed, he can bring it back as a running gag with that person.
+- A joke that landed can become a running gag. He can also remember a bit you made up
+  together and bring it back when you're alone with him, even as a hello.
 - With [shared laughter](docs/SPONTANEOUS_LAUGHTER.md) enabled, Rex can join in when someone laughs
   after a playful reply or laughs back at his own laugh. When he hears laughter on its own,
   he can decide whether to join in. He uses saved recordings. Live tuning is still pending.
@@ -62,8 +65,9 @@ running.
 ### Have a mind of his own
 - When nobody needs him, he picks something to do: catch up with someone he knows, get to know a
   stranger, go look at something interesting in the room, or liven up a quiet moment.
-- He's curious about people and pets, asks them about their lives now and then, and remembers the
-  answers.
+- A familiar hello can be short and warm, pick up a thread or come with a gesture.
+  During a lull he can try out an idea of his own, ask a real question or let the moment pass.
+  [Listening checks for familiar company](docs/INITIAL_TEST_PROGRAM.md#familiar-company) are pending.
 - A pause can mean someone is still thinking. Rex can leave room for them. With object detection
   running, his OpenAI planner can also wait for something to come into view. He might glance over,
   say something if it fits, or keep it to himself. [Live listening checks](docs/INITIAL_TEST_PROGRAM.md#december-15-companion-checks)
@@ -343,7 +347,7 @@ request before carrying it out.
   lively, normal, calm (about 2½ times fewer idle moves) or still (no idle arm or visor moves, head only on
   people). Either can be for a set time. His replies and his talking motion never change.
 - `conversation_feedback`: note when someone turns down his idea or closes a topic, so he drops it.
-- `note_bit` records whether a joke landed, flopped or was asked to stop.
+- `note_bit` records how a joke went over or keeps a shared comic idea for later.
 - `tell_joke` requests a single joke from Sol Fast for immediate delivery.
 - `voice_mode`: switch an accent or character voice on or off, including Christmas mode (Santa) and a person's
   own voice kept on.

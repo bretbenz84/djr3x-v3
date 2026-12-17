@@ -697,10 +697,25 @@ class PlannerSeesTests(memory_tests.MemoryFixture):
         self.assertEqual((facts['subject']['rapport']['warmth'], facts['subject']['rapport']['win_over']), ('cool', True))
         self.assertIn('dog story', facts['subject']['rapport']['what_works'])
         mine = facts['for_a_lull']['rex_own_interests']
-        self.assertTrue({s['topic'] for s in mine['subjects']} <= {'sports cars', 'vacuum cleaners'})
-        self.assertIn('never ahead of the people', mine['meaning'])
+        self.assertEqual({s['topic'] for s in mine['subjects']}, {'sports cars', 'vacuum cleaners'})
         greeting = self.executor.snapshots[0].context           # The arrival: the same cue reaches the hello.
         self.assertEqual(greeting['rapport']['win_over'], True)
+
+
+    def test_an_opinion_he_introduces_himself_reaches_the_line_and_then_rests(self):
+        from tests import test_agency_plan as agency_tests
+        self.setup_owner()
+        plan = agency_tests.draft()
+        plan['steps'][0]['instruction'] = 'Defend your love of sports cars.'
+        self.planner.choose = lambda facts, cancel: plan
+        self.executor.choose = lambda snapshot, cancel: iter([say('Sports cars wasted two seats on people.')])
+        self.tick(100)
+        first = self.executor.snapshots[0].context
+        self.assertEqual(first['rex_opinions']['views'][0]['topic'], 'sports cars')
+        self.tick(self.trace.at + 9)
+        self.tick(self.trace.at + 9)
+        interests = self.planner.requests[1]['for_a_lull']['rex_own_interests']['subjects']
+        self.assertEqual([s['topic'] for s in interests], ['vacuum cleaners'])
 
 
 class ReflectionModelTests(TasteFixture):

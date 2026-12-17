@@ -94,6 +94,50 @@ class HeardLinesTests(CuriosityFixture):
 
 
 class ArrivalNoteTests(CuriosityFixture):
+    def welcome(self, guest=False):
+        from dataclasses import replace
+        person = self.enroll('Bret')
+        moment = 'the toaster represents the union'
+        with self.store.transaction() as conn:
+            jokes.bank(conn, 'yesterday', person, jokes.audience_key(person), moment, self.state.wall_clock()-DAY)
+        self.state.current = self.state.conversation_source = None
+        from r3x.performance import SimulatedGesture
+        from r3x.contracts import ToolCall
+        from r3x.semantics import grounded_tools
+        hello = ToolCall('hello', 'respond_with_gesture', {
+            'text': 'Your representative just popped up.', 'primitive': 'wink', 'target': 'unfocused',
+            'intensity': 'normal', 'timing': 'with_speech', 'used_material': moment})
+        self.start(say('Hello there.') if guest else hello)
+        gestures = SimulatedGesture(self.trace.clock)
+        gestures.start()
+        self.session.output.gestures = gestures
+        self.addCleanup(self.session.close)
+        self.trace.at += 400
+        opening = event(person, at=self.trace.at)
+        if guest:
+            opening = replace(opening, faces=(*opening.faces, face(self.trace.at, track='guest')))
+        self.state.present.saw_faces(opening.faces, self.trace.at)
+        result = self.session.process_opportunity(opening, self.session.revision, lambda: True)
+        self.assertEqual(result.status, 'completed')
+        self.assertEqual(len(self.brain.snapshots), 1)
+        ctx = self.brain.snapshots[0].context
+        if not guest:
+            self.assertIn('respond_with_gesture', {t['name'] for t in grounded_tools(ctx)})
+            self.assertEqual(result.completed_text, [hello.arguments['text']])
+            self.assertEqual(result.gestures[0]['status'], 'simulated')
+        return ctx, self.store.rows('SELECT uses FROM callback_moments')[0]['uses']
+
+    def test_private_greeting_can_pay_off_a_shared_joke_and_rest_it(self):
+        ctx, uses = self.welcome()
+        self.assertNotIn('photo_memory', ctx)
+        self.assertEqual(ctx['callbacks']['last_time'][0]['moment'], 'the toaster represents the union')
+        self.assertEqual(uses, 1)
+
+    def test_guest_keeps_a_private_greeting_callback_out_of_the_request(self):
+        ctx, uses = self.welcome(guest=True)
+        self.assertNotIn('callbacks', ctx)
+        self.assertEqual(uses, 0)
+
     def test_the_hello_is_told_the_time_apart_what_is_worn_out_and_that_the_view_is_everyday(self):
         # October 31: the note is written before the picture of the present; it first went out without
         # the worn-out words or the view, and 5 of 6 paid hellos opened on the telescope.

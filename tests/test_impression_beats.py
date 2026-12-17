@@ -87,7 +87,7 @@ class ImpressionBeatTests(memory_tests.MemoryFixture):
         self.assertEqual(self.sink.rendered_at_play, [True, True, True])
         snapshot = self.impression_snapshots()[0]
         tools = {t['name']: t for t in grounded_tools(snapshot.context)}
-        self.assertEqual(set(tools), {'impersonate'})
+        self.assertEqual(set(tools), {'impersonate', 'remain_silent'})
         self.assertEqual(tools['impersonate']['parameters']['properties']['source_turn_id']['enum'],
                          [snapshot.context['event_id']])
         self.assertTrue(snapshot.context['impersonation']['beat'])
@@ -235,9 +235,9 @@ class BeatVoiceStateTests(memory_tests.MemoryFixture):
         self.assertNotIn('impersonate', {t['name'] for t in grounded_tools(base)})   # An ordinary lull.
         spoken = {'kind': 'contribute', 'scope': 'general'}
         names = {t['name'] for t in grounded_tools({**base, 'agency_step': spoken, 'conversation_intent': {'active': None}})}
-        self.assertEqual(names, {'respond_with_intent', 'impersonate'})
+        self.assertEqual(names, {'respond_with_intent', 'impersonate', 'remain_silent'})
         # Never the only way to do a spoken beat.
-        self.assertEqual(grounded_tools({**base, 'agency_step': spoken}), [])
+        self.assertEqual({t['name'] for t in grounded_tools({**base, 'agency_step': spoken})}, {'remain_silent'})
         talked = {t['name'] for t in grounded_tools({**base, 'agency_step': {'kind': 'impression', 'scope': 'general',
                                                                              'people_spoke_since_planned': True}})}
         self.assertEqual(talked, {'impersonate', 'remain_silent', 'wait_for'})

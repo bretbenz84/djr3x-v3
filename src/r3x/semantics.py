@@ -11,7 +11,7 @@ def schema(name, description, fields):
 TEXT = {"type":"string"}
 NULL_TEXT = {"type":["string","null"]}
 USED_MATERIAL = {"type":["string","null"],"description":"When the line brings back one of callbacks, that moment exactly as listed. Otherwise null."}
-ASKED_ABOUT = {"type":["string","null"],"description":"The topic id from curiosity.still_unknown this line asks about, exactly as offered, or null when it asks none of them."}
+ASKED_ABOUT = {"type":["string","null"],"description":"The curiosity.still_unknown topic id this line asks about, or on an agency_step the memory_opportunities claim_id it follows up on. Copy exactly. Otherwise null."}
 # Owner, December 12 (docs/OWN_THREAD_PROPOSAL.md, step 4 widened): what a person says about something that
 # happened to him joins that experience only when the reply that answered them says which one. Time alone is
 # no link: the living room minute of session 3725e26f was full of television speech.
@@ -358,12 +358,11 @@ TOOLS += (schema('respond_with_intent',
     {'text': TEXT, 'intent_update': update_schema(), 'used_material': USED_MATERIAL, 'asked_about': ASKED_ABOUT,
      'about_experience': ABOUT_EXPERIENCE}),)
 TOOLS += (schema('note_bit',
-    'Record how one of your own jokes or teases landed, when this turn makes it clear: landed (they laughed, '
-    'played along or fired back), flopped (a groan, a flat "okay", visibly no fun) or asked_to_stop (they want '
-    'that kind of joke to end). A landed bit about someone can become a running gag with them; a flopped one '
-    'is left alone. premise is what the bit was about in a few words. text is your spoken reply this turn, or '
-    'null. Not for ordinary replies; only when the reaction is clear.',
-    {'premise':TEXT,'reaction':{'type':'string','enum':['landed','flopped','asked_to_stop']},'text':NULL_TEXT}),)
+    'Keep a comic premise in a few words. shared: they just built on your last line and together you '
+    'invented a bit worth bringing back. Keep just the playful idea, never a personal fact. For a clear '
+    'reaction to your own joke use landed, flopped or asked_to_stop. Never infer any of these from a face '
+    'or laughter alone. Include your spoken reply in text.',
+    {'premise':TEXT,'reaction':{'type':'string','enum':['shared','landed','flopped','asked_to_stop']},'text':NULL_TEXT}),)
 # Owner, October 25: V2's celebrity callouts (Jeff of History Hunters fame, T'Joy, PJ, JT), added by voice.
 TOOLS += (schema('callout',
     'A callout is your standing celebrity bit about one person or saved pet, when someone asks for one: what they '
@@ -611,9 +610,10 @@ for _definition in TOOLS:
         _definition['parameters']['required'] = list(_definition['parameters']['properties'])
 
 
-STARTUP_GREETING_TOOLS = frozenset({'ask_face_question','respond_with_intent','use_memory_opportunity','deliver_message'})
-# A later arrival may also be greeted with a spoken gesture or by rolling over with a hello.
-GREETING_TOOLS = STARTUP_GREETING_TOOLS | {'respond_with_gesture','drive_base','remain_silent'}
+STARTUP_GREETING_TOOLS = frozenset({'ask_face_question','respond_with_intent','respond_with_gesture',
+                                    'use_memory_opportunity','deliver_message'})
+# A later arrival may also be greeted by rolling over with a hello.
+GREETING_TOOLS = STARTUP_GREETING_TOOLS | {'drive_base','remain_silent'}
 
 
 def greeting_violation(context, call):
@@ -686,8 +686,7 @@ def grounded_tools(context):
         definitions = [d for d in definitions if d['name'] in {'voice_mode','respond_with_intent','remain_silent','ask_face_question','use_memory_opportunity','deliver_message','use_observation','shift_attention','respond_with_gesture','animate_lights','inspect_view','use_visual_memory','describe_view','inspect_visual_memory','drive_base'}
                        or (d['name'] == 'jeopardy_setup' and context.get('owed_answer'))]
     elif context.get('trigger')=='pet_arrival':
-        definitions = [d for d in definitions if d['name'] in {'inspect_visual_memory','respond_with_intent',
-                                                               'respond_with_gesture','remain_silent'}]
+        definitions = [d for d in definitions if d['name'] in {'inspect_visual_memory','remain_silent'}]
     elif context.get('trigger')=='unseen_presence':
         definitions = [d for d in definitions if d['name'] in {'drive_base','remain_silent'}]
     if context.get('initiative_changed') in AFTER_SETTINGS_WORDS_ONLY:
@@ -705,6 +704,8 @@ def grounded_tools(context):
     elif context.get('photo_inspection'):
         names={'remember_object','edit_object_memory'}
         if context['photo_inspection'].get('intent')=='teach':names={'remember_object','defer_photo_teaching'}
+        if context.get('trigger') == 'pet_arrival':
+            names = {'remain_silent'}
         definitions = copy.deepcopy([d for d in TOOLS if d['name'] in names])
     elif context.get('introduced_with_message'):
         # November 29 (6904a69a): "Hi Rex, my name is J T" was answered with a hello only, because the reply after a
@@ -714,7 +715,7 @@ def grounded_tools(context):
         definitions = []
     if context.get('visual_arrival',{}).get('startup_greeting'):
         # Startup is an explicit social opening, not an optional visual riff.
-        # Ordinary model prose and an audible name invitation are sufficient.
+        # A gesture may accompany the words. A silent action cannot replace them.
         definitions = [d for d in definitions if d['name'] in STARTUP_GREETING_TOOLS]
     elif context.get('trigger')=='visual_arrival' and not context.get('agency_step'):
         # Someone arrived: greeting them is not optional (owner requirement, October 2; in
@@ -726,27 +727,19 @@ def grounded_tools(context):
                 definition['parameters']['properties']['reason']['enum'] = [
                     r for r in definition['parameters']['properties']['reason']['enum'] if r!='no_response_needed']
     if context.get('agency_step') and not context.get('inspection_description_allowed') and not context.get('photo_inspection'):
-        names = {'contribute': {'respond_with_intent','use_memory_opportunity','use_observation','use_visual_memory','impersonate','voice_mode'},
+        names = {'contribute': {'respond_with_intent','respond_with_gesture','use_memory_opportunity','use_observation','use_visual_memory','impersonate','voice_mode'},
                  'inspect': {'inspect_view'}, 'look': {'shift_attention'}, 'gesture': {'respond_with_gesture'},
                  'pose': {'set_robot_pose','set_robot_joints'}, 'drive': {'drive_base'},
                  'impression': {'impersonate'}}[context['agency_step']['kind']]
-        # A spoken beat the conversation has overtaken can be let go (October 13: stale beats
-        # were recited regardless). Not a silent move, and not when nobody has spoken since it
-        # was planned: the live run after that let 13 of 22 beats go and sat in silence.
-        if context['agency_step']['kind'] in {'contribute', 'gesture', 'impression'} and context['agency_step'].get('people_spoke_since_planned'):
-            names = names | {'remain_silent'}
-            # Or hold it for a better moment, once (October 14 plan, step 2). Only after people
-            # spoke, like letting go: a beat nobody has talked over still has its planned moment.
-            if not context['agency_step'].get('deferred'):
-                names = names | {'wait_for'}
-        if ((context['agency_step'].get('wake') or {}).get('when') == 'view_changed'
-                or (context['agency_step']['kind'] in {'contribute', 'gesture'}
-                    and context['agency_step'].get('unanswered_lines', 0) > 0)):
+        step = context['agency_step']
+        # A spoken idea can always be let go. Holding it for a later opening is a
+        # different decision, available once after someone speaks.
+        if step['kind'] in {'contribute', 'gesture', 'impression'}:
             names.add('remain_silent')
-        if context['agency_step'].get('wonder'):
-            names = names | {'remain_silent'}   # A "what if" after a long quiet may be let go: they are busy or upset.
-        if context['agency_step'].get('lived'):
-            names = names | {'remain_silent'}   # A remark on something that happened earlier may be let go too (December 12).
+            if step.get('people_spoke_since_planned') and not step.get('deferred'):
+                names.add('wait_for')
+        if (step.get('wake') or {}).get('when') == 'view_changed':
+            names.add('remain_silent')
         # Owner, October 22: a visor a person shut a while ago is his to raise, on any beat.
         if context.get('visor_over_eyes', {}).get('yours_to_raise') and context.get('robot_pose_enabled'):
             names = names | {'set_robot_pose'}
@@ -928,7 +921,7 @@ def grounded_tools(context):
             if key in {"person_id","subject_id","addressee_id"}: values = people
             if key=="person_id" and name in {"rename_person","forget_person"}: values = identity_targets
             if name in {'shift_attention','respond_with_gesture','inspect_view','use_visual_memory'} and key=='target':
-                values = context.get('attention_targets' if name=='shift_attention' else 'gesture_targets', ['left','right','up','forward','unfocused'] + (['down','people'] if name=='shift_attention' else []) + [t['target_id'] for t in context['attention']['vision']['targets']])
+                values = context.get('attention_targets' if name=='shift_attention' else 'gesture_targets', ['left','right','up','forward','unfocused'] + (['down','people'] if name=='shift_attention' else []) + [t['target_id'] for t in context.get('attention', {}).get('vision', {}).get('targets', [])])
             if key=='observation_id':
                 values = [(context['inspection'] if context.get('inspection_description_allowed') else context['scene_description'])['request_id']] if name=='describe_view' else [r['id'] for r in context.get('visual_memory',[]) if context.get('agency_step',{}).get('scope')!='general' or r.get('audience')=='general']
             if name=='inspect_view' and key=='direction':values = context.get('inspection_directions',['current','left','right','behind'])
@@ -958,9 +951,10 @@ def grounded_tools(context):
                 nullable = isinstance(spec["type"],list) and "null" in spec["type"]
                 spec["enum"] = list(dict.fromkeys(values))+([None] if nullable else [])
         allowed.append(definition)
-    if (context.get('agency_step') or {}).get('kind') == 'contribute' and {d['name'] for d in allowed} == {'impersonate'}:
-        # A spoken beat may become an impression, never be forced into one.
-        allowed = []
+    if ((context.get('agency_step') or {}).get('kind') == 'contribute'
+            and {d['name'] for d in allowed} - {'remain_silent'} == {'impersonate'}):
+        # An impression may replace an ordinary line only if the ordinary line is also available.
+        allowed = [d for d in allowed if d['name'] != 'impersonate']
     return allowed
 
 

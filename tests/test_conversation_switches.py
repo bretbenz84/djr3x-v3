@@ -112,10 +112,10 @@ class OvertakenGoalTests(memory_tests.MemoryFixture):
         notes = json.dumps(brain.client.calls[0][1]['json']['input'])
         self.assertIn('THE CONVERSATION MOVED ON', notes)
         self.assertIn('the telescope', notes)
-        self.assertIn('the goal goes on', notes)
-        # October 22 (1072c10a): a stale spoken beat speaks; silence only for a real reason.
-        self.assertIn('Say one short thing that follows what they are talking about now', notes)
-        self.assertNotIn('If no natural bridge exists, remain_silent', notes)
+        self.assertIn('No forced bridge back', notes)
+        self.assertIn('remain_silent', notes)
+        offered = brain.client.calls[0][1]['json']['tool_choice']['tools']
+        self.assertIn('remain_silent', {tool['name'] for tool in offered})
 
 
 class HeadTurnArrivalTests(unittest.TestCase):

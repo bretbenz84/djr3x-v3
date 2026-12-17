@@ -20,6 +20,15 @@ def context(state):
         'meaning':GUIDE['photo_memory']}}
 
 
+def requested_entrance(context, line):
+    """The entire unsolicited line must fit a due bit with an actual reference in this look."""
+    from .callouts import uses
+    compared = {r['name'] for r in context.get('photo_inspection', {}).get('images', ()) if r.get('kind') == 'pet'}
+    return '?' not in line and any(
+        item.get('pet') and item.get('entrance_due') and item['about'] in compared
+        and uses(line, item, [item['about']]) for item in context.get('callouts', {}).get('here', ()))
+
+
 def comparison(state, images):
     """Give ordinary current-view inspection the same bounded reference evidence."""
     if state.photo_memory is None or not images:return {},images
@@ -48,6 +57,10 @@ def run(session,call,snapshot,generate,cancel):
         if result['outcome']=='ok':return call.arguments['text']
         return None,result
     validate(call.name,call.arguments)
+    entrance = snapshot.context.get('trigger') == 'pet_arrival'
+    if entrance and (call.name != 'inspect_visual_memory' or call.arguments['intent'] != 'look'
+                     or call.arguments.get('direction') not in (None, 'current')):
+        return None
     if call.name!='inspect_visual_memory':
         reply=apply(call,snapshot.context)
         if not isinstance(reply,tuple):return reply
@@ -99,6 +112,12 @@ def run(session,call,snapshot,generate,cancel):
                 references,labels=album.references(chosen,kinds={'pet'} if pets else None if animal else {'object','room'})
                 room=PHOTO_IMAGE_LIMIT-len(views)
                 if len(references)>room:references,labels=references[:max(room,0)],labels[:max(room,0)]
+            if entrance:
+                due = {item['about'] for item in snapshot.context.get('callouts', {}).get('here', ())
+                       if item.get('pet') and item.get('entrance_due')}
+                if not (animal and (target.get('target_id') or pets) and
+                        any(r['kind'] == 'pet' and r['name'] in due for r in labels)):
+                    raise ValueError('NoPetEntranceComparison')
             images=(*views,*references)
             data={'outcome':'ok','intent':call.arguments['intent'],'subject':'animal' if animal else 'thing',
                   **({'head_look':direction} if direction!='current' else {}),'evidence_id':evidence_id,
@@ -127,16 +146,17 @@ def run(session,call,snapshot,generate,cancel):
             'you could not save, note, add or remember something, and do not bring up saving or memory at all. '
             'Reply to what they told you the way a friend would. Only when the result means you cannot tell which '
             'pet or thing they mean, ask that plainly.'})
-    if data.get('outcome')=='ok' and snapshot.context.get('trigger')=='pet_arrival':
+    if entrance and data.get('outcome') != 'ok':
+        return None   # Nobody asked. Don't spend another request explaining a failed comparison.
+    if entrance:
         # October 13 probe: the first reaction to the dog walking in was a report on image clarity.
         # November 18 (run afb21eba): Claude read its own comparison and the callout rule aloud; it has its
         # own wording of this note (claude_prompt.NOTES), the one below is OpenAI's.
         prompt=getattr(session.brain,'_prompt',lambda name,text:text)
         messages=(*messages,{'role':'developer','content':prompt('pet_arrival_look',
-            'This look is at an animal that just came into view. Greet it the way a friend would when the dog walks '
-            'in, then ask the person something about it. If it clearly is a saved pet, use its name ("Oh look, it\'s '
-            'Max! How\'s he behaving tonight?"); if you are not sure, ask playfully ("Is that Max? Hey there, buddy!"). '
-            'Never talk about image quality or how confident the match is.')})
+            'Compare the animal crop with the saved pets privately. Give the requested entrance only for a '
+            'clear match with entrance_due. Otherwise use remain_silent. No questions, commentary on the '
+            'comparison, or follow-up invitation.')})
     elif data.get('outcome')=='ok' and data.get('intent')=='look' and data.get('subject')=='thing':
         messages=(*messages,{'role':'developer','content':
             'This look is about a thing, not an animal: answer about the thing they mean, from the current view. If '
@@ -168,12 +188,16 @@ def run(session,call,snapshot,generate,cancel):
                        'With no pet crop, ask them to hold the animal up toward you instead of saving. pets_just_named '
                        'lists saved pets they named in the last few minutes: unless these words name another, that is '
                        'the pet they mean, so add the view to it (its entity_id and name) without asking its name again.'},)
-    followup=replace(snapshot,messages=messages,context=ctx,continuation=continuation,images=images,tools_enabled=bool(images) and not ctx.get('trigger'))
+    followup=replace(snapshot,messages=messages,context=ctx,continuation=continuation,images=images,tools_enabled=bool(images) and (entrance or not ctx.get('trigger')))
     session.trace.emit('model_request',turn_id=snapshot.turn_id,primary_calls=0,purpose='photo_memory_continuation',
                        image_count=len(images),image_bytes=sum(len(i.data_url) for i in images),
                        reasoning_effort=getattr(session.brain,'reasoning_effort',None))
     calls=generate(followup)
     if calls:
+        if entrance:
+            if len(calls) != 1 or calls[0].name != 'remain_silent':
+                raise ProviderFailure('PhotoToolContinuationLimit')
+            return calls[0]   # Session validates and records the quiet decision as usual.
         if len(calls)==1 and calls[0].name=='defer_photo_teaching' and data.get('intent')=='teach':
             validate(calls[0].name,calls[0].arguments)
             session.trace.emit('photo_tool_result',turn_id=snapshot.turn_id,name=calls[0].name,outcome='deferred')

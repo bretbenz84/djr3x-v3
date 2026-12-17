@@ -156,9 +156,8 @@ class PromptCopyTests(unittest.TestCase):
         self.assertIn(json.dumps(hosted.PERSONA, ensure_ascii=False)[1:-1], openai)
         self.assertIn(json.dumps(claude_prompt.PERSONA, ensure_ascii=False)[1:-1], claude)
         self.assertNotEqual(hosted.PERSONA, claude_prompt.PERSONA)
-        # The news fallbacks the owner complained about are Claude's to lose; OpenAI's text keeps them.
-        self.assertIn('a news item', openai)
-        self.assertNotIn('a news item', claude)
+        self.assertIn('change what the hello DOES', ' '.join(hosted.PERSONA.split()))
+        self.assertNotIn('change what the hello DOES', ' '.join(claude_prompt.PERSONA.split()))
         self.assertIn('NameHeardOverWheels', claude_prompt.PERSONA)
         self.assertNotIn('NameHeardOverWheels', hosted.PERSONA)
         self.assertIn('A general headline that touches nobody here', claude_prompt.PLANNER_INSTRUCTIONS)

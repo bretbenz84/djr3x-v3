@@ -1,5 +1,22 @@
 # Initial test program and acceptance plan
 
+### Familiar company
+
+December 17, 2026. For the next supervised visit, let one person talk at a time.
+Listen for a change of pace and for moments worth bringing back. No particular line is required.
+
+1. Compare two familiar arrivals. Check the usual startup audio, motions and ready line.
+   Listen for a different kind of hello, with no routine report on time apart.
+2. Let the dogs play while you talk about something else. Check for `arrival_skipped` with
+   `ordinary_pet_sighting` and no pet comparison for those sightings. A standing entrance
+   that is due is an exception. Ask which dog is there and check the comparison still works.
+3. After a completed story, give Rex a lull. Listen for a contribution you can enjoy without
+   answering, a gesture or a deliberate pass. Interrupt a follow-up. Only a fully heard
+   follow-up should produce `followup_asked` and stop being offered for that occasion.
+4. Build a harmless private joke together. If a `note_bit` with `shared` succeeds and
+   `kept` is true, look for an opportunity to bring it back on another visit. A guest
+   joining should keep private material out of the greeting. Listen for a fresh twist.
+
 ### Requested jokes
 
 The explicit paid probe `.venv/bin/python tools/check_writer_lines.py --live` uses two

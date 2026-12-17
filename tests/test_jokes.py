@@ -10,7 +10,7 @@ from r3x.contracts import Capture, Transcript
 from r3x.output import OutputOwner
 from r3x.scenario import SyntheticSink, SyntheticTTS
 from r3x.session import Session
-from tests.test_memory_core import MemoryFixture, observation
+from tests.test_memory_core import B, MemoryFixture, observation
 
 
 class Writer:
@@ -51,6 +51,50 @@ class HumorInConversation(MemoryFixture):
                 reply = self.replies.pop(0) if self.replies else 'Fair enough.'
                 yield reply(snapshot) if callable(reply) else reply
         return Brain()
+
+    def test_a_shared_invention_can_return_without_a_joke_verdict_or_personal_fact(self):
+        self.setup_memory()
+        moment = 'The toaster is our union rep'
+        brain = self.scripted('I nominate the toaster.', ToolCall('n', 'note_bit',
+            {'premise': moment, 'reaction': 'shared', 'text': 'All in favor, pop up.'}))
+        session = self.session('evening', brain)
+        self.turn(session, 'Who should represent the appliances?')
+        result = self.turn(session, 'Seconded. The toaster is our union rep.')
+        self.assertEqual(result.completed_text, ['All in favor, pop up.'])
+        self.assertEqual(len(brain.snapshots), 2)
+        self.assertEqual(self.store.rows('SELECT * FROM joke_record'), [])
+        self.assertEqual(self.store.claims(), [])
+        later = self.scripted('We have a quorum.')
+        self.turn(self.session('tomorrow', later), 'Morning.')
+        self.assertEqual(later.snapshots[0].context['callbacks']['last_time'][0]['moment'], moment)
+        self.assertNotIn('running_gags', later.snapshots[0].context.get('humor', {}))
+        self.assertFalse(jokes.callbacks(self.store, 'evening', None, 'general', self.clock + 500))
+
+    def test_a_shared_premise_needs_a_heard_line_with_this_person_this_visit(self):
+        self.setup_memory()
+        self.turn(self.session('last-night', self.scripted('I nominate the toaster.')), 'Who should represent us?')
+        note = ToolCall('n', 'note_bit', {'premise': 'The toaster is our union rep', 'reaction': 'shared',
+                                          'text': 'All in favor, pop up.'})
+        result = self.turn(self.session('morning', self.scripted(note)), 'Seconded.')
+        self.assertEqual(result.completed_text, ['All in favor, pop up.'])
+        self.assertFalse(self.store.rows('SELECT * FROM callback_moments'))
+
+    def test_same_premise_in_one_room_rests_and_retires_only_for_its_owner(self):
+        self.setup_memory()
+        other = self.enroll('Jo', B)
+        moment = 'the secret cheese council'
+        audience = jokes.audience_key(self.person)
+        with self.store.transaction() as conn:
+            for person in (self.person, other):
+                jokes.bank(conn, 'evening', person, jokes.audience_key(person), moment, self.clock)
+            jokes.record(conn, 'evening', self.person, audience, moment, 'Cheddar wins.', 'landed', self.clock)
+            jokes.callback_used(conn, 'evening', audience, self.person, moment, self.clock + 300)
+        uses = {r['person_id']: r['uses'] for r in self.store.rows('SELECT * FROM callback_moments')}
+        self.assertEqual(uses, {self.person: 1, other: 0})
+        with self.store.transaction() as conn:
+            jokes.record(conn, 'evening', self.person, audience, moment, 'Cheddar wins.', 'asked_to_stop', self.clock+301)
+        self.assertNotIn('running_gags', jokes.context(self.store, self.person, audience, self.clock + 302))
+        self.assertEqual([r['person_id'] for r in self.store.rows('SELECT * FROM callback_moments')], [other])
 
     def test_a_used_bit_is_recorded_and_a_landed_one_becomes_a_running_gag(self):
         self.setup_memory()

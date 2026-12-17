@@ -171,15 +171,16 @@ class PlanTests(memory_tests.MemoryFixture):
         self.assertNotIn('revise_agency_plan',names)
         self.assertEqual(len(self.executor.snapshots),2)
 
-    def test_planned_execution_offers_its_action_and_letting_go_only_once_people_spoke(self):
+    def test_spoken_beats_can_pass_but_can_only_be_held_once_after_someone_spoke(self):
         self.setup_owner();self.tick(100)
         context=self.executor.snapshots[0].context
         names={x['name'] for x in grounded_tools(context)}
-        # Only a goal about a person can lose its premise. Nobody has spoken since it was planned,
-        # so the beat is not optional (October 13: 13 of 22 beats let go, long silences).
-        own = {'voice_mode'} if context.get('accent_line_allowed') else set()   # A line in an accent (October 25).
-        self.assertEqual(names,{'respond_with_intent'} | own if context['agency_step']['scope']=='general'
-                         else {'respond_with_intent','revise_agency_plan'} | own)
+        expected = {'respond_with_intent', 'remain_silent'}
+        if context.get('accent_line_allowed'): expected.add('voice_mode')
+        if context['agency_step']['scope']=='audience': expected.add('revise_agency_plan')
+        self.assertEqual(names, expected)
+        expressive = {**context, 'gesture_enabled': True, 'attention': {'vision': {'targets': []}}}
+        self.assertEqual({x['name'] for x in grounded_tools(expressive)}, expected | {'respond_with_gesture'})
         spoke={**context,'agency_step':{**context['agency_step'],'people_spoke_since_planned':True}}
         self.assertIn('remain_silent',{x['name'] for x in grounded_tools(spoke)})
         self.assertIn('wait_for',{x['name'] for x in grounded_tools(spoke)})       # Or hold it for later, once.
@@ -590,9 +591,13 @@ class GoalTests(memory_tests.MemoryFixture):
         self.session.process_turn(Capture(uuid4().hex,'session',bytes(96000),now-3,now,now),
             Transcript('Not really, I already told you I am staying home.',-.01,True),0,memory_tests.observation())
         self.executor.choose=lambda s,c:iter([ToolCall('s','remain_silent',{'reason':'no_response_needed','invitation_update':None,'intent_update':None,'next_opportunity':None})])
+        self.state.agency.human_spoke(None,self.trace.at+1)
+        before=len(self.executor.snapshots)
         result=self.tick(self.trace.at+20)
         self.assertEqual(result.status,'suppressed')
+        self.assertEqual(len(self.executor.snapshots),before+1)
         step=self.executor.snapshots[-1].context['agency_step']
+        self.assertTrue(step['overtaken'])
         self.assertEqual(step['index'],1)
         self.assertTrue(step['people_spoke_since_planned'])
         record=self.state.agency.record
@@ -788,13 +793,16 @@ class GoalTests(memory_tests.MemoryFixture):
         self.assertEqual(agency.record['outcomes'][-1]['status'],'interrupted')
         self.assertEqual(agency.due_at,104)
 
-    def test_planner_is_told_how_his_lines_landed_and_to_look_at_people_first(self):
-        from r3x.agency import PLANNER_INSTRUCTIONS
-        self.setup_owner();self.tick(100)
+    def test_the_next_planner_sees_what_he_already_did_and_how_it_landed(self):
+        self.setup_owner()
+        self.tick(100)
         self.assertEqual(self.planner.requests[0]['engagement']['unanswered_lines'],0)
-        for phrase in ('LOOK AT THE PEOPLE FIRST','NOT wearing','out of the ordinary',"are never a goal's subject",
-                       'completely silent','pace (slow, easy, normal)','look_at_people','unanswered_lines'):
-            self.assertIn(phrase,PLANNER_INSTRUCTIONS)
+        self.tick(self.trace.at+9)
+        self.tick(self.trace.at+9)
+        facts = self.planner.requests[1]
+        self.assertEqual(facts['engagement']['unanswered_lines'],2)
+        self.assertEqual(facts['current_goal']['subject'],draft()['subject'])
+        self.assertIn('excellent footing', facts['current_goal']['outcomes'][0]['heard_text'])
 
     def test_ignored_rex_keeps_a_lively_pace_and_a_reply_resets_the_count(self):
         # Owner, October 17: no easing ladder. Ignored twice costs one fresh plan (the planner
@@ -1034,4 +1042,4 @@ class PlannerAdapterTests(memory_tests.unittest.TestCase):
         payload=brain.client.calls[0][1]['json']
         self.assertEqual(payload['model'],'gpt-5.6-terra')
         self.assertEqual(payload['tool_choice']['mode'],'required')
-        self.assertEqual({t['name'] for t in payload['tool_choice']['tools']},{'respond_with_intent','revise_agency_plan'})
+        self.assertEqual({t['name'] for t in payload['tool_choice']['tools']},{'respond_with_intent','revise_agency_plan','remain_silent'})

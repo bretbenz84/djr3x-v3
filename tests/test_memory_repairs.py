@@ -10,6 +10,8 @@ from r3x.state import CoreState
 from tests.test_memory_core import MemoryFixture, NS, Trace
 from tests.test_memory_opportunities import noon
 from tests.test_proactive import face
+from tests import test_agency_plan as agency
+from tests.test_curiosity import say
 
 
 class FollowupTests(MemoryFixture):
@@ -32,18 +34,63 @@ class FollowupTests(MemoryFixture):
     def offered(self):
         return [r['claim_id'] for r in candidates(self.store, self.faces, self.today, now=self.state.wall_clock())]
 
+    setup_owner = agency.PlanTests.setup_owner
+    visible = agency.GoalTests.visible
+    tick = agency.PlanTests.tick
+
+    def ask(self, claim, *, redirect=False, interrupt=False):
+        self.setup_owner()
+        self.addCleanup(self.session.close)
+        self.visible(self.person, 'bret', 100)
+
+        def plan(facts, cancel):
+            goal = agency.draft()
+            goal['scope'] = 'audience'
+            goal['steps'][0].update(instruction='Ask how it went.', evidence_ids=[claim])
+            return goal
+
+        def answer(snapshot, cancel):
+            if 'agency_step' not in snapshot.context:
+                yield say('Hi, Bret.')
+                return
+            self.assertIn(claim, [r['claim_id'] for r in snapshot.context['memory_opportunities']])
+            if interrupt:
+                self.session.note_speech(self.trace.at, sustained=True)
+                cancel.check()
+            yield say('How was the movie?') if redirect else say('How did that go?', asked_about=claim)
+
+        self.planner.choose = plan
+        self.executor.choose = answer
+        self.tick(100)
+        self.visible(self.person, 'bret', self.trace.at + 9)
+        return self.tick(self.trace.at + 9)
+
     def test_a_beat_that_asked_about_it_marks_the_followup_done(self):
         claim = self.plan_in_five_minutes()
-        self.today += timedelta(days=1)                                # The next evening: its time has passed.
+        self.today += timedelta(days=1)
         self.assertEqual(self.offered(), [claim])
-        self.assertEqual(self.state.followups_asked([claim, 'nearest_person']), [claim])
-        self.assertEqual(self.offered(), [])                            # Not offered on later runs.
-        self.assertEqual(self.state.followups_asked([claim]), [])       # Recorded once.
+        self.assertEqual(self.ask(claim).completed_text, ['How did that go?'])
+        self.store.close()
+        self.store.start()
+        self.assertEqual(self.offered(), [])
+        self.assertEqual(self.store.rows('SELECT * FROM curiosity_asked'), [])
+
+    def test_an_interrupted_beat_leaves_the_followup_open(self):
+        claim = self.plan_in_five_minutes()
+        self.today += timedelta(days=1)
+        self.assertEqual(self.ask(claim, interrupt=True).status, 'interrupted')
+        self.assertEqual(self.offered(), [claim])
+
+    def test_a_redirected_beat_leaves_the_followup_open(self):
+        claim = self.plan_in_five_minutes()
+        self.today += timedelta(days=1)
+        self.assertEqual(self.ask(claim, redirect=True).completed_text, ['How was the movie?'])
+        self.assertEqual(self.offered(), [claim])
 
     def test_an_asked_plan_is_no_longer_current_knowledge(self):
         claim = self.plan_in_five_minutes()
         self.today += timedelta(days=1)
-        self.state.followups_asked([claim])
+        self.ask(claim)
         fact = next(cm.told(r, self.state.wall_clock()) for r in self.store.claims(self.person) if r['id'] == claim)
         self.assertIn('Do not ask about it again', fact['followup'])
         self.assertIn('not current', fact['planned_time'])
@@ -54,7 +101,7 @@ class FollowupTests(MemoryFixture):
             on_date=None, due_in_minutes=None, due_by=None, audience='subject_only',
             source_turn_id=self.state.current[0])).data['claim_id']
         self.assertEqual(self.offered(), [claim])
-        self.state.followups_asked([claim])
+        self.ask(claim)
         self.today += timedelta(days=1)
         self.assertEqual(self.offered(), [])
 

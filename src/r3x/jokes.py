@@ -27,12 +27,10 @@ CALLBACK_REST_DAYS = 7   # One brought back in an earlier visit rests this long.
 CALLBACK_AFTER_S = 180.  # A moment is "earlier tonight" once it is this old; before that it is just the talk.
 CALLBACK_GAP_S = 240.    # At most one callback this often,
 CALLBACKS_PER_VISIT = 3  # and this many a visit: a callback is a treat, not a habit.
-CALLBACK_MEANING = ('Moments worth bringing back from earlier conversations. earlier_tonight: things said or done earlier '
-                    'this visit, past the talk you can still see. last_time: from earlier visits, with when. A callback '
-                    'ties what was JUST said or done to one of these in a single line, as a surprise: only when '
-                    'the two really connect, in new words, never announced ("remember when", "like earlier", "speaking of") and never '
-                    'explained. Put the moment, exactly as listed, in used_material when you do. Most lines use '
-                    'none; never force one, and never in a serious moment.')
+CALLBACK_MEANING = ('Shared moments. earlier_tonight is this visit, last_time an older one. When one '
+                    'fits a hello or the present moment, give it a new twist in one line. No recap, '
+                    'announcement or explanation. Copy the exact moment into used_material. '
+                    'Most lines use none. Never in a serious moment.')
 
 
 def audience_key(person_id):
@@ -41,6 +39,9 @@ def audience_key(person_id):
 
 
 def record(conn, session_id, person_id, audience, premise, line, reaction, now):
+    if reaction in ('flopped', 'asked_to_stop'):
+        conn.execute('DELETE FROM callback_moments WHERE person_id IS ? AND audience=? AND moment=? COLLATE NOCASE',
+                     (person_id, audience, premise[:200]))
     conn.execute('INSERT INTO joke_record VALUES(?,?,?,?,?,?,?,?)',
                  (uuid4().hex, session_id, person_id, audience, premise[:200], line[:400], reaction, now))
 
@@ -99,7 +100,7 @@ def callback_named(offered, heard, named=None):
 def callback_used(conn, session_id, audience, person_id, moment, now):
     """Rest a banked moment he just brought back. False when it is not one of this audience's moments."""
     return conn.execute('UPDATE callback_moments SET uses=uses+1, last_used_at=?, last_used_session=? WHERE moment=? AND '
-                        '(person_id IS ? OR audience=? OR session_id=?)',
+                        '(person_id=? OR (person_id IS NULL AND (audience=? OR session_id=?)))',
                         (now, session_id, moment, person_id, audience, session_id)).rowcount > 0
 
 
@@ -107,8 +108,13 @@ def context(store, person_id, audience, now):
     """What Rex should know about his own material for this audience."""
     rows = store.rows('SELECT premise,line,reaction,created_at,person_id FROM joke_record '
                       'WHERE (person_id=? OR (person_id IS NULL AND audience=?)) AND created_at>=? '
-                      'ORDER BY created_at DESC LIMIT 40', (person_id, audience, now - GAG_DAYS * DAY_S))
-    gags = [r['premise'] for r in rows if r['reaction'] == 'landed' and person_id and r['person_id'] == person_id]
+                      'ORDER BY created_at DESC, rowid DESC LIMIT 40', (person_id, audience, now - GAG_DAYS * DAY_S))
+    # Keep past reactions, but only the latest verdict can make a bit a running gag.
+    verdicts = {}
+    for row in rows:
+        if row['reaction'] != 'told':
+            verdicts.setdefault(row['premise'].casefold(), row)
+    gags = [r['premise'] for r in verdicts.values() if r['reaction'] == 'landed' and person_id and r['person_id'] == person_id]
     avoid = [r['premise'] for r in rows if r['reaction'] in {'flopped', 'asked_to_stop'}
              and now - r['created_at'] <= AVOID_DAYS * DAY_S]
     told = [r['premise'] for r in rows if now - r['created_at'] <= 2 * DAY_S]

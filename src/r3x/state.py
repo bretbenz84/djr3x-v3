@@ -1336,12 +1336,7 @@ class CoreState:
                 if cue is None or not self.observation_available(cue,context.get('faces',[])):raise ValueError('ObservationUnavailable')
                 data={'text':call.arguments['text'],'cue':cue}
             elif call.name=='use_memory_opportunity':
-                from .memory_opportunities import candidates
-                offered={r['claim_id'] for r in context.get('memory_opportunities',[])}
-                current=candidates(self.store,context['faces'],self.calendar_today(),limit=128,now=self.wall_clock())
-                candidate=next((r for r in current if r['claim_id']==call.arguments['claim_id'] and r['claim_id'] in offered),None)
-                if not candidate:raise ValueError('MemoryOpportunityUnavailable')
-                data={'text':call.arguments['text'],'claim_id':candidate['claim_id'],'occasion':candidate['occasion']}
+                data = self.select_memory(context, call.arguments['claim_id'], call.arguments['text'])
             elif call.name=='deliver_message':
                 with self.store.lock:
                     data=self._message_to_pass_on(self.store.connection,call.arguments,context)
@@ -1421,23 +1416,16 @@ class CoreState:
                 'at': self.trace.clock(), 'expires_at': None, 'told_on': row['told_on'],
                 'carried_from_earlier_run': True})
 
-    def followups_asked(self, claim_ids):
-        """Record follow-ups raised in a heard line, whatever tool carried it. Returns the
-        claim ids newly recorded."""
-        from .memory_opportunities import occasion
-        asked = []
-        for claim_id in dict.fromkeys(i for i in claim_ids if isinstance(i, str)):
-            rows = self.store.rows('SELECT f.kind,f.on_date,f.due_at,f.said_at FROM memory_followups f JOIN claims c '
-                                   "ON c.id=f.claim_id WHERE f.claim_id=? AND c.status='accepted'", (claim_id,))
-            if not rows:
-                continue
-            key = occasion(rows[0]['kind'], rows[0]['on_date'], self.calendar_today(), rows[0]['due_at'], self.wall_clock(),
-                            rows[0]['said_at'])
-            if key and not self.store.rows('SELECT 1 FROM memory_followup_delivery WHERE claim_id=? AND occasion=?',
-                                           (claim_id, key)):
-                self.memory_delivered({'claim_id': claim_id, 'occasion': key})
-                asked.append(claim_id)
-        return asked
+    def select_memory(self, context, claim_id, text):
+        """Bind the spoken follow-up to the exact occasion offered to this audience."""
+        from .memory_opportunities import candidates
+        offered = next((row for row in context.get('memory_opportunities', ())
+                        if row['claim_id'] == claim_id), None)
+        if offered:
+            current = candidates(self.store, context['faces'], self.calendar_today(), limit=128, now=self.wall_clock())
+            if any(row['claim_id'] == claim_id and row['occasion'] == offered['occasion'] for row in current):
+                return {'text': text, 'claim_id': claim_id, 'occasion': offered['occasion']}
+        raise ValueError('MemoryOpportunityUnavailable')
 
     def memory_delivered(self, selected):
         with self.store.transaction() as conn:
@@ -2002,16 +1990,30 @@ class CoreState:
                     'records':[{'observation_id':key,'status':'retracted'} for key in args['observation_ids']],
                     'replacement_saved':False},True
         if name == 'note_bit':
-            # How Rex's own joke landed: a judgement about his material, never a fact about anyone.
-            from . import jokes
+            from . import conversation_memory, jokes
+            reaction = args['reaction']
             person = ((context or {}).get('personal_memory') or {}).get('person_id')
-            line = (self.present.last_rex or {}).get('text', '')   # The line they reacted to.
-            jokes.record(conn, capture.session_id, person, jokes.audience_key(person), args['premise'],
-                         line, args['reaction'], self.wall_clock())
-            if args['reaction'] == 'landed' and line and person:
-                jokes.bank(conn, capture.session_id, person, jokes.audience_key(person), args['premise'],
-                           self.wall_clock())
-            return {'text':args['text'],'premise':args['premise'],'reaction':args['reaction']},True
+            line = (self.present.last_rex or {}).get('text', '')
+            audience = jokes.audience_key(person)
+            data = {'text': args['text'], 'premise': args['premise'], 'reaction': reaction}
+            if reaction == 'shared':
+                # The model judges the play. Require a real pair of turns with the same private
+                # audience. A stale proposal can still speak, but leaves no joke or person record.
+                try:
+                    self._source_allowed(args, name)
+                except ValueError:
+                    return {**data, 'kept': False}, False
+                previous = (person and person == conversation_memory.evidenced_subject(context) and
+                            conn.execute("SELECT 1 FROM conversation_exchanges WHERE id=? AND session_id=? "
+                                         "AND person_id=? AND status='completed' AND heard_text<>''",
+                                         (self.present.last_rex_turn, capture.session_id, person)).fetchone())
+                kept = bool(previous and jokes.bank(conn, capture.session_id, person, audience,
+                                                    args['premise'], self.wall_clock()))
+                return {**data, 'kept': kept}, kept
+            jokes.record(conn, capture.session_id, person, audience, args['premise'], line, reaction, self.wall_clock())
+            if reaction == 'landed' and line and person:
+                jokes.bank(conn, capture.session_id, person, audience, args['premise'], self.wall_clock())
+            return data, True
         if name == 'relay_message':
             # Owner, November 25: a message left for someone, passed on when they are next here.
             self._source_allowed(args,name)
@@ -2759,6 +2761,11 @@ class CoreState:
                      if (row := conn.execute('SELECT name FROM people WHERE id=?', (p,)).fetchone())}
             return callouts.context(conn, names, {k: entities[k]['name'] for k in sorted(pets) if k in entities},
                                     arriving, self.wall_clock(), away=mentioned)
+
+    def pet_entrance_due(self):
+        """A detector hit alone is background. Only a requested entrance warrants a comparison."""
+        offered = self.callout_context({'trigger': 'pet_arrival'}) or {}
+        return any(row.get('pet') and row.get('entrance_due') for row in offered.get('here', ()))
 
     def callout_heard(self, offered, line):
         """A line of his that was heard: the offered callouts it used, kept for pacing and variety."""

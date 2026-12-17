@@ -83,7 +83,7 @@ def _asked(store, wall_now):
     return {(r['person_id'], r['pet_id'], r['topic']): r['at'] for r in rows}
 
 
-def still_unknown(store, person_id, name, pets, wall_now, pets_first=False):
+def still_unknown(store, person_id, name, pets, wall_now):
     """Topics to ask about, never-asked ones first, then the longest ago. person_id may be None (pets
     only); pets are saved pet entities ({'entity_id', 'name'}). Topics asked within the cooldown are
     left out; whether a saved fact already answers one is the model's judgment."""
@@ -93,7 +93,7 @@ def still_unknown(store, person_id, name, pets, wall_now, pets_first=False):
         if at is not None and wall_now - at < ASKED_COOLDOWN: return
         rows.append(({'topic': key, 'about': who, 'want_to_know': about,
                       **({'pet_id': pet_id} if pet_id else {})}, at is None, at or 0.))
-    groups = []
+    people, animals = [], []
     soon = None
     if person_id:
         # A holiday or weekend that is near (owner, November 27): its plans question leads, once.
@@ -107,7 +107,7 @@ def still_unknown(store, person_id, name, pets, wall_now, pets_first=False):
             rows = []
             for key, about in PET_TOPICS.items():
                 add(rows, pet_key(key, pet['name']), pet['name'], about.format(pet=pet['name']), pet_id=pet['entity_id'])
-            groups.append(rows)
+            animals.extend(rows)
     if person_id:
         rows = []
         # Give specific interests a turn even when the generic topics fill the entire offer.
@@ -116,22 +116,19 @@ def still_unknown(store, person_id, name, pets, wall_now, pets_first=False):
             add(interests, interest_key(topic), name, INTEREST_TOPIC.format(interest=topic))
         for key, about in PERSON_TOPICS.items():
             add(rows, key, name, about)
-        rows = interests[:1] + rows[:1] + interests[1:] + rows[1:]
-        groups.insert(len(groups) if pets_first else 0, rows)
-    for rows in groups:
-        rows.sort(key=lambda r: (not r[1], r[2]))   # Never asked first, then the oldest ask.
-    # Round the subjects so a pet in view does not crowd out the person, nor one pet the other.
-    out = []
-    while any(groups) and len(out) < OFFERED - bool(soon):
-        for rows in groups:
-            if rows and len(out) < OFFERED - bool(soon): out.append(rows.pop(0)[0])
-    if soon:
-        out.insert(1 if pets_first and out else 0, soon)   # A pet just in view keeps its story first.
+        people = interests[:1] + rows[:1] + interests[1:] + rows[1:]
+    for group in (people, animals):
+        group.sort(key=lambda r: (not r[1], r[2]))
+    # Even when they name several animals, one question between them is enough.
+    out = [soon] if soon else []
+    out.extend(row for row, *_ in people[:OFFERED - len(out) - bool(animals)])
+    if animals:
+        out.append(animals[0][0])
     return out
 
 
-def context(store, person_id, name, pets, wall_now, pets_first=False):
-    rows = still_unknown(store, person_id, name, pets, wall_now, pets_first=pets_first)
+def context(store, person_id, name, pets, wall_now):
+    rows = still_unknown(store, person_id, name, pets, wall_now)
     if not rows: return None
     soon = {'soon_meaning': GUIDE['curiosity.soon']} if any(r.get('soon') for r in rows) else {}
     return {'still_unknown': rows, 'meaning': MEANING, **soon}

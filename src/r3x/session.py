@@ -13,12 +13,6 @@ RECENT_LOOK_SECONDS = 120.   # An own camera look (inspect beat) waits this long
 # visor is still shut.
 DARK_BEAT = ('Your visor just shut over your eyes and you see nothing. Say one short, light line about your own '
              'sudden dark ("Oh wow, it\'s dark in here."), about you, never about blind people or blindness.')
-# Owner, October 24: "I've never heard Rex 'tell me about when you first got your pet Max'." The hello when a
-# pet walks in comes from a photo look whose follow-up has no tools, so the question about the pet is his next
-# beat, where the topic he asks is named and spent.
-PET_QUESTION_BEAT = ('The pet you just greeted is here. Ask the person one thing you do not know yet about that pet '
-                     'from curiosity.still_unknown, in your own words, with that topic id in asked_about. Skip it if '
-                     'the pet has left or they are busy with something else.')
 # Owner, December 3 (run 86614190): a Christmas tree put up that day, seen and named, got no reaction until he
 # was coaxed. When the room evidence owner finds a big thing his earlier photos of the view do not show
 # (places.change_to_mention), bringing it up is his next beat; said first by anyone, the beat is let go.
@@ -256,9 +250,8 @@ def familiar_hello(context, familiar=None):
         else:
             note += 'An unfamiliar angle or lighting could explain it. Leave the room out of this hello. '
     if last:
-        note += (f"You last saw them {last['last_here']} ({last['absence']}); here on {last['days_here_lately']}. "
-                 + ('Let that time apart show in the hello too. ' if woke else
-                    'Let that time apart lead the hello, in words you have not used before. '))
+        note += (f"You last saw them {last['last_here']} ({last['absence']}). "
+                 'Use that for familiarity. Leave the gap unspoken on ordinary visits. ')
     if worn:
         note += 'Worn out lately, so not in this hello in any words: ' + ', '.join(worn[:8]) + '. '
     if (familiar.get('view') or {}).get('this_view') == 'everyday' and not woke:
@@ -499,9 +492,11 @@ class Session:
 
     def _joke_followup(self, heard, context, turn_id, calls, material):
         from . import jokes
+        from .output import plain_text
         person = (context.get('personal_memory') or {}).get('person_id')
         named = next((c.arguments.get('used_material') for c in calls
-                      if c.name in {'respond_with_intent', 'respond_with_gesture'}), None)
+                      if c.name in {'respond_with_intent', 'respond_with_gesture'}
+                      and plain_text(c.arguments.get('text') or '').split() == heard.split()), None)
         for item in material:
             if heard == item['line'] or jokes.overlaps(heard, item['line']):
                 self.state.bit_told(self.session_id, person, item['premise'], heard)
@@ -653,7 +648,7 @@ class Session:
         from .output import plain_text
         try:
             wall = self.state.wall_clock()
-            gestured = any(c.name in {'respond_with_gesture', 'react'} for c in calls)
+            gestured = not context.get('agency_step') and any(c.name in {'respond_with_gesture', 'react'} for c in calls)
             keys = preferences.expressed(preferences.current(self.state.store, wall), context.get('rex_opinions'),
                                          plain_text(heard), gestured, context.get('rex_tastes'))
             if keys:
@@ -927,7 +922,7 @@ class Session:
         here = [p['id'] for p in context.get('people', []) if self.state.present.here(p['id'], now)]
         return beat_context(self.state, now, step['scope'], here)
 
-    def _curiosity(self, context, person_id=None, pets_first=False):
+    def _curiosity(self, context, person_id=None):
         """What he does not know yet about the person he may talk privately with and the saved pets
         (owner, October 24: "True friends ask to know more"). Only with a known private audience:
         their topics and interests are theirs, and a guest is not asked about the house's dogs."""
@@ -935,8 +930,12 @@ class Session:
         if not self.state or not person: return None
         from . import curiosity
         name = next((p.get('name') for p in context.get('people', []) if p.get('id') == person), None)
-        pets = [e for e in (context.get('photo_memory') or {}).get('entities', []) if e.get('kind') == 'pet']
-        return curiosity.context(self.state.store, person, name, pets, self.state.wall_clock(), pets_first=pets_first)
+        # An animal in view is background. A person actually talking about one can
+        # open that subject. Rex's own lines cannot keep it going.
+        named = self.state.recently_named_pets() if not context.get('trigger') else ()
+        pets = [e for e in (context.get('photo_memory') or {}).get('entities', [])
+                if e.get('kind') == 'pet' and e['entity_id'] in named]
+        return curiosity.context(self.state.store, person, name, pets, self.state.wall_clock())
 
     def _subject_person(self, context):
         """Who Rex's next goal is about: an arrival, the private-memory person, or one known face."""
@@ -953,6 +952,18 @@ class Session:
             return self.state.current[4].person_id
         return None
 
+    @staticmethod
+    def _general_beat(context):
+        # An audience-specific question or joke must not become general material.
+        context.pop('curiosity', None)
+        context.pop('callbacks', None)
+        if (context.get('personal_memory') or {}).get('person_id'):
+            spent = context.pop('humor', {}).get('spent_shapes')
+            if spent:
+                context['humor'] = {'spent_shapes': spent, 'meaning': GUIDE['humor']}
+        context['memory_opportunities'] = []
+        context['visual_memory'] = [r for r in context.get('visual_memory', []) if r.get('audience') == 'general']
+
     def _own_interests(self):
         """A couple of his own stronger interests he has not voiced for days, for a goal in a lull."""
         if not self.tastes_enabled:
@@ -963,10 +974,7 @@ class Session:
         except Exception:
             return {}
         return {'rex_own_interests': {'subjects': mine, 'meaning':
-                'Subjects Rex himself is drawn to and has not brought up for days. With nothing about the people '
-                'here to open with, one may be what he gets curious or opinionated about, tied to something in '
-                'the room or the talk: his own view in his own words, never a lecture and never ahead of the '
-                'people. Most goals use none.'}} if mine else {}
+                'His own interests, rested and ready. One can lead where he has a real angle.'}} if mine else {}
 
     def _planning_job(self, turn_id, context, planning_context, audience, capabilities, opportunity):
         """Everything the planner sees, captured now; planning itself may finish later."""
@@ -991,8 +999,7 @@ class Session:
                 'episodes': [{'id': r.get('id'), 'summary': r.get('summary')} for r in memory.get('episodes', [])] if same else [],
                 'meaning': 'A known person. Saved facts are private to them: audience scope only.'}
             targets = (context.get('drive') or {}).get('targets', [])
-            curious = self._curiosity(context, subject_person, pets_first=any(
-                t.get('kind') == 'object' and t.get('label') in {'dog', 'cat'} for t in targets))
+            curious = self._curiosity(context, subject_person)
             if curious: subject['curiosity'] = curious
             face = next((t for t in targets if t.get('kind') == 'face' and t.get('person_id') == subject_person), None)
             if face and face.get('approx_range_m'):
@@ -1022,7 +1029,7 @@ class Session:
                                 'position': f.get('position')} for f in faces],
             'conversation': recent_dialogue(self.history_messages()),
             'evidence': evidence, 'capabilities': capabilities,
-            'capability_contract': {'gesture': 'A short spoken thought with a finite head expression that shows its feeling (nod, tilt, perplexed, wiggle, sympathetic, surprised, laugh, skeptical, deflated, proud, angry) that your lights show too; not a silent pose.',
+            'capability_contract': {'gesture': 'A short spoken thought with a finite head expression that shows its feeling (nod, tilt, wink, perplexed, wiggle, sympathetic, surprised, laugh, skeptical, deflated, proud, angry) that your lights show too; not a silent pose.',
                 'attention_mode': context.get('attention', {}).get('mode'),
                 'pose': {'enabled': 'pose' in capabilities, 'commands': [c for c in POSE_COMMANDS if c not in HAND_STEPS and c not in DANCE_STEPS and c not in TOAST_STEPS],
                          'reach_out_hand': 'throttle_offer', 'look_and_comment': 'pose with look_after',
@@ -1033,11 +1040,6 @@ class Session:
             'room': {'image_attached': bool(images), 'watch_view': getattr(self.state, 'objects', None) is not None,
                      'objects': [t for t in targets if t.get('kind') == 'object'],
                      'visual_memory': [r for r in context.get('visual_memory', []) if r.get('audience') == 'general'][:8],
-                     # October 13: Max in Bret's arms was planned as "the cat": the detector says both.
-                     'saved_pets': [{'name': e.get('name'), 'notes': e.get('notes')}
-                                    for e in (context.get('photo_memory') or {}).get('entities', []) if e.get('kind') == 'pet'],
-                     'pet_note': 'The detector often calls a dog a cat and back. An animal in view may be a saved pet; '
-                                 'a look (inspect) against saved photos says which.',
                      'meaning': 'Detector labels are coarse and miss photos, paintings and small things; the image shows more. '
                                 'Seek a described thing to drive to something without a target.'},
             'current_goal': agency.context(now),
@@ -1056,8 +1058,6 @@ class Session:
                                for c in context.get('observations', []) if c.get('kind') == 'interest_news'],
                            'their_interests': [r.get('value') for r in memory.get('interests_and_facts', [])
                                                if memory.get('person_id') == subject_person][:6],
-                           'pets_in_view': [t.get('label') for t in targets if t.get('kind') == 'object'
-                                            and t.get('label') in {'dog', 'cat'}],
                            **self._own_interests()},
             'quiet': {'seconds_since_anyone_spoke': round(now - self.last_trusted_speech_at)
                           if self.last_trusted_speech_at > float('-inf') else None,
@@ -2083,30 +2083,19 @@ class Session:
                     str((sentry_reply or {}).get('note') or 'Sentry mode.')+' Observation: '+json.dumps(evidence)})
                 elif not planning_only: self.history.append({'role':'developer','content':
                     ('Startup greeting: a stable person is visible and no human has spoken in this run. '
-                     'Say a brief hello now in your own words, by name when you know them, or optionally invite an unknown '
-                     'person to share their name. A restart is not a first meeting: personal_memory.earlier_greetings says '
-                     'when you last greeted them and what you said; greet a return like a return and never reuse that wording. '
+                     'Greet them now. A restart is not a first meeting. '
                      + familiar_hello(context, self._familiar(context))
                      if context.get('visual_arrival',{}).get('startup_greeting') else
                     'Proactive opportunity; nobody spoke and no face is visible, but the base radar reports a moving body '
                     'outside the camera view (see drive.targets). Nobody has been identified. You may turn to look with '
                     'drive_base (face or find_person), optionally saying something, or use remain_silent. '
                      if opportunity.kind=='unseen_presence' else
-                    'Someone just came into view (see arrival). Greet them now, briefly and warmly, in your own words: '
-                    'by name in a way that fits this visit when you know them (personal_memory.earlier_greetings: greet '
-                    'a return like a return and never reuse that wording), or a hello and a name question when you do not. '
-                    'This is a greeting, not a reply to the earlier conversation. ' + familiar_hello(context, self._familiar(context))
+                    'Someone just came into view. Greet them now, briefly, without resuming an old reply. '
+                    + familiar_hello(context, self._familiar(context))
                      if opportunity.kind=='visual_arrival' else
-                    'An animal just came into view (see pet). React the way a friend would when the dog walks in. '
-                    'When saved pets are offered, first take a look with inspect_visual_memory (intent look, that '
-                    'target, the saved pets) to see which one it is; then greet it by name with a warm, specific '
-                    'remark ("Oh look, it\'s Max, back to inspect the premises."). No question yet: your next beat asks '
-                    'about the pet. Not "how\'s he behaving?": October 22-24, four arrivals in a row got that same '
-                    'question and nothing was learned. Not a saved pet: remark on '
-                    'it warmly. The detector\'s cat/dog label is unreliable; never name the species from it alone. '
-                    'Name a saved pet only when the look clearly matches; when it shows only part of the animal, the '
-                    'animal is at the edge of your view, or two saved pets could fit, ask which one it is instead '
-                    '("Is that Max or Toby down there?"). October 14: a cut-off look at Toby was greeted as Max. '
+                    'A standing pet entrance may be due. Check quietly with inspect_visual_memory (intent look, '
+                    'that target and saved pet references), or remain_silent if it would interrupt. A detector '
+                    'label cannot identify the animal. No spoken lead-in or identity question.'
                      if opportunity.kind=='pet_arrival' else
                     'Proactive opportunity; nobody spoke. The previous exchange was already processed. '
                     'There is no new human reply; do not answer the earlier utterance again. '
@@ -2335,7 +2324,11 @@ class Session:
                     humor = {**humor, 'spent_shapes': spent, 'meaning': GUIDE['humor']}
                 if humor: context['humor'] = humor
                 arriving = opportunity and opportunity.kind in {'visual_arrival', 'unseen_presence'}
-                if not game_on and not arriving and not context.get('sentry') and not self.state.frozen:
+                # A shared joke can be a hello only to its own private audience.
+                familiar_arrival = (arriving and humor_person
+                                    and context.get('visual_arrival', {}).get('person_id') == humor_person)
+                if (not game_on and not context.get('sentry') and not self.state.frozen
+                        and (not arriving or familiar_arrival) and context.get('trigger') != 'pet_arrival'):
                     offered_back = jokes.callbacks(self.state.store, self.session_id, humor_person, humor_audience,
                                                    self.state.wall_clock())
                     if offered_back: context['callbacks'] = offered_back
@@ -2353,8 +2346,12 @@ class Session:
                 with self._lock:
                     self.state.intent_context(context, human=not opportunity)
                 from .photo_flow import context as photo_context
-                context.update(photo_context(self.state))
-                curious = self._curiosity(context, pets_first=bool(opportunity and opportunity.kind == 'pet_arrival'))
+                # A hello or his own idea doesn't need the household photo album. Preserve
+                # direct answers (including one he still owes) and requested pet entrances.
+                if not opportunity or opportunity.kind == 'pet_arrival' or (
+                        opportunity.kind == 'reconsideration' and self._unanswered_turn is not None):
+                    context.update(photo_context(self.state))
+                curious = self._curiosity(context) if not arriving and context.get('trigger') != 'pet_arrival' else None
                 if curious and not context.get('sentry') and not game_on: context['curiosity'] = curious
                 from .curiosity import OPEN_SECONDS as QUESTION_OPEN_SECONDS
                 if (not opportunity and self.last_question
@@ -2370,6 +2367,7 @@ class Session:
             # cancels it (October 26, third game: "Exzunica and Jeremy." was dropped that way).
             memory_accessed = [not game_on and (any(context.get('personal_memory',{}).get(key) for key in
                                    ('recent_exchanges','earlier_greetings','interests_and_facts','episodes','current_session_exchanges'))
+                                   or bool(context.get('callbacks'))
                                    # His impression of this person is private to them too (December 12).
                                    or any(key in (context.get('rapport') or {}) for key in ('warmth','teasing','what_works','win_over')))]
             self._audience_bound_output = bool(memory_subject and memory_accessed[0])
@@ -2549,12 +2547,19 @@ class Session:
                     context['hypotheticals'] = {'asked_before': hypotheticals.asked_before(self.state.store, wonder_person),
                                                 'meaning': GUIDE['hypotheticals']}
                 if agency_step['scope']=='general':
-                    # Their own open topics are private to them; the household's pets are not.
-                    pets = [r for r in (context.get('curiosity') or {}).get('still_unknown', ()) if r.get('pet_id')]
-                    if pets: context['curiosity'] = {**context['curiosity'], 'still_unknown': pets}
-                    else: context.pop('curiosity', None)
-                    context['memory_opportunities'] = []
-                    context['visual_memory'] = [r for r in context.get('visual_memory',[]) if r.get('audience')=='general']
+                    self._general_beat(context)
+                if self.tastes_enabled and agency_step['kind'] == 'contribute' and not agency_step.get('overtaken'):
+                    # The planner can introduce a subject nobody has mentioned. Give the performer
+                    # the relevant stance too, so a heard line can put it to rest across visits.
+                    from . import preferences
+                    try:
+                        view = preferences.context(self.state.store, agency_step['instruction'], '', self.state.wall_clock())
+                        if view:
+                            context['rex_opinions'] = view
+                            self.trace.emit('tastes_offered', turn_id=turn_id, topics=preferences.offered_keys(view),
+                                            rapport=[], own=False)
+                    except Exception as exc:
+                        self.trace.emit('tastes_failed', turn_id=turn_id, error_type=type(exc).__name__)
                 if agency_step['goal_kind'] not in {'get_to_know','investigate','explore'}:
                     # Hosted probe, October 2: a catch-up beat with a camera frame attached opened
                     # with a remark about the frame instead of the planned question. Only beats
@@ -2687,10 +2692,20 @@ class Session:
                         generated += delta
                         if len(generated) > 4000:
                             raise ProviderFailure("ReplyLengthLimit")
-                        for phrase in splitter.add(delta):
-                            put_phrase(phrases, phrase, cancel)
+                        if request.context.get('trigger') != 'pet_arrival':
+                            for phrase in splitter.add(delta):
+                                put_phrase(phrases, phrase, cancel)
                     cancel.check()
                     if calls and generated.strip():raise ProviderFailure("SpeechToolProtocolViolation")
+                    if request.context.get('trigger') == 'pet_arrival' and generated.strip():
+                        # Check the whole unsolicited entrance before its first phrase can escape.
+                        from .photo_flow import requested_entrance
+                        if requested_entrance(request.context, generated):
+                            for phrase in splitter.add(generated):
+                                put_phrase(phrases, phrase, cancel)
+                        else:
+                            self.trace.emit('arrival_skipped', turn_id=turn_id, reason='not_requested_entrance')
+                            generated = ''
                     return calls
                 finally:
                     self.reply_wait_since = None
@@ -2747,18 +2762,7 @@ class Session:
                 # A deliberate pause after noticing something or getting no response
                 # is final. Don't pay for a second opinion that pressures him to fill it.
                 silence = None
-            if silence == 'no_response_needed' and agency_step.get('overtaken'):
-                # October 22: told to speak, moved-on beats still went silent (7 of 11 in 1072c10a, 2 of 4
-                # in 0421a222). Silence needs a real reason; asked once more, then it stands.
-                from dataclasses import replace as replace_snapshot
-                self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='moved_on_silence_retry',
-                                reasoning_effort=getattr(self.brain, 'reasoning_effort', None))
-                calls = generate(replace_snapshot(snapshot, messages=(*snapshot.messages, {'role': 'developer', 'content':
-                    'Silence needs a real reason: they are talking to each other, busy, or mid-thought. Otherwise say '
-                    'one short thing now that follows their latest words, in your own voice.'})))
-                repeated = (self._repeats_recent_line(calls[0])
-                            if len(calls) == 1 and not generated.strip() else None)
-            elif silence in {'other_addressee', 'background_conversation'} and quiet >= HUMAN_FLOOR_SECONDS:
+            if silence in {'other_addressee', 'background_conversation'} and quiet >= HUMAN_FLOOR_SECONDS:
                 # October 24 (b5ef657c): the "what if", due after two quiet minutes with the owner alone, was let
                 # go as talk between other people. Nobody talking is a fact of the clock, not a reading of
                 # words; asked once more, then the silence stands.
@@ -2819,8 +2823,8 @@ class Session:
                     if agency_step is None:
                         raise ProviderFailure('AgencyNoRunnableBeat')
                     self.agency_scope=agency_step['scope']
-                context={**context,'agency_step':agency_step,'memory_opportunities':[],
-                    'visual_memory':[r for r in context.get('visual_memory',[]) if r.get('audience')=='general']}
+                context={**context,'agency_step':agency_step}
+                self._general_beat(context)
                 self.trace.emit('agency_step_started',turn_id=turn_id,**agency_step)
                 self.trace.emit('model_request',turn_id=turn_id,primary_calls=0,purpose='agency_step_recovery',
                     reasoning_effort=getattr(self.brain,'reasoning_effort',None))
@@ -2834,11 +2838,14 @@ class Session:
                 delivery.status, delivery.medium = 'suppressed', 'none'   # Silence kept, not a failure.
                 self.trace.emit('reply_suppressed', turn_id=turn_id, reason='silent_until_released')
             elif not calls and not generated.strip():
-                raise ProviderFailure('EmptyModelResponse')
+                if context.get('trigger') == 'pet_arrival':
+                    delivery.status, delivery.medium = 'suppressed', 'none'
+                else:
+                    raise ProviderFailure('EmptyModelResponse')
             if calls and len(calls)==1 and self.state and not generated.strip():
                 from .semantics import LEAD_IN_TOOLS
                 lead_in = calls[0].arguments.get('say_first') if calls[0].name in LEAD_IN_TOOLS else None
-                if isinstance(lead_in, str) and lead_in.strip():
+                if context.get('trigger') != 'pet_arrival' and isinstance(lead_in, str) and lead_in.strip():
                     # A few words now, while the look or lookup runs (October 14: 6-10 s of silence).
                     if calls[0].call_id not in streamed:
                         put_phrase(phrases, lead_in, cancel)
@@ -2848,10 +2855,12 @@ class Session:
                 if calls[0].name in PHOTO_TOOLS:
                     from .photo_flow import run as photo_run
                     reply = photo_run(self,calls[0],snapshot,generate,cancel)
-                    if reply:
+                    calls = [reply] if isinstance(reply, ToolCall) else []
+                    if isinstance(reply, str) and reply:
                         generated += reply
                         for phrase in splitter.add(reply):put_phrase(phrases,phrase,cancel)
-                    calls = []
+                    if not calls and not generated.strip() and context.get('trigger') == 'pet_arrival':
+                        delivery.status, delivery.medium = 'suppressed', 'none'
             if calls:
                 if not self.state or len(calls) != 1 or generated.strip():
                     raise ProviderFailure("SpeechToolProtocolViolation")
@@ -3015,6 +3024,21 @@ class Session:
                         self.trace.emit('tool_refused',turn_id=turn_id,name=call.name,reason=result.reason)
                     if result.outcome!='ok' and opportunity:
                         raise ProviderFailure(result.reason)
+                    # Only the final reply knows what it actually raised. A plan's evidence can
+                    # contain several claims, or the whole subject may have changed by delivery.
+                    if call.name == 'use_memory_opportunity' and result.outcome == 'ok':
+                        memory_selected = result.data
+                    elif (agency_step and call.name in {'respond_with_intent', 'respond_with_gesture'}
+                          and any(row['claim_id'] == call.arguments.get('asked_about')
+                                  for row in context.get('memory_opportunities', ()))):
+                        memory_selected = self.state.select_memory(context, call.arguments['asked_about'],
+                                                                   call.arguments['text'])
+                    if memory_selected:
+                        previous_valid = cancel.valid
+                        selected_revision = result.revision
+                        selected_day = context['calendar_date']
+                        cancel.valid = lambda: (previous_valid() and self.state.store.revision == selected_revision
+                                                and self.state.calendar_today().isoformat() == selected_day)
                     if (result.outcome=='ok' and call.arguments.get('intent_update') is not None and latest_faces
                             and (call.name != 'respond_with_intent' or call.arguments['intent_update'].get('memory_ids'))):
                         previous_guard = cancel.guard
@@ -3796,12 +3820,6 @@ class Session:
                         and observation_ready())
                     put_phrase(phrases,result.data['text'],cancel)
                 elif result.outcome=='ok' and call.name=='use_memory_opportunity':
-                    memory_selected = result.data
-                    previous_valid = cancel.valid
-                    selected_revision = result.revision
-                    selected_day = context['calendar_date']
-                    cancel.valid = lambda: (previous_valid() and self.state.store.revision==selected_revision
-                        and self.state.calendar_today().isoformat()==selected_day)
                     put_phrase(phrases,result.data['text'],cancel)
                 elif result.outcome=="ok" and call.name in {"conversation_feedback","respond_with_intent","react","tell_joke"}:
                     if call.call_id not in streamed:   # Streamed words are already queued.
@@ -4156,8 +4174,9 @@ class Session:
                         if observation_selected and fully_heard(call.arguments['text']):
                             self.state.observation_delivered(observation_selected)
                             self.trace.emit('observation_delivered',turn_id=turn_id,cue_id=observation_selected['cue_id'],kind=observation_selected['kind'])
-                        if memory_selected and fully_heard(memory_selected['text']):
+                        if memory_selected and delivery.status == 'completed' and fully_heard(memory_selected['text']):
                             self.state.memory_delivered(memory_selected)
+                            self.trace.emit('followup_asked', turn_id=turn_id, claim_ids=[memory_selected['claim_id']])
                         if message_selected and fully_heard(message_selected['text']):
                             self.state.message_delivered(message_selected['message_id'], message_selected['text'])
                             self.trace.emit('message_delivered', turn_id=turn_id, message_id=message_selected['message_id'])
@@ -4292,13 +4311,13 @@ class Session:
                 if self.state and delivery.completed_text:
                     # What was actually heard, for the conversation clock in the picture of the present.
                     heard = ' '.join(delivery.completed_text)
-                    self.state.present.rex_said(heard, self.trace.clock(), own_initiative=opportunity is not None,
+                    self.state.present.rex_said(heard, self.trace.clock(), turn_id=turn_id, own_initiative=opportunity is not None,
                                                 answering=(context.get('speaker') or {}).get('speaker_id') or self._memory_subject,
                                                 started=delivery.first_audio_at)
                     playing = self.state.jeopardy.active or bool(context.get('jeopardy'))
                     if not context.get('sentry') and not playing and not self.state.frozen:
-                        self._joke_followup(heard, context, turn_id, calls,
-                                            requested_material if delivery.status == 'completed' else ())
+                        if delivery.medium == 'audio' and delivery.status == 'completed':
+                            self._joke_followup(heard, context, turn_id, calls, requested_material)
                         self._talked_about(heard, context, turn_id)
                         if context.get('rex_opinions') or context.get('rex_tastes'):
                             self._tastes_voiced(heard, context, turn_id, calls)
@@ -4313,7 +4332,8 @@ class Session:
                         for callout_id, kind in used:
                             self.trace.emit('callout_heard', turn_id=turn_id, callout_id=callout_id, kind=kind)
                     if delivery.medium == 'audio' and delivery.status == 'completed' and not playing:
-                        self._curiosity_followup(heard, context, calls, turn_id)
+                        if not memory_selected:
+                            self._curiosity_followup(heard, context, calls, turn_id)
             if self.state and (schedule_proposal is not None or invitation_proposal is not None):
                 with self._lock:
                     valid = (schedule_accepted and schedule_action_ok and not self.closed and not cancel.event.is_set()
@@ -4346,25 +4366,11 @@ class Session:
                         self.trace.emit('hypothetical_asked', turn_id=turn_id, text=heard)
                     except Exception as exc:
                         self.trace.emit('state_finalize_failed', turn_id=turn_id, error_type=type(exc).__name__)
-            if (opportunity is not None and opportunity.kind == 'pet_arrival' and delivery.completed_text
-                    and delivery.medium == 'audio' and self.state and not self.state.frozen
-                    and any(r.get('pet_id') for r in (context.get('curiosity') or {}).get('still_unknown', ()))):
-                with self._lock:
-                    self.state.agency.insert_beat(PET_QUESTION_BEAT, self.trace.clock(), pet_question=True)
             if went_dark[0] and self.state and not self.state.frozen:
                 # Owner, October 22: lowered, the visor blinds him and he should make light of it. Run
                 # 0421a222: told so only in the instructions, he never did. His next beat does it.
                 with self._lock:
                     self.state.agency.insert_beat(DARK_BEAT, self.trace.clock(), requires_visor_shut=True)
-                if delivery.completed_text and delivery.medium == 'audio' and not self.state.frozen:
-                    # October 16: a beat asked about the wine run three runs in a row; only the
-                    # memory tool recorded a follow-up as asked. A heard beat built on it counts too.
-                    try:
-                        asked = self.state.followups_asked(agency_step.get('evidence_ids') or ())
-                        if asked:
-                            self.trace.emit('followup_asked', turn_id=turn_id, claim_ids=asked)
-                    except Exception as exc:
-                        self.trace.emit('state_finalize_failed', turn_id=turn_id, error_type=type(exc).__name__)
             if opportunity_attempted:
                 outcome = self.state.initiative.finished(opportunity,delivery,self.trace.clock())
                 self.trace.emit('proactive_outcome',**outcome)

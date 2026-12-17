@@ -941,13 +941,16 @@ class VoiceRuntime:
             last_line = present.last_rex
             spacing = initiative.spacing_left(now, last_line['at'] if last_line else None)
             if event is None and not spacing and present.someone_around(now, self.started_at):
-                # Then an animal coming into view: Max in someone's arms is worth a remark.
+                # Routine sightings stay local. Preserve explicitly requested pet entrances.
                 event = present.pet_arrival(self.session.session_id, now, self.session._latest_speech, audience)
                 state = getattr(self.session, 'state', None)
-                if event is not None and state is not None and state.pet_just_talked_about(PET_TALK_SECONDS):
-                    # The pet was just being talked about: its walking in is not announced a second time.
-                    self.trace.emit('arrival_skipped', pet=event.target_track, reason='pet_just_talked_about')
-                    event = None
+                if event is not None:
+                    reason = ('ordinary_pet_sighting' if not state else
+                              'pet_just_talked_about' if state.pet_just_talked_about(PET_TALK_SECONDS) else
+                              'ordinary_pet_sighting' if not state.pet_entrance_due() else None)
+                    if reason:
+                        self.trace.emit('arrival_skipped', pet=event.target_track, reason=reason)
+                        event = None
             # A person's words whose reply was dropped unheard (not for more speech) come next, before
             # his own goal (October 23: the marionette line went unanswered while a goal beat ran).
             if event is None and getattr(self.session, '_unanswered_turn', None) is None:

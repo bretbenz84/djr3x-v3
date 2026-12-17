@@ -143,19 +143,12 @@ GUIDE = {
                           'answer with conviction, argue it, escalate it, ask what they would do. It is make-believe, '
                           'never a fact or a plan. If they ignore it or talk about something else, drop it.'),
     # Owner, October 24: "True friends ask to know more, then remember it and use that info."
-    'curiosity': ('Things Rex does not know yet about the people and pets here, the kind a friend asks about. Skip any '
-                  'that known facts, pet notes or the conversation already answer. When a moment fits (they hand you the floor, '
-                  'a pet walks in, it connects to what they are saying, or a lull), ask about ONE, specific and personal, like a '
-                  'friend who wants to know ("Tell me about when you first got Max"). This is your own initiative, never a '
-                  'question tacked onto a reply. Then listen and react to the answer. Never while a question of yours is still '
-                  'unanswered, never two in a row, never health, money or politics unless they raised it. Put the topic id in '
-                  'asked_about (your own lines) or curious_about (plan beats).'),
-    # Owner, November 27: "any plans for the big turkey day?" a week before, "how did it go?" after.
-    'curiosity.soon': ('A still_unknown row with soon is a holiday or weekend that is near, and the plans question a '
-                       'friend asks then ("Any big plans for turkey day?"). It comes before the other topics, jokes and '
-                       'side topics: ask it in your hello when they arrive, or as your own next move once the current '
-                       'exchange pauses or they hand you the floor. Never cut into talk that is not for you, never tack '
-                       'it onto an answer, never twice. Its when_they_answer says how to keep the plan they share.'),
+    'curiosity': ('Optional openings. Skip anything already answered in facts, pet notes or conversation. '
+                  'Ask one when genuinely curious, then listen. No questionnaire, no stacking questions. '
+                  'Only they open health, money or politics. Mark the topic in asked_about if actually asked, '
+                  'curious_about when planning.'),
+    'curiosity.soon': ('An upcoming holiday or weekend. Their plans may be worth asking about if it fits. '
+                       'Respect the conversation. when_they_answer explains how to keep a plan they share.'),
     'your_question': ('Your recent question about something you did not know yet about them or their pet. If these '
                       'words answer it, you wanted to know: react to what they told you like a friend who did (a jab, '
                       'a feeling, a story of your own), without tacking on another question. Save what they told you in the same reply: '

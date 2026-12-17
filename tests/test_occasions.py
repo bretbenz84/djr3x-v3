@@ -147,12 +147,12 @@ class ConversationTests(curiosity_tests.CuriosityFixture):
         rows = curiosity.still_unknown(self.store, bret, 'Bret', [], self.state.wall_clock())
         self.assertFalse([r for r in rows if r['topic'].startswith('plans_')])
 
-    def test_a_pet_in_view_keeps_its_story_first(self):
+    def test_the_calendar_and_one_pet_leave_room_for_people(self):
         bret = self.enroll('Bret')
         rows = curiosity.still_unknown(self.store, bret, 'Bret', self.album.catalog(),
-                                       at('2026-11-19T18:00').timestamp(), pets_first=True)
-        self.assertEqual(rows[0]['about'], 'Max')
-        self.assertEqual(rows[1]['topic'], 'plans_thanksgiving_2026')
+                                       at('2026-11-19T18:00').timestamp())
+        self.assertEqual(rows[0]['topic'], 'plans_thanksgiving_2026')
+        self.assertEqual(sum('pet_id' in r for r in rows), 1)
         self.assertLessEqual(len(rows), curiosity.OFFERED)
 
     def start_with(self, brain):

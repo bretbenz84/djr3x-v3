@@ -203,10 +203,7 @@ def line_meaning(line, answered, seconds):
 
 
 class Pets:
-    """An animal coming into view is something to react to, like a person walking in.
-
-    Owner, October 13: Max sat in his arms for minutes and Rex never noticed; only faces
-    could start an arrival. Any pet label counts and short gaps do not end the sighting."""
+    """Track a steady sighting locally. Only an entrance someone requested can prompt a look."""
 
     def __init__(self):
         self.since = self.last_seen = None
@@ -256,6 +253,7 @@ class Present:
         self.steady_at = {}  # label -> last steady detection, independent of picture eviction.
         self.things = {}         # label -> {'at', 'position'} for recently seen objects.
         self.last_human = None   # {'person_id', 'at'}
+        self.last_rex_turn = None
         self.last_rex = None     # {'text', 'at', 'question', 'own_initiative'}
         self.recent_rex = deque(maxlen=RECENT_LINES)   # His last heard lines, oldest first.
         self.engaged = {}        # person_id -> last time Rex spoke with them in view or heard them
@@ -523,7 +521,7 @@ class Present:
             return self.pets.take(session_id, now, speech_marker, faces)
 
     # Conversation clock --------------------------------------------------------
-    def rex_said(self, text, at, *, own_initiative=False, answering=None, started=None):
+    def rex_said(self, text, at, *, own_initiative=False, answering=None, started=None, turn_id=None):
         """A line of Rex's that was actually heard (complete audible delivery). `answering` is
         the person the line was for (the identified speaker, else the private audience): they
         have been spoken with. October 17 review: marking everyone recognized within a few
@@ -534,6 +532,7 @@ class Present:
         if not text:
             return
         with self.lock:
+            self.last_rex_turn = turn_id
             self.last_rex = {'text': text[:300], 'at': at, 'question': text.endswith('?'),
                              'own_initiative': own_initiative, 'started': at if started is None else started}
             if self.smile_offered:

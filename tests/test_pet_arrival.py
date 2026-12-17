@@ -1,10 +1,11 @@
-"""An animal coming into view starts a reaction, like a person walking in; synthetic only."""
+"""Ordinary pets stay in the background. A requested entrance may get a look."""
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
 from r3x.contracts import ToolCall
-from r3x.output import TextOutput
+from r3x.output import OutputOwner, TextOutput
+from r3x.scenario import SyntheticSink, SyntheticTTS
 from r3x.photo_memory import PhotoMemory
 from r3x.present import Pets
 from r3x.runtime import VoiceRuntime
@@ -51,11 +52,18 @@ class PetArrivalRules(unittest.TestCase):
 
 
 class PetArrivalTurn(MemoryFixture):
-    def greet_max(self, provider=None, named_at=None):
+    def greet_max(self, provider=None, named_at=None, *, requested=True, unclear=False, missing=False, stray=False):
         album = PhotoMemory(Path(self.temp.name).resolve() / 'photos'); album.start()
         self.state.photo_memory = album
         album.data['entities']['max-id'] = {'name': 'Max', 'kind': 'pet', 'notes': 'Dark coat, white blaze.',
                                             'references': [], 'history': []}
+        if not missing:
+            album.references = lambda *args, **kwargs: ((image(),), [{'name': 'Max', 'entity_id': 'max-id', 'kind': 'pet'}])
+        if requested:
+            from r3x import callouts
+            with self.store.transaction() as conn:
+                callouts.apply(conn, 'pet', 'max-id', 'Max', {'action': 'add', 'famous_for': 'stealing socks'},
+                               said_by=None, turn_id='t', source_text='Announce Max.', now=self.state.wall_clock())
         rows = [dog(0)]
         self.state.objects = SimpleNamespace(snapshot=lambda: tuple(rows),
             inspect=lambda target: (image(), {'target_id': 'object-dog', 'label': 'dog', 'box': [.4, .4, .2, .2]}, image()))
@@ -69,11 +77,17 @@ class PetArrivalTurn(MemoryFixture):
                     assert snapshot.context['trigger'] == 'pet_arrival'
                     assert 'inspect_visual_memory' in {d['name'] for d in grounded_tools(snapshot.context)}
                     yield ToolCall('look', 'inspect_visual_memory', {'intent': 'look', 'target_id': 'object-dog',
-                        'entity_ids': ['max-id'], 'question': 'Which saved pet is this?'})
+                        'entity_ids': ['max-id'], 'question': 'Which saved pet is this?', 'say_first': 'Hang on.'})
+                elif stray:
+                    yield 'Max, back to steal the socks. '
+                    yield 'Is that Max?'
+                elif unclear:
+                    assert {t['name'] for t in grounded_tools(snapshot.context)} == {'remain_silent'}
+                    yield ToolCall('pass', 'remain_silent', {'reason': 'no_response_needed'})
                 else:
-                    yield "Oh look, it's Max, back to inspect the premises."
+                    yield "Max, back to steal the socks."
         trace = self.state.trace
-        session = Session('session', Brain(), TextOutput(trace), trace, self.state)
+        session = Session('session', Brain(), OutputOwner(SyntheticTTS(), SyntheticSink(), trace), trace, self.state)
         self.addCleanup(session.close)
         from tests.test_agency_plan import Planner
         session.agency_planner = Planner()
@@ -87,20 +101,40 @@ class PetArrivalTurn(MemoryFixture):
             runtime.session.state.present.saw_things(rows, at)
         runtime.arrivals.seen['bret']['used'] = True   # Bret was already greeted.
         trace.at = runtime.audio_seen_at = 200
-        if named_at is not None:
-            self.state.named_pets['max-id'] = named_at
+        if not requested or named_at is not None:
+            if named_at is not None:
+                self.state.named_pets['max-id'] = named_at
             before = len(seen)
             runtime.proactive_tick()
             return [s for s in seen[before:] if s.context.get('trigger') == 'pet_arrival']
         result = runtime.proactive_tick()
-        self.assertEqual(result.completed_text, ["Oh look, it's Max, back to inspect the premises."])
+        if unclear or missing or stray:
+            self.assertEqual(len(seen), 1 if missing else 2)
+            self.assertEqual(result.status, 'suppressed')
+            self.assertFalse(result.completed_text)
+            return
+        self.assertEqual(result.completed_text, ["Max, back to steal the socks."])
         self.assertEqual(seen[0].context['pet_arrival']['saved_pets'], [{'entity_id': 'max-id', 'name': 'Max'}])
-        self.assertEqual(len(seen[1].images), 2)          # The view and the dog, compared with Max.
+        self.assertEqual(len(seen[1].images), 3)          # The view and the dog, compared with Max.
         return [m['content'] for m in seen[1].messages if m.get('role') == 'developer']
 
-    def test_max_coming_into_view_gets_looked_at_and_greeted_by_name(self):
-        notes = self.greet_max()
-        self.assertTrue(any(n.startswith('This look is at an animal that just came into view') for n in notes))
+    def test_ordinary_pet_does_not_trigger_a_comparison(self):
+        self.assertEqual(self.greet_max(requested=False), [])
+        self.assertFalse(any(r['event'] == 'photo_inspection' for r in self.state.trace.rows))
+
+    def test_a_requested_entrance_can_compare_without_a_spoken_lead_in(self):
+        self.greet_max()
+        self.assertFalse(self.state.pet_entrance_due())
+
+    def test_no_comparison_or_explanation_when_a_saved_picture_is_missing(self):
+        self.greet_max(missing=True)
+
+    def test_a_streamed_identity_question_is_withheld_before_the_first_phrase(self):
+        self.greet_max(stray=True)
+        self.assertTrue(self.state.pet_entrance_due())
+
+    def test_an_uncertain_comparison_can_end_quietly(self):
+        self.greet_max(unclear=True)
 
     def test_a_pet_just_talked_about_is_not_announced_when_it_walks_in(self):
         # December 12 (3fb3f1e5): "Toby." got "That's Toby...", and ten seconds later the dog on a lap got

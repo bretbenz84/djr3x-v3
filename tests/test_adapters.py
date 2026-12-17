@@ -125,7 +125,7 @@ class AdapterTests(unittest.TestCase):
         note=brain.client.calls[0][1]["json"]["input"][-1]["content"]
         self.assertIn('Their latest words: "I\'m just doing the dishes."',note)
         self.assertIn('Your answer to them: "Then I\'ll let you get on with it."',note)
-        self.assertIn("keep your word",note)
+        self.assertIn("promise of space",note)
 
     def test_instructions_stay_static_and_request_context_follows_history(self):
         from r3x.adapters.hosted import PERSONA

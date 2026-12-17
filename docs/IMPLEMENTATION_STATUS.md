@@ -1,10 +1,45 @@
 # Current implementation status
 
-Updated December 15, 2026. This is the consolidated
+Updated December 17, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Familiar company — December 17
+
+This supersedes earlier notes on automatic pet greetings, pet questions, forced greeting
+content and retries after a deliberate pass. Startup motion, sounds and readiness are unchanged.
+
+- Ordinary dog and cat detections stay local. A standing entrance that is due can trigger
+  a quiet comparison. It requires a usable crop and a reference, then a line matching the bit
+  without a question. No automatic follow-up. Direct requests and teaching retain photo memory.
+- A familiar hello can vary its premise and use an available gesture or private callback.
+  A lull can start with play or Rex's own interests. A spoken idea can pass on the first try.
+  A planned opinion reaches the performer and the existing three-day rest applies once voiced.
+- A delivered follow-up spends the selected claim and occasion, independent of visor movement.
+  The performer can select it with `use_memory_opportunity` or mark the offered claim in
+  `asked_about` on a spoken goal step. Evidence in a plan alone spends nothing.
+- `note_bit(shared)` can keep a joint comic premise for the same private audience after a
+  completed audible exchange and a trusted reply. It records no joke verdict or personal fact.
+  The existing callback limits and forgetting rules apply. No extra writer or classifier runs.
+
+Offline review of 28 December 1–15 sessions found dog references in 29 of 92 audible
+proactive turns, including 19 of 75 lull lines. Counts use a simple name and dog-word
+match. Four pet greetings had entrance receipts. In a separate replay, 6,096 recorded
+detector samples went through `VoiceRuntime.proactive_tick` with a simulated listener,
+ordinary planning held back and no standing entrance. Of 1,450 samples with a dog or cat
+label, 14 sightings qualified and all stayed local. No model or photo requests ran.
+This isolates the trigger. It cannot predict the words a live model will choose.
+
+The blocked-I/O suite ran 2,843 tests with 15 skips and no failures. A focused rerun
+of 49 familiarity and performance checks included one private greeting with a simulated
+wink and a second case with a guest present. The planner instructions are 23% shorter
+for OpenAI and 19% shorter for Claude by character count. Token use and live latency
+remain unmeasured. No paid calls, real audio playback or robot hardware were used.
+
+[Live listening checks](INITIAL_TEST_PROGRAM.md#familiar-company) remain open. No new
+model, hardware or long-term routine learning was added.
 
 ## Captured laughter — December 15
 

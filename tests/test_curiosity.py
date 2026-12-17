@@ -74,17 +74,14 @@ class StillUnknownTests(CuriosityFixture):
         self.assertEqual(self.call('remember_interest', {'predicate': 'interest', 'value': 'loves Star Trek',
             'topic': 'Star Trek', 'source_turn_id': turn, 'subject_reference': None}).outcome, 'ok')
         pets = self.album.catalog()
-        rows = curiosity.still_unknown(self.store, bret, 'Bret', pets, at, pets_first=True)
+        rows = curiosity.still_unknown(self.store, bret, 'Bret', pets, at)
         self.assertLessEqual(len(rows), curiosity.OFFERED)
-        self.assertEqual(rows[0]['about'], 'Max')                 # A pet in view: its story comes first.
-        self.assertEqual({r['about'] for r in rows}, {'Max', 'Toby', 'Bret'})
-        self.assertIn('max_came_home', [r['topic'] for r in rows])
-        self.assertIn('toby_came_home', [r['topic'] for r in rows])  # Each pet has its own topics.
+        self.assertEqual([r['topic'] for r in rows if r.get('pet_id')], ['max_came_home'])
         everything = curiosity.still_unknown(self.store, bret, 'Bret', [], at)
         self.assertEqual(everything[0]['about'], 'Bret')
         wanted = {r['topic']: r['want_to_know'] for r in curiosity.still_unknown(self.store, bret, 'Bret', [], at)}
         self.assertIn('work', wanted)
-        self.assertEqual(rows[2]['topic'], curiosity.interest_key('Star Trek'))
+        self.assertEqual(rows[0]['topic'], curiosity.interest_key('Star Trek'))
         self.assertIn(curiosity.interest_key('Star Trek'), wanted)
         for topic in list(curiosity.PERSON_TOPICS):
             with self.store.transaction() as conn:
@@ -104,7 +101,7 @@ class AskedTests(CuriosityFixture):
         bret = self.enroll('Bret')
         self.start(say('Tell me about when you first got Max.', asked_about='max_came_home'),
                    say('A shelter? So he picked you.'), say('Fair.'))
-        self.hear("So what's up?")
+        self.hear("Max is the dog I mentioned.")
         offered = self.topics(self.brain.snapshots[0])
         self.assertIn('max_came_home', offered)
         self.assertIn('work', offered)
@@ -115,7 +112,7 @@ class AskedTests(CuriosityFixture):
         self.assertEqual(answer['your_question']['asked'], 'Tell me about when you first got Max.')
         self.assertEqual(answer['your_question']['about'], 'Max')
         self.assertNotIn('max_came_home', self.topics(self.brain.snapshots[1]))
-        self.assertIn('toby_came_home', self.topics(self.brain.snapshots[1]))
+        self.assertNotIn('toby_came_home', self.topics(self.brain.snapshots[1]))
         self.trace.at += curiosity.OPEN_SECONDS
         self.hear('Anyway.')
         self.assertNotIn('your_question', self.brain.snapshots[2].context)
@@ -125,7 +122,7 @@ class AskedTests(CuriosityFixture):
         self.assertNotIn('max_came_home', [r['topic'] for r in soon])
         later = curiosity.still_unknown(self.store, None, None, max_only,
                                         self.state.wall_clock() + curiosity.ASKED_COOLDOWN + 1)
-        self.assertEqual([r['topic'] for r in later][-1], 'max_came_home')   # Back, after the never-asked ones.
+        self.assertEqual([r['topic'] for r in later], ['max_name_story'])  # Still prefers an unasked question.
 
     def test_a_topic_never_offered_is_traced_and_not_recorded(self):
         self.enroll('Bret')
@@ -251,61 +248,16 @@ class JokeShapeTests(memory_tests.unittest.TestCase):
         self.assertEqual(len(both), 2)
 
 
-class PetWalksInTests(memory_tests.MemoryFixture):
-    def test_a_pet_walking_in_gets_a_hello_then_his_own_question_about_it(self):
-        from r3x.runtime import VoiceRuntime
-        from tests.test_pet_arrival import dog
-        from tests.test_proactive import face
-        bret = self.enroll('Bret')
-        album = PhotoMemory(self.path.parent / 'photos'); album.start()
-        self.state.photo_memory = album
-        album.data['entities']['max-id'] = {'name': 'Max', 'kind': 'pet', 'notes': 'Dark coat.', 'references': [],
-                                            'history': []}
-        rows = [dog(0)]
-        self.state.objects = SimpleNamespace(snapshot=lambda: tuple(rows), inspect=lambda target: (
-            photo_tests.image(), {'target_id': 'object-dog', 'label': 'dog', 'box': [.4, .4, .2, .2]}, photo_tests.image()))
-        class Brain:
-            def reply(brain, snapshot, cancel):
-                step = snapshot.context.get('agency_step') or {}
-                if snapshot.context.get('trigger') == 'pet_arrival' and not snapshot.continuation:
-                    yield ToolCall('look', 'inspect_visual_memory', {'intent': 'look', 'target_id': 'object-dog',
-                        'entity_ids': ['max-id'], 'question': 'Which saved pet is this?'})
-                elif snapshot.continuation:
-                    yield "Oh look, it's Max, back to inspect the premises."
-                elif step.get('pet_question'):
-                    assert 'max_came_home' in [r['topic'] for r in snapshot.context['curiosity']['still_unknown']]
-                    yield say('Tell me about when you first got Max.', asked_about='max_came_home')
-                else:
-                    yield say('Evening, Bret.')
-        trace = self.state.trace
-        session = Session('session', Brain(), OutputOwner(SyntheticTTS(), timing_tests.ClockSink(trace), trace),
-                          trace, self.state)
-        self.addCleanup(session.close)
-        session.agency_planner = agency_tests.Planner()
-        runtime = VoiceRuntime(SimpleNamespace(), SimpleNamespace(), None, session, trace,
-                               perception=SimpleNamespace(camera=SimpleNamespace()))
-        runtime.started_at = 0
-        runtime.camera.latest = lambda now: [face(now, bret, 'bret')]
-        trace.at = 150
-        self.state.agency.install(agency_tests.draft(), '[]', {}, ['contribute'], self.state.agency.revision, 150.)
-        for at in (197, 198, 199, 200):
-            runtime.arrivals.observe([face(at, bret, 'bret')], at)
-            rows[:] = [dog(at)]
-            self.state.present.saw_things(rows, at)
-        for entry in runtime.arrivals.seen.values():
-            entry['used'] = True                      # Bret was already greeted.
-        trace.at = runtime.audio_seen_at = 200
-        self.assertEqual(runtime.proactive_tick().completed_text, ["Oh look, it's Max, back to inspect the premises."])
-        record = self.state.agency.record
-        self.assertTrue(record['steps'][record['cursor']].get('pet_question'))
-        result = None
-        for _ in range(6):                            # The next lull.
-            trace.at = runtime.audio_seen_at = trace.at + 5
-            result = runtime.proactive_tick() or result
-            if result and result.completed_text: break
-        self.assertEqual(result.completed_text, ['Tell me about when you first got Max.'])
-        self.assertEqual([dict(r) for r in self.store.rows('SELECT pet_id, topic FROM curiosity_asked')],
-                         [{'pet_id': 'max-id', 'topic': 'max_came_home'}])
+class BackgroundPetsTests(CuriosityFixture):
+    def test_a_saved_pet_or_rexs_own_mention_does_not_seed_questions(self):
+        self.enroll('Bret')
+        self.start(say('Hi.'), say('Fine.'))
+        self.state.rex_said_pet_names('Max!')
+        self.hear('Hello again.')
+        self.hear('How are you?')
+        for snapshot in self.brain.snapshots:
+            self.assertTrue(self.topics(snapshot))
+            self.assertFalse(any(r.get('pet_id') for r in snapshot.context['curiosity']['still_unknown']))
 
 
 class SpentQuestionBeatTests(memory_tests.MemoryFixture):

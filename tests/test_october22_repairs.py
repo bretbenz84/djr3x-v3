@@ -431,7 +431,7 @@ class LateOctober22Tests(memory_tests.MemoryFixture):
                                                       'invitation_update': None, 'next_opportunity': None})
         self.assertEqual(self.session._repeats_recent_line(call), "mouth sparkle isn't")
 
-    def test_a_moved_on_beat_that_picks_silence_is_asked_once_more(self):
+    def test_a_moved_on_beat_can_pass_without_a_paid_second_opinion(self):
         self.setup_owner()
         self.planner.choose = lambda facts, cancel: plan_of(6)
         self.tick(100)
@@ -445,9 +445,10 @@ class LateOctober22Tests(memory_tests.MemoryFixture):
             else:
                 yield 'Toby has better taste in laces than most pilots.'
         self.executor.choose = choose
-        self.assertEqual(self.tick(self.trace.at + 20).status, 'completed')
-        self.assertEqual(len(seen), 2)
-        self.assertIn('Silence needs a real reason', str(seen[1].messages))
+        self.assertEqual(self.tick(self.trace.at + 20).status, 'suppressed')
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0].context['agency_step']['overtaken'])
+        self.assertEqual(self.state.agency.record['outcomes'][-1]['status'], 'skipped')
 
     def test_at_startup_someone_in_view_is_greeted_before_he_plans(self):
         self.setup_owner()
