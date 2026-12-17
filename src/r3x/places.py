@@ -1671,6 +1671,17 @@ class Places:
         if self.view['days']: return 'seen_before'
         return 'new' if len({day for _, day, at in self.views if at < self.run_began}) >= VIEW_YOUNG_DAYS else None
 
+    def household_area(self, now):
+        """A fresh, stationary room for local history. A lookalike vote cannot name a room."""
+        with self.lock:
+            if (not self.started or self.failure or self.motion() is True or not self.view_settled(now) or
+                    self.dark_at is not None and now-self.dark_at <= DARK_FRESH_S):
+                return None
+            room = self.current
+            certain = (room and room['sure'] and self.last_query and
+                       0 <= now-self.last_query['at'] <= VIEW_FRESH and now-room['since'] >= 3.)
+            return self.building_id, room['place_id'] if certain else None
+
     def view_context(self):
         """How familiar the view in front of him is, in words, or None (no recent check, or too little history)."""
         with self.lock:

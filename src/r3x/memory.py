@@ -168,6 +168,8 @@ class Memory:
         self.connection.executescript(relay_schema)
         from .familiarity import SCHEMA as familiarity_schema
         self.connection.executescript(familiarity_schema)
+        from .household import SCHEMA as household_schema
+        self.connection.executescript(household_schema)
         from .signature_lines import SCHEMA as signature_lines_schema
         self.connection.executescript(signature_lines_schema)
         from .hand_hold import SCHEMA as held_item_schema
@@ -196,6 +198,9 @@ class Memory:
         face = self.connection.execute("SELECT value FROM meta WHERE key='face_schema'").fetchone()
         if face and face[0]!="1":
             raise ValueError("UnsupportedFaceSchema")
+        household = self.connection.execute("SELECT value FROM meta WHERE key='household_schema'").fetchone()
+        if household and household[0]!="1":
+            raise ValueError("UnsupportedHouseholdSchema")
 
     def close(self):
         with self.lock:

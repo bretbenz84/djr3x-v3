@@ -15,6 +15,20 @@ the moment pass. Elapsed silence alone says nothing about the person's wishes. O
 replies retain all available senses and one primary generation. See the [December 15
 checks](docs/INITIAL_TEST_PROGRAM.md#december-15-companion-checks).
 
+### What becomes ordinary at home
+
+The state owner summarizes stable detector categories by local date, building and
+confidently recognized room. Broad time of day and counts of visible people can
+explain a routine. Neither identifies anybody. The history can quiet a waiting step
+or suggest one unusual observation to an already scheduled planner. It cannot establish
+absence, recognize a specific pet, command movement or start a model request.
+Direct questions, verified changes to a place and physical targets retain their evidence.
+
+Private participation is tracked separately, using only an existing explicit feedback
+decision about a delivered exchange. A pair of days can suggest a topic once. A refusal
+takes precedence. These hints create no personal facts or opinions.
+See [household learning](docs/IMPLEMENTATION_STATUS.md#household-learning--december-17).
+
 ## Decision status
 
 | Status | Decision |

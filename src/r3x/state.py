@@ -173,6 +173,8 @@ class CoreState:
         self._load_topic_boundaries()
         from .present import Present
         self.present = Present()   # Who is here, things around, the conversation clock.
+        from .household import Household
+        self.household = Household(store, trace)
         self._visits_noted = float('-inf')
         self._visit_ids = {}       # person_id -> (visit began, monotonic; its visits row id)
         # Whose voice this conversation has clearly matched: {'person', 'confirmed', 'last_at'}.
@@ -1149,6 +1151,29 @@ class CoreState:
         """The private audience for the memory gate, kept by the picture of the present."""
         return self.present.note_audience(context, self.trace.clock())
 
+    def observe_household(self, rows, now, face_count, moving=False):
+        """Learn only from existing fresh object samples, never from a replayed pet crop."""
+        if self.frozen or self.sentry.active or self.jeopardy.active or moving or self.store.connection is None:
+            self.household.reset()
+            return
+        try:
+            # The runtime polls at 20 Hz. The detector produces a frame about every 1.5 s.
+            at = max((r['at'] for r in rows if not r.get('recently_seen')), default=None)
+            if at is None or at <= self.household.last or not 0 <= now-at <= 4:
+                return
+            scene = getattr(self.objects, 'scene', None)
+            if scene is not None and hasattr(scene, 'frame_allowed') and not scene.frame_allowed(at):
+                self.household.reset()
+                return
+            area = self.places.household_area(now) if hasattr(self.places, 'household_area') else (None, None)
+            if area is None:
+                self.household.reset()
+                return
+            self.household.observe(rows, now, self.wall_clock(), *area, face_count)
+        except Exception as exc:
+            self.household.reset()
+            self.trace.emit('household_failed', error_type=type(exc).__name__)
+
     def note_visits(self, now=None):
         """Keep, across runs, when each recognized person's visit began and when they were last in evidence
         (owner, October 31: someone seen 20 minutes apart and 20 days apart got the same hello)."""
@@ -1956,6 +1981,21 @@ class CoreState:
                    {'engine':'breeze','reference_wav':reference.wav_path,'reference_text':reference.text}),
                 'meaning':'Voice reference resolved; nothing has been performed yet.'}
 
+    def _household_response(self, conn, context, receipt, exchange, reaction):
+        from . import conversation_memory, household
+        source, capture, _, _, voice = self.current
+        if (not exchange or not context or self.sentry.active or self.jeopardy.active
+                or voice.state != 'supported' or not voice.person_id
+                or voice.person_id != conversation_memory.evidenced_subject(context)
+                or voice.person_id != (context.get('personal_memory') or {}).get('person_id')):
+            return
+        try:
+            self._source_allowed({}, 'household_response')
+        except ValueError:
+            return
+        household.response(conn, person=voice.person_id, session=capture.session_id, exchange=exchange,
+                           source=source, receipt=receipt, reaction=reaction, wall=self.wall_clock())
+
     def _apply(self, conn, name, args, context=None):
         turn_id,capture,transcript,observation,attribution = self.current
         if name == 'use_visual_memory':
@@ -2009,8 +2049,11 @@ class CoreState:
                                          (self.present.last_rex_turn, capture.session_id, person)).fetchone())
                 kept = bool(previous and jokes.bank(conn, capture.session_id, person, audience,
                                                     args['premise'], self.wall_clock()))
+                if kept:
+                    self._household_response(conn, context, turn_id, self.present.last_rex_turn, reaction)
                 return {**data, 'kept': kept}, kept
             jokes.record(conn, capture.session_id, person, audience, args['premise'], line, reaction, self.wall_clock())
+            self._household_response(conn, context, turn_id, self.present.last_rex_turn, reaction)
             if reaction == 'landed' and line and person:
                 jokes.bank(conn, capture.session_id, person, audience, args['premise'], self.wall_clock())
             return data, True
@@ -2088,6 +2131,10 @@ class CoreState:
                               self.calendar_today().isoformat(), self.wall_clock()))
             elif data['action'] == 'retract':
                 conn.execute('DELETE FROM topic_boundaries WHERE id=?', (data['reference_id'],))
+                conn.execute('DELETE FROM household_responses WHERE id=?', (data['reference_id'],))
+            elif data['action'] in {'invitation_answered', 'invitation_declined'}:
+                outcome = next(r for r in self.initiative.outcomes if r['event_id'] == data['reference_id'])
+                self._household_response(conn, context, data['id'], outcome.get('exchange_id'), data['action'])
             return data, mutation
         if name == "conversation_settings":
             self._source_allowed(args,name)
@@ -2869,6 +2916,8 @@ class CoreState:
                                             'then they can tell him again.'}
             if (data['kept'] or {}).get('outcome') in waiting:
                 data['meaning'] = waiting[data['kept']['outcome']]
+        if name in {'name_room', 'correct_room', 'name_place'}:
+            self.household.reset()
         if name == 'name_place' and self.places:
             if data.get('merge_from'): self.places.merge_into(data['merge_from'],data['building_id'])
             else: self.places.place_named(data['building_id'],data['name'],data['action'])

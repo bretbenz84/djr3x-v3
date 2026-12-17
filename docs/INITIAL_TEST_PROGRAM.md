@@ -17,6 +17,23 @@ Listen for a change of pace and for moments worth bringing back. No particular l
    `kept` is true, look for an opportunity to bring it back on another visit. A guest
    joining should keep private material out of the greeting. Listen for a fresh twist.
 
+### Household learning
+
+December 17, 2026. Use short, supervised visits over several days with the usual
+camera and object detector. No need to leave Rex running between visits.
+
+1. In one room, let the dogs and an everyday object come into view on separate dates.
+   Check `household_sample` for the prior day count. Rebooting or playing longer on
+   one date should add no days. Compare spontaneous mentions per ten lull turns
+   before and after the routine forms. Ask about the dog directly on both visits.
+2. After five sampled days in a recognized room, bring in a clearly visible portable
+   item such as a suitcase. If the camera reliably detects it, check for at most one
+   `household_offered` there that day. Listen for a fresh angle or a pass. A blocked
+   view, an unfamiliar room or time powered off cannot establish that anything left.
+3. In private, play along with a joke on two days. Check whether an eligible callback
+   fits the moment, stays private with company, and rests after a decline. Compare
+   model requests and tokens per lull and note any delay or interference with playback.
+
 ### Requested jokes
 
 The explicit paid probe `.venv/bin/python tools/check_writer_lines.py --live` uses two

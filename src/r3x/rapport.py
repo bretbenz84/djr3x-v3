@@ -264,7 +264,8 @@ def listing(store, wall_now):
 def owner_reset(conn, person_id):
     """The owner wipes the impression of one person; the next reflection starts from nothing."""
     conn.execute('DELETE FROM rex_rapport_events WHERE person_id=?', (person_id,))
-    return conn.execute('DELETE FROM rex_rapport WHERE person_id=?', (person_id,)).rowcount > 0
+    cleared = conn.execute('DELETE FROM household_responses WHERE person_id=?', (person_id,)).rowcount
+    return conn.execute('DELETE FROM rex_rapport WHERE person_id=?', (person_id,)).rowcount + cleared > 0
 
 
 def owner_goal(conn, person_id, suggestion, wall_now):

@@ -250,6 +250,7 @@ class Present:
         self.pets = Pets()
         self.view_started = None
         self.view_changes = deque(maxlen=4)
+        self.routine = frozenset()
         self.steady_at = {}  # label -> last steady detection, independent of picture eviction.
         self.things = {}         # label -> {'at', 'position'} for recently seen objects.
         self.last_human = None   # {'person_id', 'at'}
@@ -479,11 +480,12 @@ class Present:
             return context
 
     # Things ------------------------------------------------------------------
-    def saw_things(self, rows, now):
+    def saw_things(self, rows, now, *, routine=frozenset()):
         """Detected objects. Pets have their own place in the picture; a thing's position is
         where it sits across his view, worked out from the detector's box (October 17: the
         ranking phrase "only detected object of this category" was reaching every prompt)."""
         with self.lock:
+            self.routine = routine
             self.pets.observe(rows, now)
             if self.view_started is None:
                 self.view_started = now
@@ -501,7 +503,7 @@ class Present:
                         and (row.get('label_samples', row.get('samples')) or 0) >= STEADY_SAMPLES
                         and 0 <= now-at <= 4):
                     last = self.steady_at.get(label, float('-inf'))
-                    if at-self.view_started >= VIEW_FRESH and at-last >= VIEW_GAP:
+                    if label not in routine and at-self.view_started >= VIEW_FRESH and at-last >= VIEW_GAP:
                         self.view_changes.append((at, label))
                     self.steady_at[label] = at
                 self.things[label] = {'at': at, 'position': across_view(row)}
@@ -514,7 +516,8 @@ class Present:
         with self.lock:
             return [{'label': label, 'noticed': ago(now-at), 'where': self.things[label]['position']}
                     for at, label in self.view_changes if since < at <= now and now-at <= VIEW_FRESH
-                    and label in self.things and 0 <= now-self.steady_at.get(label, float('-inf')) <= 4]
+                    and label not in self.routine and label in self.things
+                    and 0 <= now-self.steady_at.get(label, float('-inf')) <= 4]
 
     def pet_arrival(self, session_id, now, speech_marker, faces=()):
         with self.lock:

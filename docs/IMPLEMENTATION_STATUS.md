@@ -6,6 +6,51 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Household learning — December 17
+
+Rex now learns locally from existing object samples. Each local date gets at most one
+vote per category and context. A day needs six fresh samples over at least eight seconds.
+Moving, dark or unsettled views reported by the existing sensors do not qualify. Dog and
+cat labels count together as a pet. No frames, tracks, names or expressions are saved
+in this history. It cannot tell what a dog is doing or which dog it is.
+
+- Look back at up to 14 sampled dates in a rolling 28 days. A category seen on at
+  least half of them becomes ordinary after four sighting dates, or three in one
+  six-hour period or with the same amount of visible company (one or several).
+  A missing face says nothing about who is there. Without a sure room only the broader
+  history can quiet a sighting.
+- Ordinary categories drop out of suggestions and cannot wake a waiting goal. Direct
+  questions, photo comparisons, standing entrances and movement targets still work
+  independently. Verified room changes take priority. After five sampled days in a
+  recognized room, a steady portable item outside its recent pattern can get one
+  tentative hint into an existing plan. At most one per room per day. The category
+  rests for four more sampled days. Missed detections never establish absence.
+- Separately, an explicit joke or invitation response can refer back to a complete
+  private line containing one tracked category. Two days of participation can offer
+  that topic once to the same private audience, except pets and worn-out topics.
+  A decline or flop wins over participation. Retraction of invitation feedback,
+  rapport reset and forgetting remove the associated evidence.
+
+**Offline evidence.** Replayed 6,096 detector samples from 28 saved sessions using
+the production tick with a simulated listener, ordinary planning held back and no
+room labels. Session file dates and hours approximate local time. Five of eight sampled
+dates had sustained pet sightings. Pets were routine by the final run. There were
+60 updates, about 1.5 KiB of serialized daily rows, zero photo inspections and zero
+model calls. Observation time with in-memory SQLite was 138 µs median and 152 µs
+at the 95th percentile on the development machine. Filtering a simulated proactive
+`right_now` picture at each sample cut its combined JSON character count by 13.6%.
+That comparison covers one field only. Actual provider token usage is unmeasured.
+A separate synthetic stress run filled the 384 daily rows and 256 feedback rows,
+adding 328 KiB of used SQLite pages. These measurements exclude live disk and camera costs.
+
+The blocked-I/O suite ran 2,857 tests with 15 skips and no failures. A final focused
+rerun including two additional cases ran 447 tests with three skips and no failures.
+All 16 household checks passed using simulated dates, rooms, people and providers.
+The startup planner ran as usual. No paid APIs, live audio or hardware were used.
+
+[Supervised checks](INITIAL_TEST_PROGRAM.md#household-learning) remain open for
+live recognition, timing, token use, playback and whether the new moments feel fun.
+
 ## Familiar company — December 17
 
 This supersedes earlier notes on automatic pet greetings, pet questions, forced greeting
@@ -38,8 +83,8 @@ wink and a second case with a guest present. The planner instructions are 23% sh
 for OpenAI and 19% shorter for Claude by character count. Token use and live latency
 remain unmeasured. No paid calls, real audio playback or robot hardware were used.
 
-[Live listening checks](INITIAL_TEST_PROGRAM.md#familiar-company) remain open. No new
-model, hardware or long-term routine learning was added.
+[Live listening checks](INITIAL_TEST_PROGRAM.md#familiar-company) remain open. The
+separate household learning change above adds history to this behavior.
 
 ## Captured laughter — December 15
 

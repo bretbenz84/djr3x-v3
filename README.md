@@ -68,6 +68,11 @@ running.
 - A familiar hello can be short and warm, pick up a thread or come with a gesture.
   During a lull he can try out an idea of his own, ask a real question or let the moment pass.
   [Listening checks for familiar company](docs/INITIAL_TEST_PROGRAM.md#familiar-company) are pending.
+- Over several days Rex learns which things he usually sees around the house. Dogs passing
+  through can fade into the background. A suitcase in an unexpected room can catch his
+  interest during a lull. Ask about either and he still has his usual view and photo tools.
+  [Household learning](docs/IMPLEMENTATION_STATUS.md#household-learning--december-17)
+  uses existing detections and a small local history. Live checks are pending.
 - A pause can mean someone is still thinking. Rex can leave room for them. With object detection
   running, his OpenAI planner can also wait for something to come into view. He might glance over,
   say something if it fits, or keep it to himself. [Live listening checks](docs/INITIAL_TEST_PROGRAM.md#december-15-companion-checks)

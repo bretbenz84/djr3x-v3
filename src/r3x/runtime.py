@@ -881,7 +881,12 @@ class VoiceRuntime:
             self.arrivals.observe(self.camera.latest(now) if self.camera else (), now)
             present = self.session.state.present
             objects = getattr(self.session.state, 'objects', None)
-            present.saw_things(objects.snapshot() if objects else (), now)
+            rows = objects.snapshot() if objects else ()
+            state = self.session.state
+            if objects:
+                moving = getattr(self.drive, 'moving', None)
+                state.observe_household(rows, now, len(self.arrivals.faces), bool(moving and moving.is_set()))
+            present.saw_things(rows, now, routine=state.household.background if objects else frozenset())
             initiative = self.session.state.initiative
             agency = self.session.state.agency
             with self.session._lock:

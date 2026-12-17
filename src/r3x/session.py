@@ -1070,12 +1070,50 @@ class Session:
             'right_now': context.get('right_now'),
             'dialogue_use': 'Private continuity and feedback, not proof an earlier speaker is present. '
                             'Do not disclose prior personal facts to a changed audience.'}
+        self._household_plan(facts, memory, subject_person, now)
         if 'impression' in capabilities:
             from .impersonation import planner_voices
             here = [p for p in people if self.state.present.here(p, now)]
             facts['voices'] = planner_voices(self.state, now, here, private=subject_person is not None)
         return {'turn_id': turn_id, 'facts': facts, 'evidence': evidence, 'capabilities': capabilities,
                 'audience': audience, 'subject_person': subject_person, 'revision': agency.revision, 'images': images}
+
+    def _household_plan(self, facts, memory, person, now):
+        """Filter conversational suggestions only. Physical target evidence stays intact."""
+        if self.state.frozen or self.state.jeopardy.active or self.state.sentry.active:
+            return
+        from . import household
+        habits = self.state.household
+        wall = self.state.wall_clock()
+        familiar = (facts.get('right_now') or {}).get('familiar') or {}
+        view = familiar.get('view') or {}
+        avoid = set()
+        for word in (familiar.get('talked_about') or {}).get('worn_out', ()):
+            avoid.update(household.topics(word))
+        for boundary in facts['boundaries'].get('feedback', ()):
+            if boundary['action'] in {'topic_closed', 'topic_avoid'}:
+                avoid.update(household.topics(boundary['topic']))
+        try:
+            if (self.tastes_enabled and person and memory.get('person_id') == person
+                    and self.state.present.alone_with(person, now)):
+                engaged, declined = household.feedback(self.state.store, person, wall)
+                avoid.update(declined)
+                played = [k for k in engaged if k not in avoid and k != 'pet']
+                if played and household.offer_topic(self.state.store, person, played[0], wall):
+                    facts['subject']['engaged_on_separate_days'] = played[:1]
+                    facts['subject']['meaning'] += ' Past participation can inspire a fresh private angle. It proves no preference.'
+            if avoid and facts.get('right_now'):
+                facts['right_now'] = dict(facts['right_now'])
+                habits.in_picture(facts['right_now'], initiating=True, avoid=avoid)
+            background = habits.background | avoid
+            facts['room']['objects'] = [r for r in facts['room']['objects']
+                                        if household.category(r.get('label')) not in background]
+            if not (view.get('new_here') or view.get('gone_from_here')):
+                cue = habits.suggestion(now, wall, avoid)
+                if cue:
+                    facts['room']['unusual'] = cue
+        except Exception as exc:
+            self.trace.emit('household_failed', error_type=type(exc).__name__)
 
     def _start_planning(self, job):
         cancel = Cancellation()
@@ -2282,6 +2320,10 @@ class Session:
             if self.state:
                 context['right_now'] = self._right_now(
                     context.get('current_view', {}).get('faces', context.get('faces', [])))
+                if not game_on and not sentry_kind and not self.state.frozen:
+                    initiating = bool(opportunity and opportunity.kind != 'pet_arrival' and not (
+                        opportunity.kind == 'reconsideration' and self._unanswered_turn is not None))
+                    self.state.household.in_picture(context['right_now'], initiating=initiating)
                 if sentry_kind:
                     context['right_now'].pop('someone_new', None)   # The guard deals with strangers its own way.
                 # Kept in the session log so a run can be read back the way Rex saw it.
@@ -4373,6 +4415,7 @@ class Session:
                     self.state.agency.insert_beat(DARK_BEAT, self.trace.clock(), requires_visor_shut=True)
             if opportunity_attempted:
                 outcome = self.state.initiative.finished(opportunity,delivery,self.trace.clock())
+                outcome['exchange_id'] = turn_id  # Optional feedback must bind to this exact private delivery.
                 self.trace.emit('proactive_outcome',**outcome)
             self._processing.release()
         if shutdown_requested and self.on_shutdown and not self.closed:
