@@ -6,6 +6,33 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Dreams — December 17
+
+- With daily reflection enabled, one in four eligible reviews on average can request a dream
+  if the extra input fits the allowance. The review uses the existing call and output limit.
+  On a synthetic review with two recent details, the existing estimator put the additional
+  review input at about 465 tokens. Live input, output and cost remain unmeasured.
+  The state owner checks the cited exchange and a distinctive phrase in the proposed scene.
+  It chooses a feeling and avoids recent details. Nightmares get a 10% chance only when none
+  of the last four dreams for that person was a nightmare.
+- SQLite holds at most one untold dream. It expires after seven days. One uninterrupted
+  four-hour absence after shutdown makes it available, including on later short visits.
+  A quick restart, time running and time starting providers do not count as a long absence.
+- Only the original person, recognized alone, can hear it. About a third of dreams can
+  accompany an initial greeting in the first three minutes. The rest wait for a private
+  lull. An existing object sighting can remind him before the usual 30–120 second delay.
+  The conversation owner can pass. Each visit gets at most one spontaneous offer.
+- In the same transaction as the conversation record, completed audio must mention a dream
+  or nightmare and include the distinctive phrase. If Rex paraphrases that phrase, the
+  dream can remain pending. Spoken dreams stay out of automatic recaps, experiences and
+  future reflections. A question about dreams can bring back his actual words.
+- [Offline tests](../tests/test_dreams.py) use temporary databases, simulated time, scripted
+  providers and synthetic playback. All 14 dream tests passed. One full run hit the
+  previously seen wake-word shutdown timeout while driving. That test passed in isolation
+  with its module, alongside the dream tests and in the final full run (2,881 run, 15
+  skipped, no failures). Live wording, timing, audio delivery and reactions still need
+  [supervised checks](INITIAL_TEST_PROGRAM.md#dreams).
+
 ## Quiet pet checks and arm feedback — December 17
 
 The latest visit had five consecutive failed replies after model usage was recorded.

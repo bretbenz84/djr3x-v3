@@ -175,6 +175,8 @@ class CoreState:
         self.present = Present()   # Who is here, things around, the conversation clock.
         from .household import Household
         self.household = Household(store, trace)
+        from .dreams import Dreams
+        self.dreams = Dreams(self)
         self._visits_noted = float('-inf')
         self._visit_ids = {}       # person_id -> (visit began, monotonic; its visits row id)
         # Whose voice this conversation has clearly matched: {'person', 'confirmed', 'last_at'}.

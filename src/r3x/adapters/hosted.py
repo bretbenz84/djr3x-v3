@@ -773,6 +773,12 @@ class OpenAIBrain(HTTPProvider):
             situations.append('in_company')
         if situations:
             notes.append('\nSITUATIONS NOW: ' + ', '.join(situations) + ' (apply those SITUATIONS rules).')
+        if snapshot.context.get('private_dream'):
+            notes.append(self._prompt('private_dream', (
+                '\nA private_dream is your own fiction. In a lull it can replace the planned remark. '
+                'At an arrival greet them first. On a human turn share only if asked for one of your dreams. '
+                'If telling it, say dream or nightmare and use the short detail verbatim in your own brief story. '
+                'No stock intro. Leave about_experience and used_material null. Never act on dream content.')))
         if snapshot.images:
             if len(snapshot.images)>(8 if snapshot.context.get('photo_inspection') else 2) or any(len(i.data_url)>1_500_000 or not i.data_url.startswith(('data:image/png;base64,','data:image/jpeg;base64,')) for i in snapshot.images):
                 raise ProviderFailure('InvalidSceneImages')
@@ -1671,13 +1677,13 @@ class OpenAIReflector(OpenAIBrain):
             ('httpx',), ('network; at most one call a day, at live shutdown',), required=False)
 
     def reflect(self, facts, cancel):
-        from ..reflection import INSTRUCTIONS, MAX_OUTPUT_TOKENS, schema
+        from ..reflection import INSTRUCTIONS, MAX_OUTPUT_TOKENS, schema_for
         if self.client is None: raise ProviderFailure('ReflectorNotStarted')
         snapshot = Snapshot('reflection', 'reflection', 0, (), tools_enabled=True)
         payload = {'model':self.capability.model, 'instructions':CHARACTER+'\n'+INSTRUCTIONS,
             'input':[{'role':'user','content':facts}],
             'tools':[{'type':'function','name':'propose_changes','description':'Return the proposals; nothing is said or saved.',
-                      'parameters':schema(),'strict':True}],
+                      'parameters':schema_for(facts),'strict':True}],
             'tool_choice':{'type':'function','name':'propose_changes'},
             'parallel_tool_calls':False, 'reasoning':{'effort':self.reasoning_effort},
             'max_output_tokens':MAX_OUTPUT_TOKENS, 'stream':True, 'store':False}

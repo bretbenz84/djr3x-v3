@@ -1916,6 +1916,8 @@ class Session:
         impression = None
         sitting_line = None   # A repeat-after-me line said this turn (owner, November 19).
         sitting_note = None
+        offered_dream = None
+        dream_exchange = False
         wonder_person = None   # Whose private audience a "what if" beat was asked in.
         shutdown_requested = False
         music_cue = None          # 'start' or 'resume': the music after this turn's line (owner, November 18).
@@ -2015,6 +2017,8 @@ class Session:
                 # and camera changes during the response.
                 from copy import deepcopy
                 archive_context = deepcopy(context)
+                from .conversation_memory import subject
+                self.history.audience_changed(subject(context))
                 if not opportunity:
                     scored_turn, track_scores = self.state.track_scores
                     self.trace.emit("speaker_evidence",turn_id=turn_id,**context["speaker"],
@@ -2651,6 +2655,20 @@ class Session:
                 if summary := self.state.laughter.take_summary(self.trace.clock()):
                     context['recent_laughter'] = summary
                     ((context.get('right_now') or {}).get('conversation') or {}).pop('own_it', None)
+            if (self.state and memory_subject and not self.state.frozen and not self.state.initiative.silent
+                    and not game_on and not context.get('sentry') and not planning_only and not owed_answer
+                    and ((opportunity and opportunity.kind in {'visual_arrival', 'conversation_lull', 'reconsideration'})
+                         or (not opportunity and transcript.trusted and not capture.truncated
+                             and not capture.echo_risk and capture.overlap is not True))):
+                try:
+                    offered_dream = self.state.dreams.offer(memory_subject, context, step=agency_step,
+                                                          question=None if opportunity else transcript.text)
+                    if offered_dream or context.get('dreams_recalled'):
+                        memory_accessed[0] = self._audience_bound_output = True
+                    if offered_dream:
+                        self.trace.emit('dream_offered', turn_id=turn_id, origin=context.get('trigger', 'human_turn'))
+                except Exception as exc:
+                    self.trace.emit('dream_unavailable', turn_id=turn_id, error_type=type(exc).__name__)
             messages, shown = self.history_messages(), context
             if pet_prompt:
                 messages = (*messages, pet_prompt)
@@ -4203,7 +4221,14 @@ class Session:
                     # After a noise, the exchange kept is their words and his answer to them.
                     said = noise_after['current'][1:3] if noise_after else (capture, transcript)
                     receipt = record(self.state.store, turn_id, self.session_id, archive_context, *said,
-                                     delivery, self.state.wall_clock())
+                                     delivery, self.state.wall_clock(), dream_id=offered_dream,
+                                     recalled=bool(context.get('dreams_recalled')))
+                    dream_exchange = receipt.get('dream_exchange', False)
+                    if dream_exchange and self.history.turns:
+                        self.history.turns[-1].private_to = receipt['audience_person_id']
+                    if receipt.get('dream_shared'):
+                        self.state.dreams.waiting = None
+                        self.trace.emit('dream_shared', turn_id=turn_id)
                     self.trace.emit('conversation_memory_record', turn_id=turn_id, **receipt)
                     if receipt.get('status') == 'recorded' and (context.get('rex_opinions') or context.get('rex_tastes')):
                         # Which of his own views this reply had in front of it, kept with the exchange: a later
@@ -4405,7 +4430,8 @@ class Session:
                         self._talked_about(heard, context, turn_id)
                         if context.get('rex_opinions') or context.get('rex_tastes'):
                             self._tastes_voiced(heard, context, turn_id, calls)
-                        self._experiences_heard(heard, calls, None if opportunity else transcript, context, turn_id, agency_step)
+                        if not dream_exchange:
+                            self._experiences_heard(heard, calls, None if opportunity else transcript, context, turn_id, agency_step)
                         self.state.rex_said_pet_names(heard)   # "What's the weirdest thing Toby does?"
                     if context.get('callouts'):
                         try:

@@ -8,6 +8,7 @@ from .contracts import ProviderFailure
 class Exchange(list):
     # Local audience scope stays off the wire and is evicted with its exchange.
     audience = None
+    private_to = None
 
 
 class TurnHistory:
@@ -20,6 +21,11 @@ class TurnHistory:
     @staticmethod
     def size(messages):
         return len(json.dumps(messages,ensure_ascii=False,separators=(',',':')))
+
+    def audience_changed(self, person):
+        """Drop a private story as a whole exchange before planning or speaking for new company."""
+        if any(turn.private_to and turn.private_to != person for turn in self.turns):
+            self.turns = deque(turn for turn in self.turns if not turn.private_to or turn.private_to == person)
 
     def begin_turn(self):
         if not self.turns or self.turns[-1]:

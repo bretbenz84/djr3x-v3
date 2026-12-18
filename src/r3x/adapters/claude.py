@@ -487,14 +487,14 @@ class ClaudeReflector(ClaudeBrain):
 
     def reflect(self, facts, cancel):
         from ..contracts import Snapshot
-        from ..reflection import CLAUDE_OUTPUT_TOKENS, INSTRUCTIONS, schema
+        from ..reflection import CLAUDE_OUTPUT_TOKENS, INSTRUCTIONS, schema_for
         if self.client is None: raise ProviderFailure('ReflectorNotStarted')
         snapshot = Snapshot('reflection', 'reflection', 0, ())
         model = self.capability.model
         request = {'model': model, 'max_tokens': CLAUDE_OUTPUT_TOKENS, 'stream': True, 'thinking': THINKING[model],
                    'system': [{'type': 'text', 'text': claude_prompt.CHARACTER + '\n' + INSTRUCTIONS}],
                    'messages': [{'role': 'user', 'content': _blocks(facts)}],
-                   'output_config': {'effort': 'medium', 'format': {'type': 'json_schema', 'schema': plain(schema())}}}
+                   'output_config': {'effort': 'medium', 'format': {'type': 'json_schema', 'schema': plain(schema_for(facts))}}}
         out = {}
         try:
             text = ''.join(self._round(request, snapshot, cancel, set(), out))

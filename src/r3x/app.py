@@ -2,6 +2,7 @@
 from dataclasses import asdict, replace
 from pathlib import Path
 import platform
+import time
 
 from .adapters.laughter import MODEL_FILE as LAUGHTER_MODEL
 from .adapters.turn import MODEL_FILE as TURN_MODEL
@@ -469,6 +470,7 @@ class App:
         main_thread = threading.current_thread() is threading.main_thread()
         previous_sigterm = signal.signal(signal.SIGTERM,terminate) if main_thread else None
         try:
+            woke_at = time.time()
             memory.start()
             if self.robot:
                 # Holding something when he last stopped keeps the fingers closed from the first pulse.
@@ -598,6 +600,7 @@ class App:
                         self.drive.camera_depth = camera_depth
                 state = CoreState(memory,SpeakerTracker(NAMESPACE),trace, face_invalidator=camera.invalidate if camera else None,
                                   require_microphone_hold=self.robot is not None)
+                state.dreams.boundary(waking=True, woke_at=woke_at)
                 state.observations,state.scene_observer=public,scene
                 state.finds = finds
                 state.experience_dir = self.paths.root / 'experience-photos'   # Kept under local/, never committed.
@@ -840,6 +843,8 @@ class App:
                 self.workers_retained = True   # The caller ends the process now; nothing waits for them.
             else:
                 self._finish_live(session_id, review if success else None)
+                if success and runtime:
+                    runtime.session.state.dreams.boundary(waking=False)
                 if runtime and runtime.session.state.photo_memory:runtime.session.state.photo_memory.close()
                 memory.close()
                 trace.emit("shutdown", report=self.doctor())

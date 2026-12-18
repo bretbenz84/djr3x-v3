@@ -1,5 +1,21 @@
 # Initial test program and acceptance plan
 
+### Dreams
+
+December 17, 2026. Observe this over normal visits with daily reflection enabled.
+
+1. After a one-on-one conversation and a normal shutdown, look for a
+   `reflection_finished` event with `dream` set to `saved`. Most reviews will have none.
+   There should be no separate dream request to a model.
+2. After at least four hours off, let the same person greet Rex alone. Check the usual
+   startup sounds and motion. Give him time for an ordinary conversation and a lull.
+   Listen for a brief, clearly imaginary story and a feeling that suits it. Note whether
+   it feels spontaneous. A nightmare can invite comfort without pressing for it.
+3. Compare `dream_offered` with `dream_shared` and what actually played. A pass or an
+   interruption should leave the dream for another visit within the week. After a full
+   telling, check that he does not volunteer it again. Ask him about the dream later
+   and check that he remembers it as fiction and keeps it private in company.
+
 ### Quiet pet checks and arm feedback
 
 December 17, 2026. After the offline checks, verify during a supervised visit.

@@ -96,7 +96,7 @@ Give reasons in a short plain sentence each. When nothing should change: rapport
 goals, empty keep."""
 
 
-def schema():
+def schema(*, dream=False):
     text = lambda limit: {'type': 'string', 'maxLength': limit}
     ids = {'type': 'array', 'items': {'type': 'string'}, 'maxItems': BATCH}
     taste = {'type': 'object', 'additionalProperties': False,
@@ -112,7 +112,7 @@ def schema():
                  'traits': {'type': 'array', 'items': {'type': 'string', 'enum': list(preferences.TRAITS)}, 'maxItems': 4},
                  'supporting': ids, 'conflicting': ids,
                  'favorite_category': {'type': 'string', 'enum': ['', *preferences.FAVORITE_CATEGORIES]}}}
-    return {'type': 'object', 'additionalProperties': False, 'required': ['rapport', 'tastes', 'goals', 'keep'], 'properties': {
+    result = {'type': 'object', 'additionalProperties': False, 'required': ['rapport', 'tastes', 'goals', 'keep'], 'properties': {
         'keep': {'type': 'array', 'maxItems': 3, 'items': {
             'type': 'object', 'additionalProperties': False, 'required': ['experience_id', 'summary', 'reason'],
             'properties': {'experience_id': text(64), 'summary': text(240), 'reason': text(240)}}},
@@ -127,6 +127,15 @@ def schema():
         'goals': {'type': 'array', 'maxItems': 2, 'items': {
             'type': 'object', 'additionalProperties': False, 'required': ['person_id', 'suggestion', 'source'],
             'properties': {'person_id': text(64), 'suggestion': text(160), 'source': text(64)}}}}}
+    if dream:
+        from .dreams import PROPOSAL
+        result['required'].append('dream')
+        result['properties']['dream'] = PROPOSAL
+    return result
+
+
+def schema_for(payload):
+    return schema(dream='dream_request' in json.loads(payload))
 
 
 def day_of(wall):
@@ -141,7 +150,7 @@ def pending(store, wall_now, session_id=None):
         "SELECT x.person_id, count(*) AS waiting, min(x.created_at) AS oldest, p.reviewed_at FROM conversation_exchanges x "
         "JOIN people q ON q.id=x.person_id AND q.status='supported' "
         "LEFT JOIN rex_reflection_progress p ON p.person_id=x.person_id "
-        "WHERE x.source_turn IS NOT NULL AND x.created_at>COALESCE(p.cutoff, ?) GROUP BY x.person_id "
+        "WHERE x.source_turn IS NOT NULL AND x.origin!='dream' AND x.created_at>COALESCE(p.cutoff, ?) GROUP BY x.person_id "
         "HAVING ? IS NULL OR max(x.session_id=?)=1",
         (wall_now - START_DAYS * 86400., session_id, session_id))
     return sorted(rows, key=lambda r: (r['reviewed_at'] or 0., r['oldest']))
@@ -154,7 +163,8 @@ def batch(store, person_id, wall_now, limit=BATCH):
         return None
     cutoff = store.rows('SELECT cutoff FROM rex_reflection_progress WHERE person_id=?', (person_id,))
     rows = store.rows('SELECT x.*, e.evidence FROM conversation_exchanges x LEFT JOIN conversation_exchange_evidence e '
-                      'ON e.exchange_id=x.id WHERE x.person_id=? AND x.source_turn IS NOT NULL AND x.created_at>? '
+                      'ON e.exchange_id=x.id WHERE x.person_id=? AND x.source_turn IS NOT NULL '
+                      "AND x.origin!='dream' AND x.created_at>? "
                       'ORDER BY x.created_at DESC, x.id DESC LIMIT ?', (person_id, cutoff[0]['cutoff'] if cutoff else wall_now - START_DAYS * 86400., limit))
     if not rows:
         return None
@@ -225,7 +235,7 @@ def estimate(model, payload):
     else:
         from .adapters.hosted import CHARACTER
         output = MAX_OUTPUT_TOKENS
-    chars = len(CHARACTER) + len(json.dumps(schema())) + len(INSTRUCTIONS) + len(payload)
+    chars = len(CHARACTER) + len(json.dumps(schema_for(payload))) + len(INSTRUCTIONS) + len(payload)
     return (chars / 3. * rate_in + output * rate_out) / 1e6
 
 
@@ -259,7 +269,7 @@ def apply(conn, run_id, chosen, proposal, wall_now, usage=None):
     so a replayed batch has no second effect. Each proposal is then judged on its own; the cutoff moves
     forward only here, and it does so for a review that proposed nothing too."""
     run = conn.execute('SELECT * FROM rex_reflection_runs WHERE id=?', (run_id,)).fetchone()
-    if run is None or run['status'] != 'started':
+    if run is None or run['status'] != 'started' or run['person_id'] != chosen['person_id']:
         return {'outcome': 'rejected', 'reason': 'RunNotInFlight'}
     person_id = chosen['person_id']
     # A source corrected away or forgotten since the batch was read is no longer a source.
@@ -287,6 +297,11 @@ def apply(conn, run_id, chosen, proposal, wall_now, usage=None):
     preferences.reconcile(conn, wall_now)
     changed = (decisions['rapport']['decision'] == 'accepted'
                or any(d['decision'] == 'accepted' for d in (*decisions['tastes'], *decisions['goals'], *decisions['keep'])))
+    if chosen.get('dream_request') and (proposal or {}).get('dream'):
+        from . import dreams
+        saved = dreams.propose(conn, run_id, person_id, chosen['dream_request'], proposal['dream'], said, wall_now)
+        decisions['dream'] = 'saved' if saved else 'rejected'
+        changed |= saved
     usage = usage or {}
     usd = cost(run['model'], usage.get('input_tokens'), usage.get('output_tokens')) if usage and run['model'] in RATES \
         else run['usd']
@@ -341,7 +356,7 @@ class Usage:
         return getattr(self.trace, name)
 
 
-def plan(store, now, model, monthly_usd, session_id=None):
+def plan(store, now, model, monthly_usd, session_id=None, *, consider_dream=False):
     """What the next review would be, without calling anyone: {'status': 'ready', ...} or why not."""
     if attempted_today(store, now):
         return {'status': 'skipped', 'reason': 'already_attempted_today'}
@@ -359,6 +374,15 @@ def plan(store, now, model, monthly_usd, session_id=None):
         payload = json.dumps(facts(store, chosen, now), ensure_ascii=False)
         usd = estimate(model, payload)
         if usd <= left:
+            if consider_dream:
+                from . import dreams
+                request = dreams.request(store, chosen['person_id'], now)
+                if request:
+                    extended = json.dumps({**json.loads(payload), 'dream_request': request}, ensure_ascii=False)
+                    extra_estimate = estimate(model, extended)
+                    if extra_estimate <= left:
+                        chosen['dream_request'] = request
+                        payload, usd = extended, extra_estimate
             return {'status': 'ready', 'chosen': chosen, 'payload': payload, 'estimate_usd': round(usd, 4),
                     'model': model, 'left_this_month_usd': round(left, 2),
                     'people_waiting': len(waiting)}
@@ -381,7 +405,7 @@ class Reflection:
     def _review(self, session_id):
         """One review, start to finish. Never raises for a provider failure: the run row says what happened."""
         planned = plan(self.owner.store, self.wall_clock(), self.reflector.capability.model,
-                       self.monthly_usd, session_id)
+                       self.monthly_usd, session_id, consider_dream=True)
         if planned['status'] != 'ready':
             self.emit('reflection_skipped', reason=planned['reason'])
             return planned

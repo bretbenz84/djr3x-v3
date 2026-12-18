@@ -186,7 +186,7 @@ def match_score(wanted, text):
     return sum(1. if w in have else .5 if any(_close(w, h) for h in have) else 0. for w in wanted)
 
 
-def recall(store, who, session, *, query='', after=None, before=None, period=None, limit=12, now=None):
+def recall(store, who, session, *, query='', after=None, before=None, period=None, limit=12, now=None, automatic=False):
     if not who: raise ValueError('PrivateRecallRequiresKnownAudience')
     if period is not None:
         if after is not None or before is not None: raise ValueError('RecallPeriodConflictsWithBounds')
@@ -199,6 +199,9 @@ def recall(store, who, session, *, query='', after=None, before=None, period=Non
     if low is not None and high is not None and low >= high: raise ValueError('InvalidRecallInterval')
     windowed = low is not None or high is not None
     sql = 'SELECT * FROM conversation_exchanges WHERE person_id=? AND session_id<>?'
+    if automatic:
+        # The same story must not reappear as a suggestion at the next hello.
+        sql += " AND origin!='dream'"
     args = [who, session]
     if low is not None: sql += ' AND created_at>=?'; args.append(low)
     if high is not None: sql += ' AND created_at<?'; args.append(high)
@@ -351,7 +354,8 @@ def context(store, original, session, now):
     who = subject(original)
     result = {'person_id':who, 'now':stamp(now), 'local_now':datetime.fromtimestamp(now).astimezone().isoformat(), 'recent_exchanges':[], 'interests_and_facts':[], 'episodes':[]}
     if not who: return result
-    result['recent_exchanges'] = [public_exchange(row) for row in recall(store,who,session,limit=4,now=now)['exchanges']]
+    recent = recall(store, who, session, limit=4, now=now, automatic=True)
+    result['recent_exchanges'] = [public_exchange(row) for row in recent['exchanges']]
     result['earlier_greetings'] = greetings(store, who, now)
     # October 16: only the newest 6 of 8 saved facts reached each reply.
     # October 25: facts told while his voice was unconfirmed are theirs too (status candidate).
@@ -370,7 +374,7 @@ def context(store, original, session, now):
     return result
 
 
-def record(store, turn_id, session, original, capture, transcript, delivery, now):
+def record(store, turn_id, session, original, capture, transcript, delivery, now, *, dream_id=None, recalled=False):
     who = subject(original)
     # A recognized audience can retain a conversation even when individual voice
     # windows abstain. Store the uncertainty, never turn visibility into identity.
@@ -390,13 +394,23 @@ def record(store, turn_id, session, original, capture, transcript, delivery, now
                                   'recognized_visible_person' if evidenced_subject(original) else 'recently_recognized_person'),
                 'visible_people':[{'track_id':f.get('track_id'), 'identity':f.get('identity')} for f in faces]}
     with store.transaction() as conn:
-        conn.execute('INSERT OR IGNORE INTO conversation_exchanges VALUES(?,?,?,?,?,?,?,?,?)',
+        inserted = conn.execute('INSERT OR IGNORE INTO conversation_exchanges VALUES(?,?,?,?,?,?,?,?,?)',
             (turn_id,session,who,turn_id if capture else None,now,human,heard,delivery.status,
-             original.get('trigger','human_turn')))
+             original.get('trigger','human_turn'))).rowcount
         conn.execute('INSERT OR IGNORE INTO conversation_exchange_evidence VALUES(?,?)',
                      (turn_id,json.dumps(evidence)))
+        shared = fiction = False
+        if inserted and heard and (dream_id or recalled):
+            from . import dreams
+            if dream_id and delivery.status == 'completed':
+                shared = dreams.tell(conn, dream_id, who, turn_id, heard, now)
+            fiction = shared or dreams.mentions_dream(heard)
+            if fiction:
+                # Keep the actual exchange for conversation, out of evidence for later reflection.
+                conn.execute("UPDATE conversation_exchanges SET origin='dream' WHERE id=?", (turn_id,))
     return {'status':'recorded', 'exchange_id':turn_id, 'audience_person_id':who,
             'speaker_state':speaker.get('state','not_applicable'),
+            **({'dream_exchange': True, 'dream_shared': shared} if fiction else {}),
             'audience_basis':evidence['audience_basis']}
 
 

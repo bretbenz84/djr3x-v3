@@ -186,6 +186,8 @@ class Memory:
         # What happened to him: events grouped into experiences (December 12).
         from .experience import SCHEMA as experience_schema
         self.connection.executescript(experience_schema)
+        from .dreams import SCHEMA as dream_schema
+        self.connection.executescript(dream_schema)
         self.validate_schema()
 
     def validate_schema(self):
@@ -201,6 +203,9 @@ class Memory:
         household = self.connection.execute("SELECT value FROM meta WHERE key='household_schema'").fetchone()
         if household and household[0]!="1":
             raise ValueError("UnsupportedHouseholdSchema")
+        dream = self.connection.execute("SELECT value FROM meta WHERE key='dream_schema'").fetchone()
+        if dream and dream[0] != "1":
+            raise ValueError("UnsupportedDreamSchema")
 
     def close(self):
         with self.lock:
