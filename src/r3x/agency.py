@@ -960,7 +960,7 @@ class AgencyPlan:
         self.planner_retry_at = now + min(60, 5 * 2 ** self.failures)
         self._emit('agency_plan_failed', reason=reason, planner_retry_at=self.planner_retry_at)
 
-    def finish(self, step, delivery, action, now, revision_reason=None, *, self_talk=False):
+    def finish(self, step, delivery, action, now, revision_reason=None):
         if not step or not self.record or step['plan_id'] != self.record['id'] or step['index'] != self.record['cursor']:
             return
         heard = bool(delivery.completed_text) and delivery.medium == 'audio' and delivery.status == 'completed'
@@ -1007,9 +1007,8 @@ class AgencyPlan:
             self._next_beat(now)
         if status == 'interrupted':
             record['interrupted_at'] = now
-        # A line to himself didn't ask the planned question or go unanswered.
-        orphans = self._drop_orphans() if status == 'skipped' or (self_talk and heard) else []
-        if heard and not self_talk:
+        orphans = self._drop_orphans() if status == 'skipped' else []
+        if heard:
             self.present.beat_heard()
             record['beat_heard_at'] = now
         elif step.get('overtaken') and status == 'skipped':

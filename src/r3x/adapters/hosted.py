@@ -977,7 +977,14 @@ class OpenAIBrain(HTTPProvider):
         if snapshot.context.get('agency_step') and snapshot.context.get('inspection_description_allowed'):
             notes.append('\nThis was your own look. React to a real discovery, in character, or use '
                          'describe_view with text=null. No inventory or obligatory question. Respect corrections.')
-        if snapshot.context.get('self_talk'):
+        if snapshot.context.get('welcome_back'):
+            notes.append(self._prompt('welcome_back', (
+                '\nThe person you were with is back in view after you had the place to yourself. '
+                'You are glad to see them. Ask one playful, genuinely curious question about where '
+                'they got to or what they have been up to. You only know they were out of sight. '
+                'No names, assumptions, guilt or demands. Use respond_with_intent with just text and '
+                'optionally feeling_after, other fields null. If unwelcome, remain_silent with no_response_needed.')))
+        elif snapshot.context.get('self_talk'):
             notes.append(self._prompt('self_talk', (
                 '\nYou were with someone. Now you see no face. Check your camera image. If someone is still '
                 'there (even turned away), you just looked away, or you are unsure, use remain_silent '

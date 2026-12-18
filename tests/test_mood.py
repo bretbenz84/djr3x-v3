@@ -105,12 +105,25 @@ class WalkAway(MemoryFixture):
         self.assertEqual(len(self.executor.snapshots), 2)
         self.assertNotIn('self_talk', self.executor.snapshots[-1].context)
 
-    def test_a_new_exchange_renews_the_opportunity_and_planning_sees_his_mood(self):
+    def test_a_queued_topic_cannot_take_the_walk_away_or_return(self):
+        agency = self.state.agency
+        agency.install(plans.draft(), '[]', {}, ['contribute'], agency.revision, 94)
+        self.assertTrue(agency.insert_beat('Ask about the telescope.', 95))
+        self.tick(100)
+        self.assertTrue(self.executor.snapshots[-1].context.get('self_talk'))
+        self.show(self.sam, 120)
+        self.executor.choose = lambda s, c: iter([reply('Where did you sneak off to?', 'happy')])
+        self.tick(120)
+        self.assertTrue(self.executor.snapshots[-1].context.get('welcome_back'))
+        self.assertEqual(agency.record['cursor'], 0)
+        self.assertTrue(agency.record['steps'][0]['inserted'])
+
+    def test_a_new_exchange_renews_the_opportunity_without_planning(self):
         self.state.mood.laughed_together('laugh', 'laughs hard')
         self.tick(100)
-        mood = self.planner.requests[0]['right_now']['rex']['mood']
+        self.assertFalse(self.planner.requests)
+        mood = self.executor.snapshots[0].context['right_now']['rex']['mood']
         self.assertEqual(mood['feeling'], 'happy')
-        self.assertEqual(self.executor.snapshots[0].context['right_now']['rex']['mood'], mood)
         self.state.agency.human_spoke(self.sam, 110)
         self.session.last_trusted_speech_at = 110
         self.present.camera_view([face(111, self.sam, 'new')], 111)
@@ -120,6 +133,73 @@ class WalkAway(MemoryFixture):
         self.tick(125)
         self.assertTrue(self.executor.snapshots[-1].context.get('self_talk'))
         self.assertEqual(self.state.mood.describe()['feeling'], 'bored')
+
+    def show(self, person, at):
+        seen = face(at, person, 'new')
+        self.present.camera_view([seen], at)
+        self.runtime.camera = SimpleNamespace(latest=lambda now: [seen])
+
+    def test_final_words_out_of_view_and_same_visit_return_before_the_next_goal(self):
+        self.present.camera_view([face(95, None)], 95)
+        self.present.camera_view([], 96)
+        self.state.agency.human_spoke(self.sam, 97)
+        self.session.last_trusted_speech_at = 97
+        self.present.rex_said('One drink coming up.', 99)
+        self.present.camera_view([], 100)
+        self.state.agency.due_at = 999
+        self.assertEqual(self.tick(110).completed_text, [self.line])
+        self.show(None, 114)
+        self.assertIsNone(self.present.returning_companion(self.runtime.camera.latest(114)))
+        self.show(self.sam, 128)
+        question = 'Where did that little adventure take you?'
+        self.executor.choose = lambda s, c: iter([reply(question, 'happy')])
+        self.assertEqual(self.tick(128).completed_text, [question])
+        beat = self.executor.snapshots[-1]
+        self.assertTrue(beat.context['welcome_back'])
+        self.assertFalse(beat.messages)
+        self.assertNotIn('Sam', str(beat.context))
+        self.assertFalse(self.planner.requests)
+        for brain in (wire.OpenAIBrain('k'), wire.ClaudeBrain('k')):
+            self.assertIn('genuinely curious', wire.PromptCopyTests().payload(brain, beat.context))
+        self.show(self.sam, 140)
+        self.assertIsNone(self.present.returning_companion(self.runtime.camera.latest(140)))
+
+    def test_different_company_ends_the_return_question(self):
+        self.tick(100)
+        self.show('other', 105)
+        self.show(self.sam, 110)
+        self.assertIsNone(self.present.returning_companion(self.runtime.camera.latest(110)))
+
+    def test_their_own_topic_comes_first(self):
+        self.tick(100)
+        self.show(self.sam, 110)
+        self.present.heard(self.sam, 111)
+        self.assertIsNone(self.present.returning_companion(self.runtime.camera.latest(111)))
+
+    def test_return_question_is_cancelled_when_they_step_out_again(self):
+        self.tick(100)
+        self.show(self.sam, 120)
+        def gone(snapshot, cancel):
+            self.runtime.camera = None
+            self.present.camera_view([], 121)
+            yield reply('Where were you?', 'happy')
+        self.executor.choose = gone
+        self.assertFalse(self.tick(120).completed_text)
+        self.assertEqual(self.state.mood.describe()['feeling'], 'lonely')
+
+    def test_return_uses_the_freshness_of_the_actual_camera(self):
+        self.tick(100)
+        seen = dict(face(118, self.sam), fresh_for=3.5)
+        self.present.camera_view([seen], 118)
+        self.runtime.camera = SimpleNamespace(latest=lambda now: [seen])
+        self.executor.choose = lambda s, c: iter([reply('Did you find adventure?', 'happy')])
+        self.assertEqual(self.tick(120).completed_text, ['Did you find adventure?'])
+
+    def test_an_ordinary_plan_still_sees_his_mood(self):
+        self.state.mood.laughed_together('laugh', 'laughs hard')
+        self.show(self.sam, 100)
+        self.tick(100)
+        self.assertEqual(self.planner.requests[0]['right_now']['rex']['mood']['feeling'], 'happy')
 
     def test_quiet_blocks_the_offer(self):
         self.state.initiative.quiet = True
@@ -157,3 +237,5 @@ class WalkAway(MemoryFixture):
         self.assertEqual(self.tick(100).status, 'suppressed')
         self.assertIsNone(self.state.mood.describe())
         self.assertIsNone(self.present.take_solitude(105))
+        self.show(self.sam, 110)
+        self.assertIsNone(self.present.returning_companion(self.runtime.camera.latest(110)))

@@ -958,7 +958,23 @@ class VoiceRuntime:
                         event = None
             # A person's words whose reply was dropped unheard (not for more speech) come next, before
             # his own goal (October 23: the marionette line went unanswered while a goal beat ran).
-            if event is None and getattr(self.session, '_unanswered_turn', None) is None:
+            from .proactive import Opportunity
+            from uuid import uuid4
+            free = event is None and getattr(self.session, '_unanswered_turn', None) is None
+            if (free and not spacing and quiet_seconds >= self.lull_seconds and not initiative.silent
+                    and not state.jeopardy.active and not state.sentry.active):
+                # A change in company gets the floor before even an inserted goal.
+                person = present.returning_companion(self.arrivals.faces)
+                images = ()
+                if not self.arrivals.faces and state.scene_observer and present.solitude_ready():
+                    view = state.scene_observer.snapshot(True)
+                    if view and view[1] and present.solitude_ready(view[1][-1].at):
+                        images = view[1][-1:]
+                if images or person:
+                    event = Opportunity(uuid4().hex, self.session.session_id, now, None, person, self.arrivals.faces,
+                        self.session._latest_speech, bool(person), 'welcome_back' if person else 'self_talk',
+                        state.conversation_source, quiet_seconds, scene_images=images, audience_key=audience_key)
+            if free and event is None:
                 if not present.someone_around(now, self.started_at):
                     self.initiative_gate('nobody_around')
                     return
@@ -1023,8 +1039,6 @@ class VoiceRuntime:
                         # The beat's own wake-up has not come (or its moment passed and it was let go).
                         self.initiative_gate('goal_waiting:' + str(agency.waiting))
                         return
-            from .proactive import Opportunity
-            from uuid import uuid4
             source = self.session.state.conversation_source
             if event is None:
                 event = Opportunity(uuid4().hex,self.session.session_id,now,None,None,audience,
@@ -1033,7 +1047,8 @@ class VoiceRuntime:
             # Coalesce perception into the next beat. Each feed item/frame no longer
             # creates its own model attempt or consumes a conversation budget.
             cues = ()
-            if self.observations:
+            company_change = event.kind in {'self_talk', 'welcome_back'}
+            if self.observations and not company_change:
                 # Interest news is searched and offered only for the recognized people in view.
                 from .news import interest_topics
                 from .observations import news_moment
@@ -1048,10 +1063,10 @@ class VoiceRuntime:
             # The planner gets the current frame even when it was already offered or the view
             # is unchanged; review October 3 found it planning blind after the first goal.
             scene = (self.scene_observer.snapshot(True) if planning_only else
-                     self.scene_observer.snapshot()) if self.scene_observer else None
+                     self.scene_observer.snapshot()) if self.scene_observer and not company_change else None
             event = replace(event, public_cues=cues, scene_id=scene[0] if scene else None,
-                            scene_images=scene[1] if scene else ())
-            if self.observations and not planning_only:
+                            scene_images=scene[1] if scene else event.scene_images)
+            if self.observations and not planning_only and not company_change:
                 self.observations.attempted([c.cue_id for c in cues])
             if scene and not planning_only:
                 self.scene_observer.attempted(scene[0])
@@ -1114,6 +1129,10 @@ class VoiceRuntime:
                       # Identity, not track IDs: renumbered faces of the same person are the same visit.
                       'arrival_left' if (not committed and event.kind=='visual_arrival' and
                           not self.arrivals.still_present(event, now)) else
+                      # observe() already filters by the camera's measured frame cadence.
+                      'companion_left' if (event.kind == 'welcome_back' and
+                          (len(self.arrivals.faces) != 1 or
+                           self.arrivals.faces[0].get('identity') != event.person_id)) else
                       'goal_person_left' if (not committed and self.session.agency_scope=='audience' and
                           not agency.subject_present(now)) else
                       'question_target_left' if (not committed and question_lost) else

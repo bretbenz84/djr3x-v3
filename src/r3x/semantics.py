@@ -664,7 +664,7 @@ def reply_tools(context):
 def grounded_tools(context):
     """Constrain identifier syntax to the current snapshot, independently revalidated on apply."""
     import copy
-    if context.get('self_talk'):
+    if context.get('self_talk') or context.get('welcome_back'):
         return [tool for tool in TOOLS if tool['name'] in ('respond_with_intent', 'remain_silent')]
     if context.get('trigger') == 'room_laughter':
         return [tool for tool in TOOLS if tool['name'] in ('react', 'remain_silent')]

@@ -1225,7 +1225,7 @@ class CoreState:
         people = self.store.people()
         person_ids = {p['id'] for p in people}
         from .sentry import SENTRY_KINDS
-        if event.kind not in {'visual_arrival','pet_arrival','conversation_lull','ambient','unseen_presence','reconsideration',*SENTRY_KINDS}: raise ValueError('UnknownOpportunity')
+        if event.kind not in {'visual_arrival','pet_arrival','conversation_lull','ambient','unseen_presence','reconsideration','self_talk','welcome_back',*SENTRY_KINDS}: raise ValueError('UnknownOpportunity')
         if event.person_id and event.person_id not in person_ids: raise ValueError('VisualPersonNoLongerAvailable')
         if event.kind=='visual_arrival' and not any(f['track_id']==event.target_track for f in faces):
             raise ValueError('VisualTargetStale')

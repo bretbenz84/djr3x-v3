@@ -94,13 +94,13 @@ class Disposition:
             return Feeling(pose, mood.strength * .65)
 
 
-def valid_self_talk(call: 'ToolCall') -> bool:
-    """No actions, invitations, private references or pending questions on a line to himself."""
+def valid_company_line(call: 'ToolCall', *, self_talk: bool) -> bool:
+    """Only the welcome back can ask a question. Neither line can act or save facts."""
     args = call.arguments
     if call.name == 'remain_silent':
         return args.get('reason') == 'no_response_needed' and all(
             value is None for key, value in args.items() if key != 'reason')
     text = args.get('text')
     return (call.name == 'respond_with_intent' and isinstance(text, str)
-            and 0 < len(text.strip()) <= 180 and '?' not in text
+            and 0 < len(text.strip()) <= 180 and text.count('?') <= (0 if self_talk else 1)
             and all(value is None for key, value in args.items() if key not in ('text', 'feeling_after')))

@@ -249,6 +249,8 @@ class Present:
         self.speech_at = float('-inf')   # Any trusted human speech.
         self.empty_views = 0
         self.last_company_view = float('-inf')
+        self.sole_companion = None
+        self.expected_return = None
         self.solitude_offered = float('-inf')
         self.view_at = float('-inf')
         self.audience_seen = None        # (person_id, at): last evidenced private audience.
@@ -363,20 +365,31 @@ class Present:
             self.empty_views = 0 if faces else self.empty_views + 1
             if any((f.get('face_width_px') or 48) >= 48 for f in faces):
                 self.last_company_view = at
+                # Recognition can drop as someone turns to leave. An unknown face
+                # cannot establish a return. Different or additional company ends it.
+                if len(faces) != 1 or faces[0].get('identity'):
+                    self.sole_companion = faces[0].get('identity') if len(faces) == 1 else None
+                    if self.sole_companion != self.expected_return:
+                        self.expected_return = None
             self.saw_expressions(faces, at)
 
     def reset_solitude(self):
         with self.lock:
+            self.sole_companion = self.expected_return = None
             self.solitude_offered = max(self.view_at, self.speech_at, (self.last_rex or {}).get('at', float('-inf')))
+
+    def solitude_ready(self, image_at=float('inf')) -> bool:
+        with self.lock:
+            return bool(self.empty_views and self.last_rex and self.last_human
+                        and min(self.speech_at, self.last_company_view, self.last_rex['at']) > self.solitude_offered
+                        and min(image_at, self.view_at) > max(self.last_company_view, self.face_at,
+                                                            self.speech_at, self.last_rex['at']))
 
     def take_solitude(self, image_at: float) -> float | None:
         """One chance to think aloud after company. Only a fresh exchange can renew it.
         A pass counts as a decision. Repeated face dropouts cannot start a monologue."""
         with self.lock:
-            if (not self.empty_views or not self.last_rex or not self.last_human
-                    or min(self.speech_at, self.last_company_view, self.last_rex['at']) <= self.solitude_offered
-                    or self.last_company_view < self.speech_at
-                    or min(image_at, self.view_at) <= max(self.last_company_view, self.face_at, self.last_rex['at'])):
+            if not self.solitude_ready(image_at):
                 return None
             self.solitude_offered = max(image_at, self.view_at)
             return self.solitude_offered
@@ -385,6 +398,28 @@ class Present:
         with self.lock:
             return bool(self.empty_views and self.solitude_offered == offered and
                         max(self.speech_at, self.face_at, self.last_company_view) < offered)
+
+    def thought_aloud(self, offered):
+        with self.lock:
+            if self.still_alone(offered):
+                self.expected_return = self.sole_companion
+
+    def returning_companion(self, faces):
+        with self.lock:
+            if (not self.empty_views and len(faces) == 1 and faces[0]['at'] > self.solitude_offered
+                    and faces[0].get('identity') == self.expected_return):
+                return self.expected_return
+
+    def take_return(self, faces, person_id):
+        with self.lock:
+            if not person_id or person_id != self.returning_companion(faces):
+                return False
+            self.expected_return = None
+            return True
+
+    def end_return(self):
+        with self.lock:
+            self.expected_return = None
 
     def saw_expressions(self, faces, now):
         """The looks on faces in view, every camera pass and at each turn. For the picture only:
@@ -421,6 +456,7 @@ class Present:
     def heard(self, person_id, at):
         """Trusted human speech; person_id only for a supported voice. Rex's lines are answered."""
         with self.lock:
+            self.expected_return = None  # They took the floor. Follow their subject.
             self.speech_at = max(self.speech_at, at)
             self.unanswered = 0
             self.last_human = {'person_id': person_id, 'at': at}
@@ -485,6 +521,8 @@ class Present:
 
     def forget(self, person_id):
         with self.lock:
+            if person_id == self.sole_companion:
+                self.sole_companion = self.expected_return = None
             for table in (self.recognized, self.visit_since, self.spoke, self.engaged):
                 table.pop(person_id, None)
             self.looks = {k: r for k, r in self.looks.items() if r['person'] != person_id}

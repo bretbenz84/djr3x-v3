@@ -29,6 +29,8 @@ running.
   the conversation moves on, or change with the next exchange. He starts fresh each run.
 - If you step away after a conversation, Rex may make one quiet remark to himself.
   He needs a current picture with scene sharing enabled and can let the moment pass.
+  After that remark, if he recognizes you alone again during the visit, he can ask
+  what you got up to. If you speak first, he follows your lead.
 - He keeps talking until he's finished his line. To cut him off, say "stop", "shut up", "be quiet"
   or "whoa", or say "Hey Rex" to get his attention.
 - "Be quiet" or "shut up" also stops him from chatting or wandering off on his own until you invite

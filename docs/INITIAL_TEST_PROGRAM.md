@@ -8,10 +8,15 @@ December 17. During a supervised visit, leave drive disabled.
    `laugh_delivered` with `mood_changed`, then watch his idle head lift and energy.
    Ask how he's feeling. Move on to something serious. Listen for warmth without
    another forced joke. Try an interruption and verify it earns no extra lift.
-2. Talk, then step away. Check for one `self_talk_offered` at an ordinary spoken
-   lull with a current image. A brief remark to himself or a pass is fine. Listen
+2. Finish your sentence as you walk out of view. Check for one
+   `self_talk_offered` at an ordinary spoken lull with a current image. A brief remark to himself or a pass is fine. Listen
    for a private detail, a question, a repeated remark or a reproach as failures.
-3. Repeat with a turned back, with Rex looking away, with a return before playback
+3. After a completed remark, return alone during the same visit. Check for one
+   `welcome_back_offered` when recognized, ahead of unrelated plans. Listen for
+   curiosity without guilt or an invented destination. Repeat with someone else
+   returning, with a return followed by another exit before audio, and with you
+   speaking first. None should produce a question about your absence.
+4. Repeat with a turned back, with Rex looking away, with a return before playback
    and with quiet requested. Note false departures and missed chances separately.
    Rejoin the conversation and step away again. Check that a new exchange can
    earn another chance and that rebooting starts with no mood.

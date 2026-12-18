@@ -1929,7 +1929,9 @@ class Session:
         sitting_note = None
         offered_dream = None
         dream_exchange = False
-        self_talk = False
+        self_talk = bool(opportunity and opportunity.kind == 'self_talk')
+        company_change = self_talk or bool(opportunity and opportunity.kind == 'welcome_back')
+        offered_at = None
         wonder_person = None   # Whose private audience a "what if" beat was asked in.
         shutdown_requested = False
         music_cue = None          # 'start' or 'resume': the music after this turn's line (owner, November 18).
@@ -1997,7 +1999,8 @@ class Session:
                     if opportunity:
                         if self.state.initiative.quiet and not sentry_kind:   # An alarm is not chiming in.
                             raise ProviderFailure('InitiativeQuietRequested')
-                        context = self.state.opportunity_context(opportunity,advance_memory_cursor=not planning_only)
+                        context = self.state.opportunity_context(
+                            opportunity, advance_memory_cursor=not planning_only and not company_change)
                     else:
                         observation = observation or VoiceObservation(self.state.tracker.namespace)
                         if game_on:
@@ -2160,7 +2163,7 @@ class Session:
                         'that target and saved pet references), or remain_silent if it would interrupt. A detector '
                         'label cannot identify the animal. No spoken lead-in or identity question. Observation: '
                         + json.dumps(evidence)}
-                elif not planning_only: self.history.append({'role':'developer','content':
+                elif not planning_only and not company_change: self.history.append({'role':'developer','content':
                     ('Startup greeting: a stable person is visible and no human has spoken in this run. '
                      'Greet them now. A restart is not a first meeting. '
                      + familiar_hello(context, self._familiar(context))
@@ -2516,9 +2519,8 @@ class Session:
                 self._unanswered_turn = None
                 context['owed_answer'] = True   # A person asked: what they asked for is on offer (semantics).
             if (self.state and self.agency_planner and opportunity and not sentry_kind and not owed_answer
-                    and opportunity.kind not in {'visual_arrival', 'pet_arrival', 'unseen_presence'}):
-                # Arrivals are greeted directly (people first); the runtime then hands the
-                # person to a new goal. Every other opportunity advances Rex's own goal.
+                    and not company_change and opportunity.kind not in {'visual_arrival', 'pet_arrival', 'unseen_presence'}):
+                # Arrivals and changes in company leave the current goal alone.
                 from .agency import audience_key, capabilities_for
                 agency = self.state.agency
                 planning_context = context
@@ -2696,29 +2698,34 @@ class Session:
                 except Exception as exc:
                     self.trace.emit('dream_unavailable', turn_id=turn_id, error_type=type(exc).__name__)
             messages, shown = self.history_messages(), context
-            if (agency_step and agency_step['kind'] == 'contribute' and not agency_step.get('inserted')
-                    and not self.state.frozen and scene_images and not context.get('faces')
-                    and context['right_now'].get('audience_uncertain') and not offered_dream
-                    and not self.state.initiative.quiet and not self.state.initiative.silent):
+            if company_change:
                 present = self.state.present
-                offered_at = present.take_solitude(scene_images[-1].at)
-                if offered_at is not None:
-                    # Use this lull instead of the planned remark. Give the same conversation
-                    # owner just the view and his own state, never a private history or agenda.
-                    self_talk = True
-                    archive_context = {}
-                    messages = ()
-                    scene_images = scene_images[-1:]
-                    rex = context['right_now'].get('rex', {})
-                    shown = {'trigger': context['trigger'], 'self_talk': True,
-                             'agency_step': {'kind': 'contribute', 'scope': 'general'},
-                             'right_now': {'rex': {'mood': rex.get('mood'),
-                                 'looking_toward': (rex.get('looking') or {}).get('toward')}},
-                             'camera_continuity': context.get('camera_continuity')}
+                scene_images = opportunity.scene_images[-1:] if self_talk else ()
+                if self_talk:
+                    if scene_images and not context.get('faces'):
+                        offered_at = present.take_solitude(scene_images[0].at)
+                    ready = offered_at is not None
+                else:
+                    ready = present.take_return(opportunity.faces, opportunity.person_id)
+                if not ready:
+                    delivery.status, delivery.medium = 'suppressed', 'none'
+                    return delivery
+                if self_talk:
                     lull_valid = cancel.valid
                     cancel.valid = lambda: lull_valid() and present.still_alone(offered_at)
                     self._opportunity_guard = cancel.valid
                     self.trace.emit('self_talk_offered', turn_id=turn_id, frame_id=scene_images[0].frame_id)
+                else:
+                    self.trace.emit('welcome_back_offered', turn_id=turn_id)
+                archive_context = {}
+                messages = ()
+                rex = context['right_now'].get('rex', {})
+                # Keep the usual lull model and provider instructions for both.
+                shown = {'trigger': 'reconsideration', opportunity.kind: True,
+                         'agency_step': {'kind': 'contribute', 'scope': 'general'},
+                         'right_now': {'rex': {'mood': rex.get('mood'),
+                             'looking_toward': (rex.get('looking') or {}).get('toward')}},
+                         'camera_continuity': context.get('camera_continuity')}
             if pet_prompt:
                 messages = (*messages, pet_prompt)
             if context.get('jeopardy'):
@@ -2794,10 +2801,10 @@ class Session:
                                     put_phrase(phrases, phrase, cancel)
                             continue
                         if isinstance(delta, ToolCall):
-                            if self_talk:
-                                from .mood import valid_self_talk
-                                if not valid_self_talk(delta):
-                                    raise ProviderFailure('InvalidSelfTalk')
+                            if company_change:
+                                from .mood import valid_company_line
+                                if not valid_company_line(delta, self_talk=self_talk):
+                                    raise ProviderFailure('InvalidCompanyLine')
                             if aside and delta.name not in CONVERSATIONAL:
                                 raise ProviderFailure('ToolNotOffered')
                             from .semantics import blank_text_to_null
@@ -2818,7 +2825,7 @@ class Session:
                                 or bool(update.get('memory_ids')))
                             calls.append(delta)
                             continue
-                        if self_talk:
+                        if company_change:
                             raise ProviderFailure('ToolRequired')
                         if aside and not request.continuation and not request.context.get('initiative_changed'):
                             raise ProviderFailure('ToolRequired')
@@ -2914,7 +2921,7 @@ class Session:
                     'wrong, rule on it now with jeopardy_ruling. Stay silent only if the words were not meant as a '
                     'response (talk to someone else or a pet, an unfinished thought).'})))
             repeated = (self._repeats_recent_line(calls[0])
-                        if agency_step and len(calls) == 1 and not generated.strip() else None)
+                        if (agency_step or company_change) and len(calls) == 1 and not generated.strip() else None)
             silence = (calls[0].arguments.get('reason') if agency_step and agency_step['kind'] in {'contribute', 'gesture'}
                        and len(calls) == 1 and calls[0].name == 'remain_silent' and not generated.strip() else None)
             from .proactive import HUMAN_FLOOR_SECONDS
@@ -2954,8 +2961,8 @@ class Session:
                     'or joke that fits the moment, or let this beat go with remain_silent.'})))
                 if len(calls) == 1 and self._asks_over_open_question(calls[0]):
                     raise ProviderFailure('AgencyBeatStackedQuestion')
-            if repeated and self_talk:
-                raise ProviderFailure('RepeatedSelfTalk')
+            if repeated and company_change:
+                raise ProviderFailure('RepeatedCompanyLine')
             if repeated:
                 # Hosted probe, October 2: a beat about a no-smiling challenge was delivered as a
                 # word-for-word repeat of the previous line. One bounded retry, then the beat fails.
@@ -4501,6 +4508,11 @@ class Session:
                         and not context.get('sentry') and not game_on and not switched and not setback[0]
                         and not cancel.event.is_set() and self.revision == submitted_revision):
                     self.state.mood.answered(turn_id, delivery, calls, self_talk=self_talk)
+                    if (self_talk and delivery.completed_text and delivery.medium == 'audio'
+                            and delivery.status == 'completed' and not delivery.underruns):
+                        self.state.present.thought_aloud(offered_at)
+                    elif opportunity and opportunity.kind == 'visual_arrival' and delivery.completed_text:
+                        self.state.present.end_return()
                 if self.state and delivery.completed_text:
                     # What was actually heard, for the conversation clock in the picture of the present.
                     heard = ' '.join(delivery.completed_text)
@@ -4547,8 +4559,7 @@ class Session:
                         self.state.initiative.cancel_schedule('invitation_closed')
             if agency_step and self.state and not agency_deferred:
                 with self._lock:
-                    self.state.agency.finish(agency_step,delivery,action_outcome,self.trace.clock(),agency_revision_reason,
-                                             self_talk=self_talk)
+                    self.state.agency.finish(agency_step,delivery,action_outcome,self.trace.clock(),agency_revision_reason)
                 if (agency_step.get('wonder') and delivery.completed_text and delivery.medium == 'audio'
                         and not self.state.frozen):
                     # Only a question actually heard is spent, so the next long quiet gets a different one.

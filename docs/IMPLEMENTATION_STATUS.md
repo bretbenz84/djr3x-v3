@@ -6,6 +6,27 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Walking away and returning — December 17
+
+- A person can finish speaking as they leave the frame. Both the analyzed
+  empty view and the shared image must follow the last sighting, speech and
+  Rex's line. At an ordinary lull the scene check goes ahead of planned topics
+  without spending a plan step. No new absence timer.
+- After a completed audible remark to himself, Rex can ask once what the same
+  recognized companion got up to when they come back alone. A different known
+  person, a group or trusted speech clears this opportunity. A pass on the
+  empty scene earns no return question. Both decisions use the usual conversation
+  model for lulls, without private history or actions.
+- Replaying December 17 session events through the presence code produced one
+  offer at 23 empty camera views and no second offer at 57. With a completed
+  remark simulated, the return cue appeared only after recognition.
+  This checks event order only. [Live wording, timing and camera
+  checks](INITIAL_TEST_PROGRAM.md#session-mood-and-thinking-aloud) remain open.
+
+The blocked-I/O suite ran 2,920 tests with 15 skips and no failures. All 163
+focused checks passed on the final changes, including a queued topic, slow
+camera frames and cancellation before playback.
+
 ## Session mood and thinking aloud — December 17
 
 - Completed shared laughter builds [Rex's own mood](EMBODIMENT_PLAN.md#session-mood).
