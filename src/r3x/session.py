@@ -385,6 +385,8 @@ class Session:
         if state is not None:
             state.agency.new_session()
             state.embodiment.clear()
+            state.mood.clear()
+            state.present.reset_solitude()
             state.attention.peripheral.reset(new_session=True)
             if isinstance(output, OutputOwner):
                 output.embodiment = state.embodiment
@@ -892,6 +894,8 @@ class Session:
         lately joins it once the private audience of the request is known (_recent_acts)."""
         names = {p['id']: p['name'] for p in self.state.store.people()}
         rex = {}
+        if mood := self.state.mood.describe():
+            rex['mood'] = mood
         looking = self._looking(faces, names)
         if looking:
             rex['looking'] = looking
@@ -1442,7 +1446,9 @@ class Session:
                         and not said.underruns
                         and said.first_audio_at is not None and said.completed_at is not None
                         and not cancel.event.is_set()):
-                    exchange.delivered(burst, said.completed_reaction, said.completed_at, cancel)
+                    if not exchange.delivered(burst, said.completed_reaction, said.completed_at, cancel):
+                        return
+                    self.state.mood.laughed_together(turn_id, said.completed_reaction)
                     self.last_interaction_at = said.completed_at
                     self.trace.emit('laugh_delivered', turn_id=turn_id, tag=said.completed_reaction,
                                     onset_to_audio=said.first_audio_at-burst.start,
@@ -1923,6 +1929,7 @@ class Session:
         sitting_note = None
         offered_dream = None
         dream_exchange = False
+        self_talk = False
         wonder_person = None   # Whose private audience a "what if" beat was asked in.
         shutdown_requested = False
         music_cue = None          # 'start' or 'resume': the music after this turn's line (owner, November 18).
@@ -2689,6 +2696,29 @@ class Session:
                 except Exception as exc:
                     self.trace.emit('dream_unavailable', turn_id=turn_id, error_type=type(exc).__name__)
             messages, shown = self.history_messages(), context
+            if (agency_step and agency_step['kind'] == 'contribute' and not agency_step.get('inserted')
+                    and not self.state.frozen and scene_images and not context.get('faces')
+                    and context['right_now'].get('audience_uncertain') and not offered_dream
+                    and not self.state.initiative.quiet and not self.state.initiative.silent):
+                present = self.state.present
+                offered_at = present.take_solitude(scene_images[-1].at)
+                if offered_at is not None:
+                    # Use this lull instead of the planned remark. Give the same conversation
+                    # owner just the view and his own state, never a private history or agenda.
+                    self_talk = True
+                    archive_context = {}
+                    messages = ()
+                    scene_images = scene_images[-1:]
+                    rex = context['right_now'].get('rex', {})
+                    shown = {'trigger': context['trigger'], 'self_talk': True,
+                             'agency_step': {'kind': 'contribute', 'scope': 'general'},
+                             'right_now': {'rex': {'mood': rex.get('mood'),
+                                 'looking_toward': (rex.get('looking') or {}).get('toward')}},
+                             'camera_continuity': context.get('camera_continuity')}
+                    lull_valid = cancel.valid
+                    cancel.valid = lambda: lull_valid() and present.still_alone(offered_at)
+                    self._opportunity_guard = cancel.valid
+                    self.trace.emit('self_talk_offered', turn_id=turn_id, frame_id=scene_images[0].frame_id)
             if pet_prompt:
                 messages = (*messages, pet_prompt)
             if context.get('jeopardy'):
@@ -2764,6 +2794,10 @@ class Session:
                                     put_phrase(phrases, phrase, cancel)
                             continue
                         if isinstance(delta, ToolCall):
+                            if self_talk:
+                                from .mood import valid_self_talk
+                                if not valid_self_talk(delta):
+                                    raise ProviderFailure('InvalidSelfTalk')
                             if aside and delta.name not in CONVERSATIONAL:
                                 raise ProviderFailure('ToolNotOffered')
                             from .semantics import blank_text_to_null
@@ -2784,6 +2818,8 @@ class Session:
                                 or bool(update.get('memory_ids')))
                             calls.append(delta)
                             continue
+                        if self_talk:
+                            raise ProviderFailure('ToolRequired')
                         if aside and not request.continuation and not request.context.get('initiative_changed'):
                             raise ProviderFailure('ToolRequired')
                         if agency_step and agency_step['kind'] != 'contribute' and not request.continuation:
@@ -2918,6 +2954,8 @@ class Session:
                     'or joke that fits the moment, or let this beat go with remain_silent.'})))
                 if len(calls) == 1 and self._asks_over_open_question(calls[0]):
                     raise ProviderFailure('AgencyBeatStackedQuestion')
+            if repeated and self_talk:
+                raise ProviderFailure('RepeatedSelfTalk')
             if repeated:
                 # Hosted probe, October 2: a beat about a no-smiling challenge was delivered as a
                 # word-for-word repeat of the previous line. One bounded retry, then the beat fails.
@@ -4231,7 +4269,10 @@ class Session:
                 heard = " ".join(delivery.completed_text)
                 if heard:
                     self.history.append({"role": "assistant", "phase":"final_answer", "content": heard})
-                    if opportunity:
+                    if self_talk:
+                        self.history.append({'role': 'developer', 'content':
+                            'Rex said that to himself. He expects no answer and knows of no listener.'})
+                    elif opportunity:
                         # Live October 11: after Rex offered an unprompted lap, a puzzled "What."
                         # got "You asked me for an unnecessary lap". Mark whose idea the line was.
                         self.history.append({"role": "developer", "content":
@@ -4456,14 +4497,18 @@ class Session:
                                 self.state.laughter.arm(laugh_choice, turn_id, self.revision, delivery.completed_at)
                 if motion_words and motion_words[0] in delivery.completed_text:
                     self._motion_openers = [*self._motion_openers[-2:], motion_words[1]]
+                if (self.state and not self.state.frozen and not self.state.forgotten
+                        and not context.get('sentry') and not game_on and not switched and not setback[0]
+                        and not cancel.event.is_set() and self.revision == submitted_revision):
+                    self.state.mood.answered(turn_id, delivery, calls, self_talk=self_talk)
                 if self.state and delivery.completed_text:
                     # What was actually heard, for the conversation clock in the picture of the present.
                     heard = ' '.join(delivery.completed_text)
                     self.state.present.rex_said(heard, self.trace.clock(), turn_id=turn_id, own_initiative=opportunity is not None,
-                                                answering=(context.get('speaker') or {}).get('speaker_id') or self._memory_subject,
-                                                started=delivery.first_audio_at)
+                                                answering=None if self_talk else (context.get('speaker') or {}).get('speaker_id') or self._memory_subject,
+                                                started=delivery.first_audio_at, self_talk=self_talk)
                     playing = self.state.jeopardy.active or bool(context.get('jeopardy'))
-                    if not context.get('sentry') and not playing and not self.state.frozen:
+                    if not self_talk and not context.get('sentry') and not playing and not self.state.frozen:
                         if delivery.medium == 'audio' and delivery.status == 'completed':
                             self._joke_followup(heard, context, turn_id, calls, requested_material)
                         self._talked_about(heard, context, turn_id)
@@ -4472,7 +4517,7 @@ class Session:
                         if not dream_exchange:
                             self._experiences_heard(heard, calls, None if opportunity else transcript, context, turn_id, agency_step)
                         self.state.rex_said_pet_names(heard)   # "What's the weirdest thing Toby does?"
-                    if context.get('callouts'):
+                    if not self_talk and context.get('callouts'):
                         try:
                             used = self.state.callout_heard(context['callouts'], heard)
                         except Exception as exc:
@@ -4480,7 +4525,7 @@ class Session:
                             self.trace.emit('state_finalize_failed', turn_id=turn_id, error_type=type(exc).__name__)
                         for callout_id, kind in used:
                             self.trace.emit('callout_heard', turn_id=turn_id, callout_id=callout_id, kind=kind)
-                    if delivery.medium == 'audio' and delivery.status == 'completed' and not playing:
+                    if delivery.medium == 'audio' and delivery.status == 'completed' and not playing and not self_talk:
                         if not memory_selected:
                             self._curiosity_followup(heard, context, calls, turn_id)
             if self.state and (schedule_proposal is not None or invitation_proposal is not None):
@@ -4502,7 +4547,8 @@ class Session:
                         self.state.initiative.cancel_schedule('invitation_closed')
             if agency_step and self.state and not agency_deferred:
                 with self._lock:
-                    self.state.agency.finish(agency_step,delivery,action_outcome,self.trace.clock(),agency_revision_reason)
+                    self.state.agency.finish(agency_step,delivery,action_outcome,self.trace.clock(),agency_revision_reason,
+                                             self_talk=self_talk)
                 if (agency_step.get('wonder') and delivery.completed_text and delivery.medium == 'audio'
                         and not self.state.frozen):
                     # Only a question actually heard is spent, so the next long quiet gets a different one.
@@ -4522,7 +4568,10 @@ class Session:
                     self.state.agency.insert_beat(DARK_BEAT, self.trace.clock(), requires_visor_shut=True)
             if opportunity_attempted:
                 outcome = self.state.initiative.finished(opportunity,delivery,self.trace.clock())
-                outcome['exchange_id'] = turn_id  # Optional feedback must bind to this exact private delivery.
+                if self_talk:
+                    outcome.update(response='not_applicable', target_person_id=None, self_talk=True)
+                else:
+                    outcome['exchange_id'] = turn_id  # Optional feedback must bind to this exact private delivery.
                 self.trace.emit('proactive_outcome',**outcome)
             self._processing.release()
         if shutdown_requested and self.on_shutdown and not self.closed:

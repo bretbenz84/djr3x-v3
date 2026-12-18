@@ -34,6 +34,7 @@ OTHER_PERSON = {"type":["string","null"],"description":"Another person this fact
 import copy
 from .servo_poses import DANCE_STEPS, GESTURE_PRIMITIVES, HAND_STEPS, HEAD_EXPRESSIONS, JOINTS, POSE_COMMANDS, TOAST_STEPS
 from .embodiment import SYNTHESIZED_SOUNDS, reaction_sound
+from .mood import AFTER
 from .leds import LIGHT_STEPS
 from .personal_history import SUMMARIES as HISTORY_SUMMARIES
 from .voice_modes import MODES as VOICE_MODES, accent_list
@@ -111,7 +112,7 @@ TOOLS = (
     schema("respond_with_gesture", "Your spoken line with your reaction to the moment shown on your body: the words in text plus one expression that starts as the line begins (with_speech) or follows its actual playback (after_speech). This is how you show emotion. When you feel something a viewer could name, send it through this tool instead of plain text, with the expression that matches the feeling. A plain answer to a plain question, small talk, and a line with nothing more in it than your everyday attitude stay plain text: an expression on every line stops meaning anything. It is the same single reply: no extra generation. Each expression starts with a finite move. Some leave a posture that fades. Choose among these expressions: nod (agreement, emphasis); tilt (one cock of the head to a side and back: interest, a question); wink (one eye goes dark for a moment with a slight cock of the head: a shared joke, a tease you do not mean, a secret between you, a little flirting; also how you wink when asked to); perplexed (the dog's double head cock, one side then the other, looking slightly down: something does not add up, a word you did not catch); wiggle (a playful side-to-side: delight, a tease); laugh (the head rocks back twice: something is funny, a joke landing, yours or theirs); skeptical (a slow sideways cock with the visor narrowed: genuine doubt, suspicion or disbelief); proud (chin up, standing taller: your own real accomplishment, being proved right or accepting praise. A boast or an easy answer alone stays plain); deflated (head, pole and visor sink: disappointment, defeat, being insulted, mock hurt, a sad thought of your own); angry (a hard glare: the head drops and the visor narrows sharply: you are mad; a mean insult, being called worthless or told to shut up, being pushed around or mocked again, cruelty to someone here; it flares and passes, and you can be funny while mad); sympathetic (a slow cock held a moment, slightly down: warmth, consolation, listening to something sad); surprised (the visor snaps wide open as the head shoots up high, then settles back: astonishment, a twist, news you did not see coming, a gift or something done for you, mock outrage; when news catches you off guard this comes first, whatever you say next). lift raises the head a little; arm_emphasis moves the hero elbow. normal is the usual size; subtle is for a small passing feeling. Your eyes, mouth and chest lights take the feeling's colours by themselves as you say the line (red when angry, white when surprised, gold when proud, blue when deflated, rose when sympathetic, purple when curious), so never add animate_lights for a feeling. Show how you took it, even when your words play it cool. A dry delivery alone needs no gesture. How it goes (situations, not words to say): told you have new wheels, or handed a gift: surprised. Their pet died: sympathetic. Asked to roast someone and the jab lands: laugh. A friendly dig catches you out: deflated for mock hurt, wink if you are in on it. You doubt their excuse: skeptical. They insult you and mean it, or will not let up: angry. An insult that truly hurts: deflated. They admit your diagnosis fixed the problem: proud. Their win: share their joy (wiggle). Your plan falls through or you lose a game: deflated. A claim that makes no sense: perplexed. A wedding, a birth, a win of theirs: wiggle. They tell you something that interests you: tilt. They ask you to wink, or you are plainly kidding and want them in on it: wink. They agree with you: nod. Asked the time, a sum or a fact: plain text, no expression. target is unfocused for an expression. Follow attention mode and offered targets: controller receipts verify output pulses, not mechanical arrival; simulation means no physical motion. Gestures never establish sight. Held poses take priority. Only offered targets; a visual track is not a person identity. The gesture may fail while speech succeeds, so the line must not depend on movement succeeding, and the line never says that the visor, an arm, the lights or the wheels moved (October 22: 'Visor up.' came with a nod and the visor stayed down); a request to move those uses set_robot_pose, animate_lights or drive_base.",
            {"text":TEXT,"primitive":{"type":"string","enum":list(GESTURE_PRIMITIVES)},
             "target":TEXT,"intensity":{"type":"string","enum":["subtle","normal"]},
-            "timing":{"type":"string","enum":["with_speech","after_speech"]},"used_material":USED_MATERIAL,"asked_about":ASKED_ABOUT,"about_experience":ABOUT_EXPERIENCE}),
+            "timing":{"type":"string","enum":["with_speech","after_speech"]},"used_material":USED_MATERIAL,"asked_about":ASKED_ABOUT,"about_experience":ABOUT_EXPERIENCE,"feeling_after":AFTER}),
     schema("shift_attention", "Choose a finite SILENT attention shift of your own through the available adapter; a person's request to look somewhere is set_robot_pose. Controller mode moves calibrated robot-relative directions; simulation moves no hardware. A shift does not inspect an object or establish visual evidence. Held poses take priority. No visible person is required. Use a conversational reason such as thinking or briefly looking away; quietness is not boredom or rejection. Face tracking does not dictate attention. target is a robot-relative direction: left, right, up, down, forward (straight ahead), people (back to the people here: his eyes follow their faces again) or unfocused; never a person, face or track id. In simulation an offered visual: id may also be used; it is a track, not a verified person, and labels cannot authorize actions. After a shift, await fresh settled post-movement evidence before describing an inspection. No follow-up generation or spoken acknowledgment. Ordinary prose needs no attention tool.",
            {"target":TEXT,
             "purpose":{"type":"string","enum":["consider","orient","disengage_gaze","rest"]},
@@ -356,7 +357,7 @@ TOOLS += (schema('respond_with_intent',
     'Use when a visitor first supplies their conversational direction or explicitly changes the topic: replace a generic welcome agenda with that concrete direction while answering naturally. Otherwise stream ordinary prose. Not biography or a questionnaire. '
     'No extra generation. Memory-based proactive speech must use use_memory_opportunity instead.',
     {'text': TEXT, 'intent_update': update_schema(), 'used_material': USED_MATERIAL, 'asked_about': ASKED_ABOUT,
-     'about_experience': ABOUT_EXPERIENCE}),)
+     'about_experience': ABOUT_EXPERIENCE, 'feeling_after': AFTER}),)
 TOOLS += (schema('note_bit',
     'Keep a comic premise in a few words. shared: they just built on your last line and together you '
     'invented a bit worth bringing back. Keep just the playful idea, never a personal fact. For a clear '
@@ -663,6 +664,8 @@ def reply_tools(context):
 def grounded_tools(context):
     """Constrain identifier syntax to the current snapshot, independently revalidated on apply."""
     import copy
+    if context.get('self_talk'):
+        return [tool for tool in TOOLS if tool['name'] in ('respond_with_intent', 'remain_silent')]
     if context.get('trigger') == 'room_laughter':
         return [tool for tool in TOOLS if tool['name'] in ('react', 'remain_silent')]
     if context.get('sentry'):
@@ -1010,7 +1013,7 @@ def validate(name, args):
     properties = definition["parameters"]["properties"]
     if name in LAUGH_REPLIES:
         properties = {**properties, 'if_they_laugh': IF_LAUGH}
-    optional = {'if_they_laugh','intent_update','next_opportunity','description_scope','invitation_update','say_first','used_material',
+    optional = {'feeling_after','if_they_laugh','intent_update','next_opportunity','description_scope','invitation_update','say_first','used_material',
                 'asked_about', 'about_experience'}   # asked_about added October 24; about_experience December 12.
     if name in SPOKEN_RESULT_TOOLS:
         optional = optional | {'text', 'expression'}   # expression added November 15.

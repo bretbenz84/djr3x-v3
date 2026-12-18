@@ -24,6 +24,11 @@ running.
   afterward. Insult him and he may look away, then check back.
   Laughter, mischief, sarcasm and excitement in his voice can also cue movement
   as a phrase starts playing.
+- A good laugh together can leave Rex noticeably happier. His idle movement picks up and
+  his head rides a little higher. His mood can color later replies and plans, soften as
+  the conversation moves on, or change with the next exchange. He starts fresh each run.
+- If you step away after a conversation, Rex may make one quiet remark to himself.
+  He needs a current picture with scene sharing enabled and can let the moment pass.
 - He keeps talking until he's finished his line. To cut him off, say "stop", "shut up", "be quiet"
   or "whoa", or say "Hey Rex" to get his attention.
 - "Be quiet" or "shut up" also stops him from chatting or wandering off on his own until you invite

@@ -192,6 +192,8 @@ def followed(faces):
 
 def line_meaning(line, answered, seconds):
     """What became of Rex's last line, in words."""
+    if line.get('self_talk'):
+        return 'said to himself, no answer expected'
     if answered:
         return 'someone has spoken since'
     if line['question']:
@@ -246,6 +248,8 @@ class Present:
         self.face_at = float('-inf')     # Any eligible face.
         self.speech_at = float('-inf')   # Any trusted human speech.
         self.empty_views = 0
+        self.last_company_view = float('-inf')
+        self.solitude_offered = float('-inf')
         self.view_at = float('-inf')
         self.audience_seen = None        # (person_id, at): last evidenced private audience.
         self.company_at = float('-inf')  # When more than one person was last in evidence.
@@ -357,7 +361,30 @@ class Present:
                 return
             self.view_at = at
             self.empty_views = 0 if faces else self.empty_views + 1
+            if any((f.get('face_width_px') or 48) >= 48 for f in faces):
+                self.last_company_view = at
             self.saw_expressions(faces, at)
+
+    def reset_solitude(self):
+        with self.lock:
+            self.solitude_offered = max(self.view_at, self.speech_at, (self.last_rex or {}).get('at', float('-inf')))
+
+    def take_solitude(self, image_at: float) -> float | None:
+        """One chance to think aloud after company. Only a fresh exchange can renew it.
+        A pass counts as a decision. Repeated face dropouts cannot start a monologue."""
+        with self.lock:
+            if (not self.empty_views or not self.last_rex or not self.last_human
+                    or min(self.speech_at, self.last_company_view, self.last_rex['at']) <= self.solitude_offered
+                    or self.last_company_view < self.speech_at
+                    or min(image_at, self.view_at) <= max(self.last_company_view, self.face_at, self.last_rex['at'])):
+                return None
+            self.solitude_offered = max(image_at, self.view_at)
+            return self.solitude_offered
+
+    def still_alone(self, offered: float) -> bool:
+        with self.lock:
+            return bool(self.empty_views and self.solitude_offered == offered and
+                        max(self.speech_at, self.face_at, self.last_company_view) < offered)
 
     def saw_expressions(self, faces, now):
         """The looks on faces in view, every camera pass and at each turn. For the picture only:
@@ -535,7 +562,8 @@ class Present:
             return self.pets.take(session_id, now, speech_marker, faces)
 
     # Conversation clock --------------------------------------------------------
-    def rex_said(self, text, at, *, own_initiative=False, answering=None, started=None, turn_id=None):
+    def rex_said(self, text, at, *, own_initiative=False, answering=None, started=None, turn_id=None,
+                 self_talk=False):
         """A line of Rex's that was actually heard (complete audible delivery). `answering` is
         the person the line was for (the identified speaker, else the private audience): they
         have been spoken with. October 17 review: marking everyone recognized within a few
@@ -549,6 +577,8 @@ class Present:
             self.last_rex_turn = turn_id
             self.last_rex = {'text': text[:300], 'at': at, 'question': text.endswith('?'),
                              'own_initiative': own_initiative, 'started': at if started is None else started}
+            if self_talk:
+                self.last_rex['self_talk'] = True
             if self.smile_offered:
                 self.smile_owned_at, self.smile_offered = at, False
             for row in self.looks.values():

@@ -93,6 +93,7 @@ class IdleMotion:
         self.face = None           # (optional reply focus) -> {'neck': pulse centring the face, 'y': 0..1, 'at': seen} or None
         self.busy = lambda: False  # True while talking motion owns the servos: idle never competes with it.
         self.feeling = lambda: None  # Read-only view of the last delivered expression.
+        self.mood = lambda: None     # A bias on ordinary movement, never a held expression.
         self.pace = lambda: 'normal'   # The level a person set (PACE_STRETCH), read from the state owner.
         self.waiting_since = lambda: None   # Start of the current wait for the first reply output.
         self.peripheral = None
@@ -410,6 +411,9 @@ class IdleMotion:
         # A deliberate look, listening cue or settled camera wins over body language.
         expressive = not calm and pace != 'still' and not self.listening(now) and self.mode(now) == 'people'
         feeling = self.feeling() if expressive else None
+        mood = self.mood() if expressive and not feeling and not (reply and reply.question) else None
+        if mood:
+            energy = energy * (1 - mood.strength) if mood.restrained else max(energy, mood.strength)
         if feeling:
             # Sample recovery often enough that a slow idle rhythm cannot hide the whole fade.
             self._due.setdefault('head', now)
@@ -483,6 +487,11 @@ class IdleMotion:
             head = ((0, neck), *targets.items()) if 'head' in chosen else ()
         else:
             head, dwell = self._head(now, calm) if 'head' in chosen else ((), 0.)
+            if mood and head:
+                # Keep the gaze, tilt and natural variations. Blend toward an absolute lift
+                # so a series of small movements cannot ratchet him to the travel limit.
+                targets, _ = feeling_targets(mood, 0.)
+                head = tuple((ch, (value + targets[1]) / 2 if ch == 1 else value) for ch, value in head)
         return IdlePhrase(tuple(parts), tuple((ch, round(value)) for ch, value in head), dwell, swing, settle,
                           throttle_rest=lower, energy=round(energy, 3), feeling_visor=visor,
                           steady_neck=reply is not None, listening='head' in chosen and self.listening(now))

@@ -619,6 +619,7 @@ class App:
                     self.robot.talking.flair = pride
                     self.robot.talking.feeling = state.embodiment.sample
                     self.robot.idle.feeling = state.embodiment.sample
+                    self.robot.idle.mood = state.mood.posture
                 state.weather = weather if weather and 'weather_lookup' in active else None
                 state.web_search = web if web and 'web_search' in active else None
                 state.house = house if house and 'house_devices' in active else None

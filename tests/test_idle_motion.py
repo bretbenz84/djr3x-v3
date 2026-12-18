@@ -31,6 +31,33 @@ class IdleTests(unittest.TestCase):
                 [(p[2]+i,p[3+i*2]+128*p[4+i*2]) for i in range(p[1])])
         return rows
 
+    def test_shared_laughter_lifts_idle_gaze_without_taking_over_attention(self):
+        from types import SimpleNamespace
+        from r3x.mood import Disposition
+        self.execute('startup')
+        self.clock.wait(1.)
+        mood = Disposition(SimpleNamespace(emit=lambda *a, **kw: None))
+        def pose(calm=False, still=False):
+            idle = IdleMotion(self.owner, rng=random.Random(1))
+            self.addCleanup(idle.close)
+            idle.mood = mood.posture
+            idle.pace = lambda: 'still' if still else 'normal'
+            idle.face = lambda: {'neck': NECK_CENTER, 'absolute_pitch': 0., 'y': .45}
+            idle._due['head'] = 0.
+            return idle._compose(self.clock(), calm)
+        neutral, calm, still = pose(), pose(calm=True), pose(still=True)
+        mood.laughed_together('one', 'laughs')
+        amused = pose()
+        mood.laughed_together('two', 'laughs hard')
+        delighted = pose()
+        self.assertLess(dict(neutral.head)[1], dict(amused.head)[1])
+        self.assertLess(dict(amused.head)[1], dict(delighted.head)[1])
+        self.assertGreater(delighted.energy, amused.energy)
+        self.assertEqual(dict(neutral.head)[0], dict(delighted.head)[0])
+        self.assertEqual(pose(calm=True), calm)
+        self.assertEqual(pose(still=True), still)
+        self.assertEqual(self.execute('idle', delighted).status, 'pulses_reached')
+
     def test_elbow_wakes_then_droops_even_without_speech(self):
         self.assertEqual(self.port.pose[4],6300)
         self.assertEqual(self.execute('startup').status,'pulses_reached')

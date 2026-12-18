@@ -6,6 +6,28 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Session mood and thinking aloud — December 17
+
+- Completed shared laughter builds [Rex's own mood](EMBODIMENT_PLAN.md#session-mood).
+  The next reply and plan see it. It influences idle movement and can change with
+  delivered words. It adds no saved personal facts or new model requests.
+- After talking with someone seen on camera, Rex can use one ordinary spoken lull
+  to think aloud when a newer view shows no face. He gets a current scene and
+  his own state, with no private dialogue, name list or plan. The model checks
+  for someone still in view and can pass. A return before playback cancels the
+  line. A pass spends the chance. Another conversation with a face in view can
+  renew it. Startup silence, time alone and repeated camera dropouts cannot.
+  Scene sharing and an eligible lull are required.
+- Replaying logged December 17 camera, speech and playback events through the
+  state code gave one opportunity across two empty views and a progression from
+  amused to delighted lift over three shared laughs. This checked event handling
+  only. [Supervised checks](INITIAL_TEST_PROGRAM.md#session-mood-and-thinking-aloud)
+  remain open for wording, false departures, body language and latency.
+
+The blocked-I/O suite ran 2,910 tests with 15 skips and no failures. After
+refining self-talk bookkeeping and checks against completed words, all 288
+focused checks passed, including simulated servo commands and scripted replies.
+
 ## A listener out of view and questions about dreams — December 17
 
 On December 17, Rex still listed his listener in `people_here` when he asked a

@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from .contracts import ToolResult
 from .embodiment import Embodiment
+from .mood import Disposition
 from .enrollment import Enrollment
 from .memory import CLAIM_INSERT, label, name_key, name_words
 from .semantics import GAME_TOOLS, validate
@@ -144,6 +145,7 @@ class CoreState:
         from .attention import AttentionState
         self.attention = AttentionState(trace.clock)
         self.embodiment = Embodiment(trace.clock, trace.emit)
+        self.mood = Disposition(trace)
         self.observations = None
         self.weather = None          # weather.Weather: on-request lookups.
         self.web_search = None       # web_search.WebSearch: a web search when someone asks.

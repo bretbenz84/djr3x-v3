@@ -138,6 +138,9 @@ The next eligible reply within 30 seconds can see the completed exchanges once, 
 times, intensity and what Rex played. They identify nobody and carry no audio. They do not
 directly create a memory, update rapport or mark a joke as successful.
 
+Since December 17 an accepted, fully played round also lifts Rex's
+[session mood](EMBODIMENT_PLAN.md#session-mood). This can outlast the one-use summary.
+
 ## Evidence and open questions
 
 December 15 repair. The M2 verified all 17 ranked clips against the local selection. Offline

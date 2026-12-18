@@ -380,6 +380,12 @@ individual receptiveness and actual outcomes of Rex's invitations. See
 behavior examples and implementation boundaries. No separate energy classifier,
 continuous planner or mandatory extra generation is proposed.
 
+Rex's own [session mood](docs/EMBODIMENT_PLAN.md#session-mood) belongs to the state
+owner. The conversation owner can propose a change with a reply. Completed delivery
+or an accepted shared laugh changes the mood. It describes Rex alone and confers no
+evidence about a person. A chance to think aloud after company uses an existing lull
+with the scene and Rex's own state, without the earlier exchange or private plan.
+
 Participation is decided by this same model call. `remain_silent` is an explicit
 per-turn tool result, with no TTS and no result-continuation generation. The completed
 tool exchange is retained in history without fabricated spoken text. Silence does

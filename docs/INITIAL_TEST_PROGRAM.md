@@ -1,5 +1,21 @@
 # Initial test program and acceptance plan
 
+### Session mood and thinking aloud
+
+December 17. During a supervised visit, leave drive disabled.
+
+1. Share a laugh that builds over several rounds. Compare each completed
+   `laugh_delivered` with `mood_changed`, then watch his idle head lift and energy.
+   Ask how he's feeling. Move on to something serious. Listen for warmth without
+   another forced joke. Try an interruption and verify it earns no extra lift.
+2. Talk, then step away. Check for one `self_talk_offered` at an ordinary spoken
+   lull with a current image. A brief remark to himself or a pass is fine. Listen
+   for a private detail, a question, a repeated remark or a reproach as failures.
+3. Repeat with a turned back, with Rex looking away, with a return before playback
+   and with quiet requested. Note false departures and missed chances separately.
+   Rejoin the conversation and step away again. Check that a new exchange can
+   earn another chance and that rebooting starts with no mood.
+
 ### Listener out of view
 
 December 17, 2026. With drive disabled, start a conversation and leave the room after

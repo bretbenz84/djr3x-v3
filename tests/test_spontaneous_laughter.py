@@ -156,6 +156,22 @@ class Match(MemoryFixture):
         self.turn('Ready?')
         self.assertNotIn('recent_laughter', self.requests[-1].context)
 
+    def test_shared_laughs_build_a_mood_beyond_the_detection_window(self):
+        self.turn('The hat was there all along.')
+        strengths = []
+        for level in (-48., -35., -25.):
+            self.burst(level)
+            self.assertTrue(self.runtime.laugh_tick())
+            strengths.append(self.state.mood.posture().strength)
+        self.assertTrue(0 < strengths[0] < strengths[1] < strengths[2])
+        self.trace.at += 60
+        self.turn('How are you feeling?')
+        view = self.requests[-1].context
+        self.assertNotIn('recent_laughter', view)
+        self.assertEqual(view['right_now']['rex']['mood'],
+                         {'feeling': 'happy', 'how_much': 'very', 'from': 'shared laughter'})
+        self.assertEqual(len(self.requests), 2)
+
     def test_markers_need_acoustic_coverage_and_words_win(self):
         self.turn()
         part = self.burst()
@@ -360,6 +376,7 @@ class Match(MemoryFixture):
         self.runtime.laugh_tick()
         self.assertFalse(self.exchange.window)
         self.assertFalse(self.exchange.summary)
+        self.assertIsNone(self.state.mood.describe())
 
     def test_expired_burst_does_not_steal_the_remaining_onset_window(self):
         self.turn()

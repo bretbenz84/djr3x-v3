@@ -230,7 +230,29 @@ even if interrupted. Only completed audio counts as a reply. A single take
 can repeat. Big laughter can use regular laughter if no big takes remain.
 Speaking modes and borrowed voices use live TTS for the basic laughs only.
 Motion uses the existing playback, hold and cancellation rules. Short audio
-can interrupt an accent before it returns to gaze. Laughs add no lasting mood.
+can interrupt an accent before it returns to gaze. A standalone sound alone carries no mood
+change. A completed round of shared laughter can leave him happier.
+
+## Session mood
+
+December 17. [Mood](../src/r3x/mood.py) lives in CoreState for one run. A reply or
+gesture can propose `feeling_after` after its text. It can be happy, excited,
+affectionate, disappointed, bored, lonely or settled. An ordinary line with no
+proposal softens the previous feeling by 0.2. A proposal changes the feeling or
+strengthens a matching one by 0.55, capped at 1. Settled clears it. These are
+initial tuning choices. The state owner checks the line against completed audio.
+No mood change follows failed, interrupted or text-only output.
+
+Each completed shared laugh raises happiness according to the clip delivered.
+Ordinary laughter adds 0.35, a hard laugh 0.5, an uncontrollable laugh 0.65 and
+a chuckle 0.25. An invitation or microphone detection alone adds nothing.
+The next planner and reply see the feeling, a qualitative strength and its source
+in `right_now.rex.mood`. No mood model or additional generation runs.
+
+The idle owner blends its ordinary head lift toward the corresponding posture and
+adjusts movement energy. Strong happiness uses delighted lift. Gaze, deliberate
+expressions, listening, held channels, waiting for an answer and still mode retain
+priority. No new movement lane runs. See [live checks](INITIAL_TEST_PROGRAM.md#session-mood-and-thinking-aloud).
 
 ## Camera and microphone agreement — December 12
 

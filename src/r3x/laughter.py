@@ -302,10 +302,10 @@ class LaughExchange:
             self.playing = cancel
             return True
 
-    def delivered(self, burst, tag, at, cancel):
+    def delivered(self, burst, tag, at, cancel) -> bool:
         with self.lock:
             if self.playing is not cancel or cancel.event.is_set():
-                return
+                return False
             self.playing = None
             self.history.append((burst, tag))
             self.summary = (at, {'source_turn': self.turn_id, 'room_laughter': [
@@ -316,6 +316,7 @@ class LaughExchange:
                 self._open(at)
             else:
                 self.trace.emit('laugh_end', reason='completed', turn_id=self.turn_id, rounds=len(self.history))
+            return True
 
     def take_summary(self, now):
         with self.lock:
