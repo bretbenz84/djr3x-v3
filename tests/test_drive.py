@@ -939,7 +939,7 @@ class ArmParkTests(unittest.TestCase):
         self.assertFalse(robot.owner.held_channels & {0, 4, 6, 8, 9, 10, 12, 13})
 
 
-class ArmClearanceTests(unittest.TestCase):
+class ArmFixture:
     """Owner, October 11: an arm with something within its reach stays tucked after a drive."""
     def setUp(self):
         from tests.test_servos import Clock as ServoClock, PulsePort
@@ -950,6 +950,8 @@ class ArmClearanceTests(unittest.TestCase):
         self.robot.start()
         self.addCleanup(self.robot.close)
         self.clock, self.fake, self.drive, self.world = base_setup(self)
+        # Each check advances the clearance loop explicitly against its synthetic clock.
+        self.drive._arm_clearance_loop = lambda: None
         self.drive.start()
         self.addCleanup(self.drive.close)
         self.drive.servos = self.robot
@@ -957,6 +959,8 @@ class ArmClearanceTests(unittest.TestCase):
     def pose(self, channels):
         return {ch: self.port.pose[ch] for ch in channels}
 
+
+class ArmClearanceTests(ArmFixture, unittest.TestCase):
     def drive_and_return(self):
         receipt = self.drive.execute(plan(DriveStep('turn', degrees=30.)), Cancellation())
         self.assertEqual(receipt.status, 'completed')
@@ -1047,7 +1051,7 @@ class ArmClearanceTests(unittest.TestCase):
         out = robot.owner.execute(ServoRequestFor(robot, 'throttle_high_five'), Cancellation())
         self.assertEqual(out.status, 'rejected')
         self.drive.servos = robot
-        self.fake.tof.update(rl=400)   # Something 0.4 m behind his left; the front is open.
+        self.fake.tof.update(rl=400, rl_radial=400, rr_radial=2000)   # Something 0.4 m behind his left; the front is open.
         settle()
         self.assertIsNone(self.drive.tick_arm_clearance())
         self.clock.now += 2.
@@ -1057,7 +1061,10 @@ class ArmClearanceTests(unittest.TestCase):
         self.assertEqual(pose(THROTTLE), dict(REST))                   # The wake's throttle route, a moment later.
         self.assertEqual(pose(POKER), dict(POKER_PARK))                # The poker arm stays in.
         self.assertEqual(robot.kept_arms, {'poker'})
-        self.fake.tof.update(rl=2000)
+        self.fake.tof.update(rl=2000, rl_radial=2000)
+        settle()
+        self.assertIsNone(self.drive.tick_arm_clearance())   # The recent rear-left return still counts.
+        self.clock.now += 8.1
         settle()
         self.assertIsNone(self.drive.tick_arm_clearance())
         self.clock.now += 2.
@@ -1068,7 +1075,7 @@ class ArmClearanceTests(unittest.TestCase):
         self.assertEqual(robot.kept_arms, frozenset())
         self.assertFalse(robot.owner.held_channels & {6, *POKER, *THROTTLE})
 
-    def test_without_range_readings_the_wake_keeps_both_arms_in(self):
+    def test_without_range_readings_the_wake_tucks_all_three_arms(self):
         from tests.test_servos import Clock as ServoClock, PulsePort
         from r3x.robot_servos import RobotServos
         clock, port = ServoClock(), PulsePort()
@@ -1084,7 +1091,7 @@ class ArmClearanceTests(unittest.TestCase):
             self.assertIsNone(self.drive.tick_arm_clearance())
             self.clock.now += 2.
             settle()
-        self.assertEqual(robot.kept_arms, {'poker', 'throttle'})
+        self.assertEqual(robot.kept_arms, {'hero', 'poker', 'throttle'})
 
     def test_unreadable_poker_beam_and_near_obstacle_are_distinct_even_when_both_keep_it_in(self):
         from tests.test_voice_core import Trace
@@ -1113,7 +1120,7 @@ class ArmClearanceTests(unittest.TestCase):
         self.drive.servos = robot
         rows = []
         self.drive.trace = type('Trace', (), {'emit': lambda _, event, **row: rows.append((event, row))})()
-        self.fake.tof.update(rl=400)
+        self.fake.tof.update(rl=400, rl_radial=400, rr_radial=2000)
         settle()
         for _ in range(3):              # Said once while it stays the same, not every second.
             self.drive.tick_arm_clearance()

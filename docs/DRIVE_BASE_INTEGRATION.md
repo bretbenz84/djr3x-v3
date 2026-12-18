@@ -14,7 +14,7 @@ hallway no-reverse rule. No firmware was changed.
   `say_before`/`say_while`/`say_after` lines, and `look_after` only when the person asked what is
   there or the next move depends on the view.
 - **Talking while rolling (October 24; simulated only).** The drive runs beside speech: the
-  arms tuck and the wheels start while his opening line plays, and `say_while` starts once the
+  selected arms tuck and the wheels start while his opening line plays, and `say_while` starts once the
   wheels do. The visor and mouth lights move with it; the head and arms keep the drive stance.
   See [Talking while rolling](#talking-while-rolling--october-24-2026).
   - `nearest_person` is always offered and always valid: with nobody in view he looks for
@@ -52,18 +52,9 @@ hallway no-reverse rule. No firmware was changed.
   firmware's wall-steering off (gain 0, restored afterwards), so the firmware slows and
   stops him instead of steering around what he is driving to (October 3; simulated only).
 - **Safety and stance.**
-  - The throttle arm parks, the hero elbow (7424) and poker arm (8000) are raised, the
-    poker elbow goes up with its wrist at 1564 µs (October 10), and the head is centred,
-    level and straight, right before the first wheel command. All are held until the
-    drive ends; then the head is free at once and the arms walk back to their awake
-    poses in the background (throttle to rest, hero elbow and poker arm to their mid
-    points, poker elbow/wrist to the 45-degree pose; October 10 evening). Since October 11
-    the poker arm stays raised while anything is within 3.5 ft of the left side sensors
-    (since December 11, within 0.5 m of the rear-left beam alone)
-    and the throttle stays parked while anything is within 2 ft in front, until the space
-    reads clear for 2 s ([servos](SERVO_INTEGRATION.md#october-11-arms-stay-tucked-beside-obstacles)).
-    Since November 17 the wake leaves both arms in the same way until these sensors read
-    their space clear ([servos](SERVO_INTEGRATION.md#november-17-the-arms-wait-for-the-range-sensors-at-the-wake)).
+  - [Directional arm protection](#directional-arm-protection) keeps the head centred and
+    holds the arms still. Only arms that need to fold move before the wheels start.
+    Afterward each tucked arm waits for two seconds of clearance.
   - A return from the front depth matrix counts only when a neighbouring zone agrees with
     it (October 10 evening); lone zones no longer block the path.
   - Arm-swing checks gate turns. Firmware stop zones stay active.
@@ -113,9 +104,9 @@ sensor; about a dozen mostly silent stand-downs; and 5–25 cm moves at a crawl.
   startup and recent motion receipts, or an explicit unavailable reason.
 - **Validation (CoreState).** Offered targets only; required fields per action; limits.
   Rejections return a reason the model explains in a bounded continuation; nothing moves.
-- **Execution (DriveBase, via the output owner).** Parks the throttle arm and centres the
-  neck (V2's interlock), runs steps one at a time against firmware `done` results, stops
-  at the first incomplete step, sends `stop` on cancel, and returns the arm to rest in the
+- **Execution (DriveBase, via the output owner).** Sets the stance and centres the
+  neck, runs steps one at a time against firmware `done` results, stops
+  at the first incomplete step, sends `stop` on cancel, and releases clear arms in the
   background so speech need not wait. Receipts report firmware results, odometry and IMU
   heading, never visual confirmation. A refused or incomplete plan yields one
   continuation in human turns; self-initiated plans fail silently.
@@ -130,8 +121,56 @@ sensor; about a dozen mostly silent stand-downs; and 5–25 cm moves at a crawl.
   once. A queued self-initiated plan is not cancelled by re-identified faces from its own
   moving camera. V2's gamepad hand-back (4 s idle) is pushed at connect.
 - **Local reflex only.** V2's back-off: a radial-corroborated intrusion inside 25 cm
-  held three 1 s ticks backs off up to 30 cm within rear room (no arm park for straight
-  reverse, per V2). The firmware keeps its reflex braking, 500 ms watchdog and 300 ms deadman.
+  held three 1 s ticks backs off up to 30 cm within rear room after the poker arm
+  parks. The firmware keeps its reflex braking, 500 ms watchdog and 300 ms deadman.
+
+## Directional arm protection
+
+December 18, 2026. The Mac selects joints before each manoeuvre. The Maestro owner
+uses the existing checked routes and reports pulse arrival. The ESP32 still owns
+wheel control and stop zones. No firmware change is needed.
+
+| Planned movement | Always tuck | May stay where it is in open space |
+| --- | --- | --- |
+| Straight forward | Throttle | Poker, hero |
+| Reverse, including a reflex back-off | Poker | Throttle, hero |
+| Spin, bank or continuous steering | Poker and throttle | Hero |
+| Tight hallway, nearby turn or degraded ToF | All three | None |
+
+- A plan can add tucks between legs. Arms never unfold between legs. A turn checks
+  the longer swing radius for an arm left out. A required throttle fold with no
+  valid route refuses the move. If a new hazard threatens an arm left out while
+  driving, Rex stops, requests the full tuck and ends the plan with
+  `arm_clearance_changed`. He does not resume the interrupted command.
+- Initial margins from the sensor ring are 0.70 m behind left for the poker,
+  0.60 m right/front for the throttle and 0.85 m left/front for the hero.
+  Both sides under 0.80 m count as a hallway. A turn needs 1 m around Rex
+  to leave the hero out. These estimates need physical calibration.
+- The eight independent radials must read, including the four `*_radial`
+  fields before grid fusion. Stale telemetry, a missing front grid or a stale
+  previously seen rear grid also calls for all arms in. A rear grid never seen
+  is treated as absent. The firmware holds some transient failures before
+  publishing -1. A stuck believable value can go undetected.
+- Depth Anything V2 Small runs on the head camera during plans and, with arm
+  protection active, about every 350 ms while stationary. One inference supplies
+  the steering columns and a second profile across 30–72% of the image height
+  at the 94th percentile. A calibrated return within 0.90 m can block either
+  front arm, including an overhang above the grid. A stale camera view holds
+  both front arms when that provider is active. A missing scale or a look away
+  cannot clear an existing camera warning. With no usable fit and no previous
+  warning Rex has only ToF and recent range history to go on.
+- The stationary check runs about every 200 ms. Nearby returns request a tuck
+  without centring the head. Recent range points stay in consideration for up
+  to eight seconds. Each tucked arm needs two clear seconds. Even an isolated
+  non-floor grid hit delays unfolding. A new obstruction can interrupt an
+  unfolding sequence and request a fresh park. Human holds, hand work and
+  operator control can defer stationary retraction. The host joystick keeps
+  the full stance. Standalone ESP32 gamepad driving has no servo interlock.
+
+Evidence is synthetic (`tests/test_dynamic_arms.py`). No robot run. The low ring
+and forward camera do not measure the entire space swept by an arm. Thin legs,
+branches, projecting edges and objects behind Rex can still be missed. A pulse
+receipt cannot establish physical clearance or contact.
 
 ## Limits (owner-approved September 27; self-initiated equalized October 2)
 

@@ -596,6 +596,8 @@ class App:
                     if camera_depth is not None and 'camera_depth' in active:
                         camera_depth.trace = trace
                         camera_depth.active = self.drive.moving.is_set   # Only while the wheels roll.
+                        camera_depth.watch_arms = lambda: bool(self.drive.servos and self.drive.servos.arm_guard
+                                                               and self.drive.servos.owner.state in {'active', 'moving'})
                         camera_depth.neck = self.drive._neck
                         self.drive.camera_depth = camera_depth
                 state = CoreState(memory,SpeakerTracker(NAMESPACE),trace, face_invalidator=camera.invalidate if camera else None,

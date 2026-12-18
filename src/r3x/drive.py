@@ -14,7 +14,8 @@ from uuid import uuid4
 
 from .adapters.esp32 import DriveLink, RadarLink, open_serial
 from .contracts import Cancellation, Cancelled, ProviderFailure
-from .drive_space import (ARMS, ARMS_TUCKED, allowed_turn, arm_readings, arms_blocked, beside_gap, body_room,
+from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, camera_arm_hazards, extension_hazards, proximity_arms,
+                          allowed_turn, arm_readings, arms_blocked, beside_gap, body_room,
                           camera_points, clearance, corner_gaps, corner_points, corner_steer, describe_bearing, face_range,
                           front_room, front_surface, image_bearing, move_allowance, out_of_view, radar_bodies,
                           seen_points, steer, wall_angle, wrap, AXLE_AFT, BODY_HALF_WIDTH, CORNER_SLOW_M, FRONT_MARGIN, NECK_TRAVEL_DEG,
@@ -485,8 +486,12 @@ def unavailable_meaning(reason):
 ARM_LEFT_OUT = 'ThrottleArmLeftWhereItWas'
 
 
+class ArmClearanceStop(Cancelled):
+    """A previously open arm now needs room."""
+
+
 class ArmParkFailed(ProviderFailure):
-    """The throttle arm did not park before wheel motion; the plan is refused unmoved."""
+    """The next wheel command cannot start with this arm position."""
 
 
 @dataclass(frozen=True)
@@ -512,7 +517,6 @@ class DrivePlan:
     expires_at: float
     look_after: str | None = None
     allow_new_arrivals: bool = False
-    park_arm: bool = True
     turn_in_place_only: bool = False  # No banking or backing up to make room for a turn.
 
 
@@ -818,7 +822,9 @@ class DriveBase:
         self._directed = False        # The step before this one was a turn a person asked for: they are ahead.
         self._reached = None          # (description, when) of the last sought thing he arrived at.
         self._parked = False
-        self._plan_parks = False
+        self._skipped = frozenset()
+        self._turning = False
+        self._camera_hazards = frozenset()
         self._throttle_out = False    # The park found no clear fold for the throttle arm; it stayed out.
         self._view_since = float('-inf')
         self._start_heading = None
@@ -954,6 +960,7 @@ class DriveBase:
         if not ok:
             self._lock.release()
             return False, reason
+        self._arm_clear_since.clear()
         self._manual = {'parked': stance_held, 'moving': False, 'stance_held': stance_held,
                         'turns_on_charger': turns_on_charger}
         if self.trace:
@@ -965,7 +972,7 @@ class DriveBase:
         stops the wheels if they stop coming). Clamped to the planned-move speed; forward is
         held at the front path check, spins at the arm-swing check, reverse at the firmware's
         rear block, and forward and back on the charger for a turns_on_charger driver. The arms
-        park before the first non-reverse motion. Returns what was sent."""
+        park before the first motion. Returns what was sent."""
         manual = self._manual
         if manual is None:
             return {'status': 'refused', 'reason': 'manual_not_active'}
@@ -986,12 +993,15 @@ class DriveBase:
             if lin and manual['turns_on_charger'] and self.on_charger(self.link.snapshot()[0] or {}):
                 held.append('charging')   # Turning in place only: the cord stays where it is.
                 lin = 0.
-            if (lin > 0 or ang) and not manual['parked'] and self.servos is not None:
+            if (lin or ang) and not manual['parked'] and self.servos is not None:
                 park = self.servos.prepare_base_motion(cancel)
                 if park.status != 'pulses_reached':
                     return {'status': 'refused', 'reason': 'ArmParkFailed:' + str(park.reason or park.status),
                             'lin': 0., 'ang': 0.}
                 manual['parked'] = 'arm_out' if park.reason == ARM_LEFT_OUT else True
+            if manual['parked'] == 'arm_out' and getattr(self.servos, 'arm_guard', False):
+                self._manual_stop()
+                return {'status': 'refused', 'reason': ARM_LEFT_OUT, 'lin': 0., 'ang': 0.}
             telemetry = self.link.snapshot()[0] or {}
             blocked = telemetry.get('blocked_dir')
             if lin > 0:
@@ -1045,7 +1055,10 @@ class DriveBase:
         try:
             self._manual_stop()
             if manual['parked'] and self.servos is not None and not manual['stance_held']:
-                self.servos.finish_base_motion(keep_parked=arms_blocked(self.space()))
+                keep = ALL_ARMS if getattr(self.servos, 'arm_guard', False) else arms_blocked(self.space())
+                if manual['parked'] == 'arm_out':
+                    keep -= {'throttle'}
+                self.servos.finish_base_motion(keep_parked=keep)
         finally:
             self._manual = None
             self._lock.release()
@@ -1517,10 +1530,15 @@ class DriveBase:
         return (range_m is not None and range_m - stop_at <= CLOSING_M) or (ahead is not None and ahead <= CLOSING_M)
 
     # Execution -----------------------------------------------------------
-    def _check(self, cancel):
+    def _check_stop(self, cancel):
         cancel.check()
         if self._halt.is_set() or self._closing.is_set():
             raise Cancelled()
+
+    def _check(self, cancel):
+        self._check_stop(cancel)
+        if self._parked and self._skipped and self._skipped & self._near_arms(self.clock(), self._turning):
+            raise ArmClearanceStop()
 
     def _sleep(self, seconds, cancel):
         deadline = self.clock() + seconds
@@ -1540,6 +1558,7 @@ class DriveBase:
 
     def _finite(self, command, timeout, cancel, guard=None):
         """Run one firmware turn or move to its done. guard() may name a reason to stop early."""
+        self._check(cancel)
         seq = self.link.send(command)
         ack = self._await_ack(seq, .5, self.wait)
         if ack is not None and not ack.get('accepted'):
@@ -1709,7 +1728,7 @@ class DriveBase:
                 return {**retry, 'escape': moved, 'travelled_m': moved.get('travelled_m', 0.)}
         if not allowed:
             return self._refused_turn(row, note)
-        if not self._parked and self.servos is not None and self._plan_parks:
+        if self.servos is not None:
             self._ensure_parked(cancel)
             telemetry = self._telemetry()
             allowed, note = allowed_turn(degrees, telemetry, self._arms(), remembered)
@@ -1949,7 +1968,12 @@ class DriveBase:
     def _arms(self):
         """Arm reach for the swing check: tucked when the servo owner parks them before any
         wheel command of this plan; V2's arms-out estimate when their position is unknown."""
-        return ARMS_TUCKED if self.servos is not None and self._plan_parks and not self._throttle_out else ARMS
+        if self.servos is None or self._throttle_out:
+            return ARMS
+        if not self._skipped:
+            return ARMS_TUCKED
+        return tuple(out if arm in self._skipped else tucked for arm, out, tucked in
+                     zip(('hero', 'poker'), ARMS, ARMS_TUCKED))
 
     def _wheels_on(self, kind, origin):
         """A wheel command is going out: the whir loops while they run, and the plan is rolling."""
@@ -1957,17 +1981,58 @@ class DriveBase:
         if self.sounds:
             self.sounds.start(kind, origin)
 
-    def _ensure_parked(self, cancel):
-        """Arm in and neck centred right before the wheels first move, not at plan start:
-        a plan that ends without moving makes no false 'about to go' gesture (September 27)."""
-        if self._parked or self.servos is None or not self._plan_parks:
+    def _near_arms(self, now, turning=False):
+        return self._arm_reading(now, turning)[0]
+
+    def _arm_reading(self, now, turning=False, *, kept=frozenset()):
+        """Use one sensor snapshot for the decision and its trace."""
+        telemetry, matrix = self.link.snapshot()
+        rear = self.link.rear_snapshot()
+        space = clearance(telemetry, matrix, now, rear_matrix=rear)
+        self._remember(telemetry, matrix, now)
+        view = self.camera_depth.latest(now) if self.camera_depth is not None else None
+        hazards = proximity_arms(telemetry, space, self._remembered(telemetry, now), turning=turning)
+        if view and matrix and 0 <= now - matrix['received_at'] <= 1.:
+            seen = camera_arm_hazards(view, matrix)
+            if seen is not None:
+                # Looking away cannot clear the edge we saw straight ahead.
+                self._camera_hazards = seen if abs(view['neck']) <= 10. else self._camera_hazards | seen
+        if self.camera_depth is not None and not view:
+            hazards |= {'hero', 'throttle'}
+        if kept:
+            hazards |= kept & extension_hazards(matrix, rear)
+        if turning and self._camera_hazards:
+            return ALL_ARMS, space
+        return hazards | self._camera_hazards, space
+
+    def _ensure_parked(self, cancel, direction='turn'):
+        """Add protection before each change of direction. Never unfold between legs."""
+        if self.servos is None:
             return
-        park = self.servos.prepare_base_motion(cancel)
+        guarded = getattr(self.servos, 'arm_guard', False)
+        self._turning = direction == 'turn'
+        skip = frozenset()
+        if guarded and direction != 'all':
+            required = {'forward': {'throttle'}, 'reverse': {'poker'}, 'turn': {'poker', 'throttle'}}[direction]
+            skip = ALL_ARMS - required - self._near_arms(self.clock(), self._turning) - self.servos.kept_arms
+        if self._parked:
+            skip &= self._skipped
+            if skip == self._skipped:
+                return
+        self._check_stop(cancel)
+        park = (self.servos.prepare_base_motion(cancel, skip_arms=skip) if skip else
+                self.servos.prepare_base_motion(cancel))
         if park.status != 'pulses_reached':
             raise ArmParkFailed('ArmParkFailed:' + str(park.reason or park.status))
         self._parked = True
+        self._skipped = skip
         self._throttle_out = park.reason == ARM_LEFT_OUT
-        self._view_since = self.clock() + .3   # Only detections of the centred-neck view.
+        if guarded and self._throttle_out:
+            self._skipped |= {'throttle'}
+            raise ArmParkFailed('ArmParkFailed:' + ARM_LEFT_OUT)
+        if self.trace:
+            self.trace.emit('drive_stance', direction=direction, left_in_place=sorted(skip))
+        self._view_since = self.clock() + .3
         self._sleep(.6, cancel)
 
     def _pose_held(self):
@@ -2313,7 +2378,7 @@ class DriveBase:
         allowed, note = move_allowance(meters, space)
         if not allowed:
             return self._refused_move(row, note, space)
-        self._ensure_parked(cancel)
+        self._ensure_parked(cancel, 'forward' if meters > 0 else 'reverse')
         space = self.space()
         allowed, note = move_allowance(meters, space)   # Clearance after the park settles.
         if not allowed:
@@ -4010,6 +4075,8 @@ class DriveBase:
             receipt.status, receipt.reason = 'refused', 'DriveBusy'
             return receipt
         self._parked = False
+        self._skipped = frozenset()
+        self._arm_clear_since.clear()
         current = step_odom = step_heading = None
         step_started = self.clock()
         try:
@@ -4036,13 +4103,12 @@ class DriveBase:
             self._directed = False
             start = self.link.snapshot()[0]
             self._start_heading = self._heading(start) if start else None
-            self._plan_parks = plan.park_arm   # The arm parks right before the first wheel command.
             self._throttle_out = False
             self._origin = plan.origin
             self._view_since = self.clock()
             budget = LIMITS[plan.origin]['total_m']
             for step in plan.steps:
-                self._check(cancel)
+                self._check_stop(cancel)
                 current, step_odom = step, (self.link.snapshot()[0] or {}).get('odom') or {}
                 step_heading, step_started = self._heading(self.link.snapshot()[0] or {}), self.clock()
                 self._pace = PACE.get(step.pace, 1.)
@@ -4088,7 +4154,7 @@ class DriveBase:
                     self.sounds.accent('blocked', plan.origin)
                 receipt.travelled_m = round(receipt.travelled_m + row.get('travelled_m', 0.), 2)
                 receipt.turned_deg = round(receipt.turned_deg + row.get('turned_deg', 0.), 1)
-                self._check(cancel)  # A stop's 'superseded' done is a cancellation, not a partial plan.
+                self._check_stop(cancel)  # A stop's 'superseded' done is a cancellation, not a partial plan.
                 if row['status'] != 'completed':
                     break
             done = [r['status'] == 'completed' for r in receipt.steps]
@@ -4100,27 +4166,34 @@ class DriveBase:
                 last = receipt.steps[-1] if receipt.steps else {}
                 receipt.status = 'refused' if last.get('status') == 'refused' else last.get('status', 'failed')
                 receipt.reason = last.get('reason')
-        except Cancelled:
+        except Cancelled as exc:
             receipt.status, receipt.reason = 'cancelled', 'stop_requested'
+            if isinstance(exc, ArmClearanceStop):
+                receipt.status, receipt.reason = 'blocked', 'arm_clearance_changed'
+                try:
+                    self.link.send({'cmd': 'stop'})
+                    self._ensure_parked(cancel, 'all')
+                except (Cancelled, ProviderFailure) as failure:
+                    receipt.status, receipt.reason = 'failed', str(failure) or 'arm_park_interrupted'
             if current is not None:
                 # The interrupted step still moved: report its odometry, not zero.
                 end = (self.link.snapshot()[0] or {}).get('odom') or {}
                 moved = math.hypot(float(end.get('x', 0)) - float(step_odom.get('x', 0)),
                                    float(end.get('y', 0)) - float(step_odom.get('y', 0))) if end and step_odom else 0.
-                receipt.steps.append({'action': current.action, 'status': 'cancelled', 'reason': 'stop_requested',
+                receipt.steps.append({'action': current.action, 'status': receipt.status, 'reason': receipt.reason,
                                       'travelled_m': round(moved, 2)})
                 receipt.travelled_m = round(receipt.travelled_m + moved, 2)
                 # October 16 (03bc4e1f): a turn stopped after 9 s at 0 degrees left no trace of what
                 # the sensors or the heading did. Keep the stopped step like a finished one.
                 heading = self._heading(self.link.snapshot()[0] or {})
-                self._step_trace({'action': current.action, 'status': 'cancelled', 'reason': 'stop_requested',
+                self._step_trace({'action': current.action, 'status': receipt.status, 'reason': receipt.reason,
                                   'travelled_m': round(moved, 2), 'seconds': round(self.clock() - step_started, 1),
                                   'measured_deg': round(wrap(heading - step_heading), 1)
                                   if heading is not None and step_heading is not None else None,
                                   'odometry': {k: end.get(k) for k in ('x', 'y', 'theta')} if end else None},
                                  self.space())
         except ArmParkFailed as exc:
-            receipt.status, receipt.reason = 'refused', str(exc)   # Nothing moved: the park precedes wheels.
+            receipt.status, receipt.reason = ('partial' if receipt.steps else 'refused'), str(exc)
         except ProviderFailure as exc:
             receipt.status, receipt.reason = 'failed', str(exc)
         finally:
@@ -4146,6 +4219,9 @@ class DriveBase:
                     keep, readings = arms_blocked(space), arm_readings(space)
                 except Exception:
                     keep, readings = frozenset({'poker', 'throttle'}), {}
+                if getattr(self.servos, 'arm_guard', False):
+                    # No automatic unfold at the stop. The clearance worker earns each release.
+                    keep = ALL_ARMS - self._skipped
                 if self.trace:
                     # What the arms' sensors read as he stopped, kept or not (run 3010103e: the throttle came out
                     # beside a kitchen cabinet and nothing said what its sensors had read).
@@ -4258,23 +4334,40 @@ class DriveBase:
             if self.trace:
                 self.trace.emit('drive_reflex', status='held', reason='rear_blind_or_cornered')
             return None
-        # Straight reverse needs no throttle park (V2 interlock rule).
+        # The back-off uses the same rear arm protection as a requested reverse.
         plan = DrivePlan('reflex:' + uuid4().hex, (DriveStep('move', meters=-distance),), 'self_initiated',
-                         'back off: someone came very close in front', {}, now + 5., park_arm=False)
+                         'back off: someone came very close in front', {}, now + 5.)
         return self.execute(plan, Cancellation())
 
     def tick_arm_clearance(self, now=None):
-        """Bring out an arm kept tucked after a drive, or left in at the wake (owner, November 17),
-        once its space has stayed clear for ARM_CLEAR_S. Nothing while the base moves; the next
-        drive decides afresh."""
+        """Serialize stationary tucks and releases with manual and planned wheel commands."""
+        if not self._lock.acquire(blocking=False):
+            return None
+        try:
+            return self._stationary_arms(self.clock() if now is None else now)
+        finally:
+            self._lock.release()
+
+    def _stationary_arms(self, now):
         kept = getattr(self.servos, 'kept_arms', None) or frozenset()
-        if not kept or self.moving.is_set():
+        guarded = getattr(self.servos, 'arm_guard', False)
+        if self.moving.is_set() or not (kept or guarded):
             self._arm_blocked_shown = None
             self._arm_clear_since.clear()
             return None
-        now = self.clock() if now is None else now
-        space = self.space(now)
-        blocked = arms_blocked(space)
+        if guarded:
+            blocked, space = self._arm_reading(now, kept=kept)
+        else:
+            space = self.space(now)
+            blocked = arms_blocked(space)
+        if guarded and (tuck := self.servos.proximity_tucks(blocked)):
+            self._arm_clear_since.clear()
+            self.servos.tuck_nearby(tuck, Cancellation(guard=lambda: not self._closing.is_set()))
+            return None
+        if not kept:
+            self._arm_clear_since.clear()
+            self._arm_blocked_shown = None
+            return None
         # A missing reading becoming an actual obstacle matters even while the arm stays in.
         shown = (kept & blocked, 'poker' in kept and space.get('rear_left_m') is None)
         if self.trace and shown != self._arm_blocked_shown and kept & blocked:
@@ -4292,11 +4385,11 @@ class DriveBase:
         for arm in ready:
             del self._arm_clear_since[arm]
         if self.trace:
-            self.trace.emit('arm_clearance', status='extended', arms=sorted(ready))
+            self.trace.emit('arm_clearance', status='extending', arms=sorted(ready))
         return ready
 
     def _arm_clearance_loop(self):
-        while not self._closing.wait(1.):
+        while not self._closing.wait(.2):
             try:
                 self.tick_arm_clearance()
             except Exception as exc:

@@ -888,3 +888,75 @@ def describe_bearing(degrees: float) -> str:
     if magnitude > 100:
         return f'behind on the {side}'
     return f'{magnitude:.0f} degrees to the {side}'
+
+
+ALL_ARMS = frozenset({'hero', 'poker', 'throttle'})
+
+
+def camera_arm_hazards(view, matrix):
+    """A near return anywhere across the image, including above the front grid."""
+    fit = camera_fit(view, matrix)
+    if fit is None or abs(view['at'] - matrix['received_at']) > .5:
+        return None
+    a, b = fit
+    blocked = set()
+    for bearing, disparity in [*view['columns'], *view.get('edges', ())]:
+        bearing += view['neck']
+        if a * disparity + b > 1. / (RING_RADIUS + .90):
+            if bearing >= -12.:
+                blocked.add('hero')
+            if bearing <= 12.:
+                blocked.add('throttle')
+    return frozenset(blocked)
+
+
+def extension_hazards(front, rear):
+    """Even an isolated non-floor zone can be a twig or chair leg. Delay unfolding
+    without feeding single-zone noise to steering or initiating a new retraction."""
+    blocked = set()
+    for matrix, limit, behind in ((front, 850, False), (rear, 700, True)):
+        if not matrix:
+            continue
+        grid, reject = matrix.get('grid', ()), matrix.get('rej', ())
+        if len(grid) != 64 or len(reject) != 8:
+            return ALL_ARMS
+        for i, mm in enumerate(grid):
+            if not 25 <= mm < min(limit, reject[i // 8]):
+                continue
+            if behind:
+                blocked.add('poker')
+            else:
+                if i % 8 <= 4:
+                    blocked.add('hero')
+                if i % 8 >= 3:
+                    blocked.add('throttle')
+    return frozenset(blocked)
+
+
+def proximity_arms(telemetry, space, remembered=(), *, turning=False) -> frozenset[str]:
+    """Extra reach margins from the ring, in metres. Camera points can only add restrictions."""
+    tof = (telemetry or {}).get('tof_mm') or {}
+    # The ESP32 folds the grids into fl/fr/rl/rr. A good grid can hide a dead beam.
+    keys = ('lf', 'lb', 'rf', 'rb', 'fl_radial', 'fr_radial', 'rl_radial', 'rr_radial')
+    if (space.get('health') or not isinstance(tof, dict)
+            or any(not _meters(tof.get(key)) for key in keys)
+            or any(space.get(key) is None for key in ('front_m', 'path_m', 'rear_m', 'front_center_m'))):
+        return ALL_ARMS
+    gaps = corner_gaps(remembered)
+    left = min(space['left_m'], gaps.get(1, math.inf))
+    right = min(space['right_m'], gaps.get(-1, math.inf))
+    front = min(space['front_m'], space['path_m'])
+    rear = space['rear_m']
+    # Narrow passage, or a spin sweeping the extended arms past any nearby return.
+    if max(left, right) < .80 or (turning and min(left, right, front, rear) < 1.):
+        return ALL_ARMS
+    blocked = set(arms_blocked(space))
+    if min(left, space['front_left_m'], space['front_center_m']) < .85:
+        blocked.add('hero')
+    behind = min((math.hypot(x, y) - RING_RADIUS for x, y in remembered if x < 0 and y > 0),
+                 default=math.inf)
+    if min(_meters(tof['lb']), space['rear_left_m'], behind) < .70:
+        blocked.add('poker')
+    if min(right, space['front_right_m'], space['front_center_m']) < .60:
+        blocked.add('throttle')
+    return frozenset(blocked)

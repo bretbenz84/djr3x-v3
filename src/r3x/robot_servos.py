@@ -6,7 +6,7 @@ from .adapters.maestro import open_serial
 from . import servo_wiring
 from .contracts import Cancellation, ProviderFailure
 from .providers import Capability
-from .servo_poses import (throttle_extends, ARM_HOLD, DANCE_STEPS, HAND_PARK, HAND_STEPS, HEAD, LIMITS, THROTTLE, THROTTLE_HAND, REACHING_ARMS, REST, SENTRY_ARM_OUT, SENTRY_STANCE, TELEPRESENCE_DRIVE_HEAD,
+from .servo_poses import (throttle_extends, ARM_HOLD, DANCE_STEPS, HAND_PARK, HAND_STEPS, HEAD, LIMITS, THROTTLE, THROTTLE_HAND, DRIVE_JOINTS, REACHING_ARMS, REST, SENTRY_ARM_OUT, SENTRY_STANCE, TELEPRESENCE_DRIVE_HEAD,
                           pose_channels, sentry_head, telepresence_targets, visor_over_eyes)
 from .servos import POKER_LIMITED, ServoOwner, ServoReceipt, ServoRequest, TalkingMotion
 from .dance import DANCE_SECONDS, Dance
@@ -57,6 +57,8 @@ class RobotServos:
         self.on_startup = lambda: None   # Startup sounds begin with the wake choreography.
         self.on_shutdown = lambda: None  # The power-down sound begins with the park choreography.
         self._arm_return = None
+        self._extending = frozenset()
+        self._retuck = frozenset()
         self._speech_at = float('-inf')
         self.telepresence = telepresence   # A telepresence call: start runs its short wake instead.
         self.telepresent = False   # The call's wake reached its pose; only the caller moves him now.
@@ -684,8 +686,30 @@ class RobotServos:
             else: self.idle.hold_direction()
         return receipt
 
-    def prepare_base_motion(self, cancel):
-        """Park the throttle arm and center the neck before any non-reverse base motion.
+    def proximity_tucks(self, blocked):
+        """An arm mid-return still appears in kept_arms until the last pulse arrives."""
+        if self._extending & blocked:
+            self._retuck |= self._extending
+            self.owner.interrupt_arm_return()
+        return (blocked - self.kept_arms) | self._retuck
+
+    def tuck_nearby(self, arms, cancel):
+        """Use the same checked park routes without taking the head or releasing a grasp."""
+        if (self.owner.state != 'active' or self.owner.operator or self.owner.human_hold_active()
+                or (self._arm_return is not None and self._arm_return.is_alive())
+                or self._hand_state != 'empty'):
+            return None
+        receipt = self.owner.execute(ServoRequest('clearance', self.owner.version, 'base_park',
+                                     self.owner.clock()+30., skip_arms=frozenset(DRIVE_JOINTS) - arms,
+                                     arms_only=True), cancel)
+        if receipt.status == 'pulses_reached' and not receipt.reason:
+            self._retuck -= arms
+        if self.trace:
+            self.trace.emit('servo_clearance', **asdict(receipt), arms=sorted(arms))
+        return receipt
+
+    def prepare_base_motion(self, cancel, *, skip_arms=frozenset()):
+        """Park the selected arms and center the neck before moving.
         A line said as he sets off keeps its visor moving (the stance leaves the visor alone)."""
         self.owner.end_requested_look()   # The drive centres the head: a held look is over.
         self._hand_gives_way()   # A return to rest still waiting would unfold the arm while he rolls.
@@ -702,7 +726,7 @@ class RobotServos:
                                     self.owner.medium, reason='ArmReturnStillActive')
             self._arm_return = None
         receipt = self.owner.execute(ServoRequest('base-park', self.owner.version, 'base_park',
-                                                  self.owner.clock()+30.), cancel)
+                                                  self.owner.clock()+30., skip_arms=skip_arms), cancel)
         if self.trace:
             self.trace.emit('servo_base_park', **asdict(receipt))
         return receipt
@@ -738,6 +762,7 @@ class RobotServos:
                 or self.owner.state not in {'active', 'moving'}
                 or (self._arm_return is not None and self._arm_return.is_alive())):
             return False
+        self._extending = kept - still_blocked
         self._start_arm_return(kept & frozenset(still_blocked))
         return True
 
@@ -756,7 +781,10 @@ class RobotServos:
         import threading
         self.owner.begin_arm_return()
         def run():
-            receipt = self.owner.return_arm(keep)
+            try:
+                receipt = self.owner.return_arm(keep)
+            finally:
+                self._extending = frozenset()
             if self.trace:
                 self.trace.emit('servo_base_release', **asdict(receipt), kept_parked=sorted(keep),
                                 route=self.owner.arm_return_route)

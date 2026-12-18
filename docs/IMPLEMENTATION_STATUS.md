@@ -1,10 +1,20 @@
 # Current implementation status
 
-Updated December 17, 2026. This is the consolidated
+Updated December 18, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Directional arm protection — December 18
+
+[Drive stance and clearance](DRIVE_BASE_INTEGRATION.md#directional-arm-protection)
+now use intended motion, independent ToF readings, recent returns and camera depth.
+Simulated wheels and servo pulses cover direction changes, degraded sensing, a
+mid-drive stop, interrupted unfolding and an isolated branch-like return.
+The installed depth model on synthetic 640×480 frames produced both profiles in
+one pass (12 warm samples, median 104.5 ms, maximum 106.4 ms). This measured no
+detection accuracy. Combined live workload, clearance and response time remain open.
 
 ## Walking away and returning — December 17
 

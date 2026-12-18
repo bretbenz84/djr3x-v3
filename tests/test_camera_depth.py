@@ -104,12 +104,12 @@ class CameraDepthWorkerTests(unittest.TestCase):
             with self.assertRaises(ProviderFailure):
                 CameraDepth(SimpleNamespace(hub=None), path).start()
 
-    def test_it_reads_frames_only_while_the_wheels_roll_and_a_view_goes_stale(self):
+    def test_it_reads_frames_for_driving_or_stationary_arm_clearance_and_a_view_goes_stale(self):
         frames = iter(range(10 ** 6))
         camera = SimpleNamespace(hub=SimpleNamespace(peek=lambda: SimpleNamespace(frame_id=next(frames), at=time.monotonic() - .01)))
         depth = CameraDepth(camera, None)
         depth.session = object()                               # Loaded (the stub below never uses it).
-        depth.columns = lambda frame: [(0., 1.)]
+        depth.columns = lambda frame: ([(0., 1.)], [])
         rolling = threading.Event()
         depth.active, depth.neck = rolling.is_set, lambda: 12.
         depth.start()
@@ -126,6 +126,12 @@ class CameraDepthWorkerTests(unittest.TestCase):
         rolling.clear()
         time.sleep(.2)
         self.assertIsNone(depth.latest(latest['at'] + FRESH_S + .1))
+        frames_before = depth.frames
+        depth.watch_arms = lambda: True
+        deadline = time.monotonic() + 3.
+        while depth.frames == frames_before and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertGreater(depth.frames, frames_before)
 
 
 class CornerReplayTests(unittest.TestCase):

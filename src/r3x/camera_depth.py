@@ -1,4 +1,4 @@
-"""Near walls and corners from the head camera, while the wheels roll (owner, November 24).
+"""Near walls and corners from the head camera, for driving and arm clearance.
 
 Run d085dc5f: rolling toward the hallway to the workshop, steering left toward its doorway, Rex ran his left
 side into the hall's corner. It sat between what the front depth grid sees (about 22 degrees either side of
@@ -9,10 +9,9 @@ The camera sees about 45 degrees either side. Depth Anything V2 Small (Apache-2.
 export, 49.6 MB, under local/models/depth, never committed) turns a frame into relative depth: which parts are
 nearer than which, at an unknown scale that changes from frame to frame. The drive owner puts real distances
 on it each time from the front depth grid's own readings in the middle of the same view
-(drive_space.camera_points) and uses only the parts of the view the grid cannot see.
+(drive_space.camera_points) for steering outside the grid and arm protection across the view.
 
-Owned by this provider: one model session, one worker. It works only while the drive owner says the wheels are
-rolling, at most once every EVERY_S, reading the newest camera frame without taking a consumer slot. It never
+Owned by this provider: one model session, one worker. It runs at drive rate while moving and more slowly for stationary arm clearance, reading the newest camera frame without taking a consumer slot. It never
 speaks, steers or stops anything itself.
 """
 from hashlib import sha256
@@ -37,6 +36,7 @@ class CameraDepth:
     def __init__(self, camera, path, *, clock=time.monotonic):
         self.camera, self.path, self.clock = camera, path, clock
         self.active = lambda: False   # The drive owner: the wheels are rolling.
+        self.watch_arms = lambda: False
         self.neck = lambda: 0.        # Degrees the head is turned from the base (+left), read with the frame.
         self.trace = None
         self.session = None
@@ -49,7 +49,7 @@ class CameraDepth:
             'camera_depth', 'Depth Anything V2 Small ONNX CPU',
             'near walls and corners beside his path that the range sensors cannot see, from the head camera',
             'depth-anything-v2-small-fp16:' + DIGEST[:12], ('numpy', 'onnxruntime', 'opencv-python'),
-            (f'{WIDTH}x{HEIGHT}; CPU threads=2; about 0.1 s a frame, at most one every {EVERY_S} s, only while rolling',),
+            (f'{WIDTH}x{HEIGHT}; CPU threads=2; about 0.1 s a frame, at most one every {EVERY_S} s, slower while stationary',),
             required=False)
 
     def start(self):
@@ -93,7 +93,8 @@ class CameraDepth:
         try:
             while not self.stop.is_set():
                 began = self.clock()
-                if not self.active():
+                rolling = self.active()
+                if not rolling and not self.watch_arms():
                     self.stop.wait(.1)
                     continue
                 frame = self.camera.hub.peek() if getattr(self.camera, 'hub', None) else None
@@ -102,11 +103,12 @@ class CameraDepth:
                     continue
                 last = frame.frame_id
                 neck = self._neck()
-                columns = self.columns(frame)
+                columns, edges = self.columns(frame)
                 with self.lock:
-                    self.view = {'at': frame.at, 'frame_id': frame.frame_id, 'neck': neck, 'columns': columns}
+                    self.view = {'at': frame.at, 'frame_id': frame.frame_id, 'neck': neck, 'columns': columns, 'edges': edges}
                 self.frames += 1
-                self.stop.wait(max(.0, EVERY_S - (self.clock() - began)))
+                while not self.stop.is_set() and self.clock() - began < (EVERY_S if self.active() else .35):
+                    self.stop.wait(.05)
         except Exception as exc:
             if self.trace: self.trace.emit('provider_failed', capability='camera_depth', error_type=type(exc).__name__)
 
@@ -117,7 +119,7 @@ class CameraDepth:
             return 0.
 
     def columns(self, frame):
-        """[(camera-relative bearing in degrees, +left; disparity)] across the view, near = larger."""
+        """Steering and arm profiles of (camera bearing, disparity), near = larger."""
         import numpy as np
         import cv2
         from .drive_space import HALF_FOV
@@ -125,16 +127,18 @@ class CameraDepth:
         small = cv2.resize(image, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)[:, :, ::-1].astype(np.float32) / 255.
         x = ((small - np.array(MEAN, dtype=np.float32)) / np.array(STD, dtype=np.float32)).transpose(2, 0, 1)[None]
         depth = self.session.run(None, {'pixel_values': np.ascontiguousarray(x, dtype=np.float32)})[0][0]
-        return profile(depth, HALF_FOV)
+        # Near end of a narrower band for table edges and branches. Keep the existing
+        # steering profile and its metric calibration separate from this extra veto.
+        return profile(depth, HALF_FOV), profile(depth, HALF_FOV, (.30, .72), 94.)
 
 
-def profile(depth, half_fov):
+def profile(depth, half_fov, rows=BAND, percentile=PERCENTILE):
     """A disparity map (rows x columns) as BINS (bearing, near end of each column band) pairs."""
     import numpy as np
     height, width = depth.shape
-    band = depth[int(BAND[0] * height):max(int(BAND[0] * height) + 1, int(BAND[1] * height))]
+    band = depth[int(rows[0] * height):max(int(rows[0] * height) + 1, int(rows[1] * height))]
     out = []
     for index, cols in enumerate(np.array_split(np.arange(width), BINS)):
         centre = (cols[0] + cols[-1] + 1) / 2. / width
-        out.append((round((.5 - centre) * 2 * half_fov, 2), round(float(np.percentile(band[:, cols], PERCENTILE)), 4)))
+        out.append((round((.5 - centre) * 2 * half_fov, 2), round(float(np.percentile(band[:, cols], percentile)), 4)))
     return out

@@ -316,6 +316,7 @@ AWAKE_ARMS = ((4, 6720), (6, 6000))
 # Owner, November 20: the throttle hand's twist and fingers move freely with the arm folded, so a
 # kept throttle arm keeps only its shoulder, elbow and wrist bend; the hand goes on moving.
 REACHING_ARMS = MappingProxyType({'poker': (6, *POKER), 'throttle': THROTTLE})
+DRIVE_JOINTS = MappingProxyType({**REACHING_ARMS, 'hero': (4,)})
 # The head lift parks at its lowest pulse, never below: the board's own range clamps anything
 # lower, so a park under it never arrives (shutdown ServoArrivalTimeout:ch1@2624->2600,
 # October 10 run b954c14c). Owner, November 12: 3328 (832 us), the new low limit.
@@ -1675,14 +1676,13 @@ def idle_lanes(current: dict[int, int], rng, held=frozenset(), phrase: IdlePhras
     return tuple(lanes) + tuple(extra)
 
 
-def base_lanes(kind: str, current: dict[int, int], keep=frozenset(), hero=True) -> tuple[tuple[Beat, ...], ...]:
+def base_lanes(kind: str, current: dict[int, int], keep=frozenset(), *, arms_only=False) -> tuple[tuple[Beat, ...], ...]:
     """Throttle park, centered neck, raised hero elbow/poker arm and the poker elbow/wrist
     drive pose before base motion; afterwards the throttle's return to rest beside the
     hero elbow, poker arm, elbow and wrist going back to their awake poses.
 
-    keep names the REACHING_ARMS that stay at their drive stance on release (an obstacle
-    within reach); the hero elbow returns unless hero is False (a kept arm coming out later,
-    when the elbow is idle motion's again).
+    keep names arms left untouched on park or release. A stationary proximity
+    tuck leaves the head and fingers alone.
 
     V2 parks the throttle arm before every non-reverse base command. The neck is
     centered so head-camera bearings are base-relative. Return uses the validated
@@ -1690,7 +1690,7 @@ def base_lanes(kind: str, current: dict[int, int], keep=frozenset(), hero=True) 
     """
     if kind not in {'base_park', 'base_release'}:
         raise ValueError('UnknownBaseSequence')
-    if not set(keep) <= set(REACHING_ARMS) or (keep and kind != 'base_release'):
+    if not set(keep) <= set(DRIVE_JOINTS):
         raise ValueError('UnknownKeptArm')
     validate_pose(current)
     start = {ch: current[ch] for ch in THROTTLE}
@@ -1700,7 +1700,7 @@ def base_lanes(kind: str, current: dict[int, int], keep=frozenset(), hero=True) 
         # every drive was refused before a wheel moved. It now tries the shutdown park's routes;
         # with none clear the throttle stays where it is and the drive goes ahead with the swing
         # check counting that arm as out (drive owner, throttle_parks).
-        stages = [] if at(PARK) else (throttle_park_stages(current) or [])
+        stages = [] if 'throttle' in keep or at(PARK) else (throttle_park_stages(current) or [])
     else:
         route = [dict(TUCK), {8: 5260, 9: 8000, 10: 3800}, {8: 4616, 9: 8720, 10: 5920}, dict(REST)]
         # From anywhere else (a throttle the wake found out, lowered by a pose) by the checked waypoints;
@@ -1727,22 +1727,23 @@ def base_lanes(kind: str, current: dict[int, int], keep=frozenset(), hero=True) 
         head = tuple((ch, value) for ch, value in ((0, NECK_CENTER),) + DRIVE_HEAD if abs(current.get(ch, value) - value) > 2)
         if head and set(HEAD_PAIR).intersection(ch for ch, _ in head):
             head = tuple((ch, value) for ch, value in ((0, NECK_CENTER),) + DRIVE_HEAD if ch in dict(head) or ch in HEAD_PAIR)
-        if head:
+        if head and not arms_only:
             lanes += ((Beat(head, speed=20, acceleration=5),),)
-        arms = tuple((ch, value) for ch, value in DRIVE_ARMS if abs(current.get(ch, value) - value) > 2)
+        arms = tuple((ch, value) for ch, value in DRIVE_ARMS
+                     if ('hero' if ch == 4 else 'poker') not in keep and abs(current.get(ch, value) - value) > 2)
         if arms:
             lanes += ((Beat(arms, speed=35, acceleration=8),),)
-        if set(POKER).issubset(current) and any(abs(current[ch] - value) > 2 for ch, value in POKER_DRIVE):
+        if 'poker' not in keep and set(POKER).issubset(current) and any(abs(current[ch] - value) > 2 for ch, value in POKER_DRIVE):
             lanes += (poker_lane(current, dict(POKER_DRIVE)),)
-        if set(THROTTLE_HAND).issubset(current):
+        if 'throttle' not in keep and not arms_only and set(THROTTLE_HAND).issubset(current):
             lanes += hand_home(current, speed=20, acceleration=5)
     else:
         # The other arms the stance moved come back beside the throttle's walk: the hero
         # elbow and the poker arm's swing to their awake mid points, the poker elbow and
         # wrist to the awake 45-degree pose by the staged clearance route.
-        kept = {ch for arm in keep for ch in REACHING_ARMS[arm]}
+        kept = {ch for arm in keep for ch in DRIVE_JOINTS[arm]}
         arms = tuple((ch, value) for ch, value in AWAKE_ARMS
-                     if ch in current and ch not in kept and (hero or ch != 4) and abs(current[ch] - value) > 2)
+                     if ch in current and ch not in kept and abs(current[ch] - value) > 2)
         if arms:
             lanes += ((Beat(arms, speed=20, acceleration=5),),)
         if ('poker' not in keep and set(POKER).issubset(current)

@@ -954,12 +954,11 @@ class TuckedArmTurnTests(unittest.TestCase):
     def test_drive_uses_tucked_reach_only_when_its_servos_park_the_arms(self):
         from r3x.drive_space import ARMS, ARMS_TUCKED
         clock, fake, drive, world = base_setup(self)
-        drive._plan_parks = True
         self.assertIs(drive._arms(), ARMS)          # No servo owner: arm position unknown.
         drive.servos = object()
         self.assertIs(drive._arms(), ARMS_TUCKED)
-        drive._plan_parks = False                   # Straight reflex reverse: arms not parked.
-        self.assertIs(drive._arms(), ARMS)
+        drive._skipped = {'hero'}
+        self.assertEqual(drive._arms(), (ARMS[0], ARMS_TUCKED[1]))
 
     def test_a_throttle_arm_the_park_left_out_still_drives_with_the_arms_out_reach(self):
         # November 19 (run a5963bfa): "Turn to your right and come down the hall" was refused

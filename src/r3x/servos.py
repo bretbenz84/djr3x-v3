@@ -20,7 +20,7 @@ from .embodiment import Feeling, VocalCue
 from .servo_poses import (throttle_parks_nowhere, POKER_TWIST, HERO_FINGERS, FINGERS_CLOSED, HAND_STEPS, LIMITS, THROTTLE, THROTTLE_HAND, HEAD, PAIRS, POKER, lifecycle_lanes, motion_profiles, base_lanes,
                           talking_lanes, idle_lanes, throttle_clear, validate_pose, pose_lanes, reflex_lanes, NAMED_POSES,
                           sentry_lanes, telepresence_wake_lanes,
-                          UNPOWERED_REST, expressive_lanes, IdlePhrase, ARM_HOLD, GESTURES, REACHING_ARMS, wake_arm_lanes,
+                          UNPOWERED_REST, expressive_lanes, IdlePhrase, ARM_HOLD, GESTURES, DRIVE_JOINTS, wake_arm_lanes,
                           VISOR_RAISE_SECONDS, visor_over_eyes, talking_visor, poker_near_obstacle, POKER_NEAR_OBSTACLE)
 
 BASE_HELD = frozenset({*HEAD, 4, 6, *POKER, *THROTTLE})   # Neck, head, hero elbow, poker arm/elbow/wrist, throttle (its hand moves on).
@@ -80,6 +80,8 @@ class ServoRequest:
     look: bool = False            # Operator head moves at a person's look pace (telepresence aiming).
     arms_home: bool = False       # Park/shutdown: the poker arm's swing comes home too (a telepresence call).
     keep_arms: frozenset[str] = frozenset()   # Startup: reaching arms left in until their space reads clear.
+    skip_arms: frozenset[str] = frozenset()
+    arms_only: bool = False   # Proximity tuck while stationary, without a drive hold.
     speech: SpeechPosture = SpeechPosture()
     follow_through: Feeling | None = None
     dance: object | None = None   # Dance: one phrase (dance.DancePhrase).
@@ -126,6 +128,7 @@ class ServoOwner:
         # closed through aged holds, release_poses and the drive stance until he is told to let go.
         self.grip_channels: frozenset[int] = frozenset()
         self._base_held = False
+        self._drive_skipped = frozenset()
         self._arm_returning = False        # The throttle arm is walking back to rest after a drive.
         # The channels that return is moving: every drive-stance arm right after a drive, only
         # the kept arm's own channels when it comes out later. Nothing else may command them.
@@ -233,7 +236,7 @@ class ServoOwner:
 
     @property
     def kept_channels(self) -> set[int]:
-        return {ch for arm in self.kept_arms for ch in REACHING_ARMS[arm]}
+        return {ch for arm in self.kept_arms for ch in DRIVE_JOINTS[arm]}
 
     def motion_risk(self) -> bool:
         return (self._motion.is_set() or self._arm_returning or self.visor_talking
@@ -459,7 +462,7 @@ class ServoOwner:
                      dance_lanes(current, request.dance, self.held_channels | self.kept_channels | self.grip_channels)
                      if request.kind == 'dance' else
                      sentry_lanes(request.pose, current, request.travel_seconds) if request.kind == 'sentry' else
-                     base_lanes(request.kind,current) if request.kind in {'base_park','base_release'} else
+                     base_lanes(request.kind, current, request.skip_arms, arms_only=request.arms_only) if request.kind in {'base_park','base_release'} else
                      telepresence_wake_lanes(current) if request.kind == 'telepresence_wake' else
                      lifecycle_lanes(request.kind, current, request.first_look, request.arms_home, request.keep_arms))
             strip = self.grip_strip(request)
@@ -511,7 +514,8 @@ class ServoOwner:
                     # it is, with no time limit, until release_poses.
                     self.held_channels.update(ARM_HOLD)
                     self.hold_until_released = True
-            if request.kind == 'base_park':
+            if request.kind == 'base_park' and not request.arms_only:
+                self._drive_skipped = request.skip_arms
                 # Talking/idle lanes skip held channels while the base drives.
                 self.held_channels.update(BASE_HELD)
                 self._base_held = True
@@ -631,7 +635,15 @@ class ServoOwner:
                 self._base_held = False
             if request.kind == 'startup':
                 self._talking_head_origin = self._bus.positions(HEAD)
-            if request.kind in {'park', 'shutdown', 'base_park'} and throttle_parks_nowhere(current):
+            left_out = (request.kind in {'park', 'shutdown', 'base_park'}
+                        and 'throttle' not in request.skip_arms and throttle_parks_nowhere(current))
+            if request.kind == 'base_park' and request.arms_only:
+                tucked = frozenset(DRIVE_JOINTS) - request.skip_arms
+                self.kept_arms |= tucked - ({'throttle'} if left_out else set())
+                self.held_channels.update(self.kept_channels)
+            if left_out:
+                if request.kind == 'base_park' and not request.arms_only:
+                    self._drive_skipped |= {'throttle'}
                 # Everything else parked; the throttle arm had no clear route and stayed where it was.
                 return receipt('pulses_reached', 'ThrottleArmLeftWhereItWas')
             return receipt('pulses_reached', POKER_LIMITED if limited else None)
@@ -699,6 +711,10 @@ class ServoOwner:
             except Exception:
                 pass  # A trace failure cannot change a physical receipt.
 
+    def interrupt_arm_return(self):
+        """Stop the unfolding lanes, leaving the held channels for a checked retraction."""
+        self._arm_cancel.set()
+
     def begin_arm_return(self) -> None:
         """The drive is over: free the head at once.
 
@@ -723,7 +739,7 @@ class ServoOwner:
     def return_arm(self, keep=frozenset()) -> ServoReceipt:
         """Walk the arms the drive stance moved back to their awake poses beside other motion.
 
-        keep: REACHING_ARMS with something within their reach (owner, October 11). They stay
+        keep: arms with something within their reach (owner, October 11). They stay
         at their drive stance, held, and become kept_arms; a later call without them (the
         drive owner saw the space clear) walks them back from there.
 
@@ -756,9 +772,8 @@ class ServoOwner:
                 stretch = wake_arm_lanes(current, self.kept_arms - keep - holding, self.clock() - wake_began)
             self.arm_return_route = 'wake_stretch' if stretch else 'direct'
             lanes = (stretch if stretch else
-                     base_lanes('base_release', current, keep | holding) if self._after_drive else
-                     base_lanes('base_release', current, frozenset(REACHING_ARMS) - (self.kept_arms - keep) | holding,
-                                hero=False))
+                     base_lanes('base_release', current, keep | holding | self._drive_skipped) if self._after_drive else
+                     base_lanes('base_release', current, frozenset(DRIVE_JOINTS) - (self.kept_arms - keep) | holding))
             indices = [0] * len(lanes)
             active = {}   # lane -> arrival deadline
             while any(index < len(lane) for index, lane in zip(indices, lanes)):

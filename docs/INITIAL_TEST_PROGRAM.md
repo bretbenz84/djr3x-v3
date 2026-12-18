@@ -1,5 +1,16 @@
 # Initial test program and acceptance plan
 
+### Directional arm protection
+
+December 18. Pending supervised hardware acceptance. Check the
+[stance table](DRIVE_BASE_INTEGRATION.md#directional-arm-protection) in open
+space first. Compare requested joints, pulse receipts and actual motion before
+each wheel start and through a forward-to-turn transition. Use soft stand-ins
+for a projecting tabletop, a chair leg, a single wall end and sparse branches.
+Record missed intrusions, needless tucks, time to stop and fold, and any
+extension during a dropout or into occupied space. Check stationary processor
+load and conversation latency with the depth worker active.
+
 ### Session mood and thinking aloud
 
 December 17. During a supervised visit, leave drive disabled.

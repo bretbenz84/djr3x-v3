@@ -154,7 +154,9 @@ running.
   to one side. It is off unless you switch it on.
 - The lights in his head and chest show when he's talking and how he's feeling.
 - He drives on request ("come here", "turn around", "find the door and go to it") and sometimes on
-  his own. He steers around obstacles and stops right away when told to. **He can't see stairs or
+  his own. He tucks arms according to direction and nearby obstacles, then waits for
+  clearance before unfolding. Thin branches and overhanging furniture can still escape
+  the sensors. He steers around obstacles and stops right away when told to. **He can't see stairs or
   ledges, so keep him away from them.**
 - He can tell which room he's in and learns new rooms when you tell him.
 - He can answer questions about his battery, charging, tilt, and the room's temperature.
