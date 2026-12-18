@@ -110,6 +110,7 @@
 #include <FastLED.h>
 #include <math.h>
 #include "pins.h"
+#include "charge_timing.h"
 #include "head.h"
 
 namespace head {
@@ -238,7 +239,14 @@ uint8_t      speakLevel  = 0;                 // 0–255 audio intensity
 // (row 0 widest and highest); it has not been checked against the PCB. If the red
 // shows at the top, set this to 0.
 #define MOUTH_ROW0_AT_TOP 1
-#define CHARGE_FRAME_MS   40UL     // 25 frames a second while the band moves
+// Wait only on entry or after a late loop. Normally the chest leaves this slot free.
+static void showCharge() {
+    auto &timing = chargeTiming::clock();
+    while ((uint32_t)(millis() - timing.chestAt) < chargeTiming::GAP_MS) delay(1);
+    show();
+    timing.meterAt = millis();
+    timing.meterSent = true;
+}
 #define CHARGE_INTRO_MS   1200UL
 #define CHARGE_CYCLE_MS   3000UL   // one climb and its rest
 #define CHARGE_TRAVEL_MS  2000UL   // the climb
@@ -955,9 +963,9 @@ void command(const char *cmd) {
             leds[0]       = CRGB::Black;
             leds[1]       = CRGB::Black;
             mouthOff();
-            show();
+            showCharge();
             chargeStartMs = millis();
-            chargeFrameMs = chargeStartMs - CHARGE_FRAME_MS;
+            chargeFrameMs = chargeStartMs;
             memset(chargeShown, 0, sizeof(chargeShown));     // every row was just blanked
         }
         return;
@@ -1318,12 +1326,10 @@ void tickSleep() {
     show();
 }
 
-// Charge display (see the block above chargeRows). One frame every
-// CHARGE_FRAME_MS, pushed only when a row's brightness changed, so nothing is
-// sent while the pulse rests.
+// Refresh even at rest so a bad frame is replaced on the next tick.
 void tickCharge() {
     const uint32_t now = millis();
-    if ((uint32_t)(now - chargeFrameMs) < CHARGE_FRAME_MS) return;
+    if ((uint32_t)(now - chargeFrameMs) < chargeTiming::FRAME_MS) return;
     chargeFrameMs = now;
 
     const uint32_t elapsed = now - chargeStartMs;
@@ -1337,7 +1343,6 @@ void tickCharge() {
             pulse = -CHARGE_BAND + (MOUTH_ROWS - 1 + 2.0f * CHARGE_BAND) * (float)t / (float)CHARGE_TRAVEL_MS;
     }
 
-    bool changed = false;
     for (uint8_t level = 0; level < MOUTH_ROWS; level++) {
         float w = 1.0f - fabsf((float)level - pulse) / CHARGE_BAND;
         if (w < 0.0f) w = 0.0f;
@@ -1347,14 +1352,13 @@ void tickCharge() {
         else if (level >= chargeRows) bright = (uint8_t)(w * CHARGE_EMPTY_PEAK);
         if (bright == chargeShown[level]) continue;
         chargeShown[level] = bright;
-        changed = true;
         // Physical RGB -> stored R/G swapped for the GRB mouth strip.
         const CRGB colour(scale8(CHARGE_RGB[level][1], bright), scale8(CHARGE_RGB[level][0], bright),
                           scale8(CHARGE_RGB[level][2], bright));
         const uint8_t row = MOUTH_ROW0_AT_TOP ? (uint8_t)(MOUTH_ROWS - 1 - level) : level;
         for (uint8_t col = 0; col < MOUTH_COLS; col++) leds[mouthIdx(row, col)] = colour;
     }
-    if (changed) show();
+    showCharge();
 }
 
 // ---------------------------------------------------------------------------

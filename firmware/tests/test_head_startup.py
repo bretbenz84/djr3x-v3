@@ -9,13 +9,10 @@ board, no serial.
 The frames prove what the code sends to the strip, with a fake clock. They do not prove how it looks.
 """
 from math import sqrt
-from pathlib import Path
 from statistics import median
-import subprocess
-import tempfile
 import unittest
 
-from test_head_charge import HARNESS, ROOT
+from test_head_charge import HeadHarness
 
 MOUTH = range(2, 82)
 FULL = (35, 64, 0)        # Solid: the amber at a quarter brightness, as stored (green and red swapped).
@@ -42,29 +39,8 @@ def light_at(row, col):
 RING = [light_at(row, col) for row in range(10) for col in range(8) if row in (0, 9) or col in (0, 7)]   # The outermost lights.
 
 
-class HeadPlay(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.tmp.cleanup)
-        source = Path(cls.tmp.name) / 'harness.cpp'
-        cls.binary = Path(cls.tmp.name) / 'head'
-        source.write_text(HARNESS)
-        subprocess.run(['clang++', '-std=c++17', '-O1', '-w', '-I', str(ROOT / 'tests' / 'fake_fastled'),
-                        '-I', str(ROOT / 'djr3x_leds'), str(source), str(ROOT / 'djr3x_leds' / 'head.cpp'),
-                        '-o', str(cls.binary)], check=True)
-
-    def play(self, script):
-        """Frames as (ms since the first command, 82 stored (r, g, b) pixels)."""
-        out = subprocess.run([str(self.binary)], input=script, text=True,
-                             capture_output=True, check=True).stdout.splitlines()
-        mark = next(i for i, line in enumerate(out) if line.startswith('start'))
-        start = int(out[mark].split()[1])
-        frames = []
-        for line in out[mark + 1:]:
-            fields = line.split()
-            frames.append((int(fields[0]) - start, [tuple(bytes.fromhex(p)) for p in fields[1:]]))
-        return frames
+class HeadPlay(HeadHarness):
+    play = HeadHarness.raw_frames
 
     @staticmethod
     def lit(frame):

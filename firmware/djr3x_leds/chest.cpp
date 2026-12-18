@@ -27,6 +27,7 @@
 #include <FastLED.h>
 #include <math.h>
 #include "pins.h"
+#include "charge_timing.h"
 #include "chest.h"
 
 namespace chest {
@@ -111,7 +112,14 @@ static CRGB sparks[NUM_LEDS];       // startup sparks, added on top of the patte
 static CLEDController *strip = nullptr;
 static uint8_t masterBrightness = BRIGHTNESS;
 static void compose();
-static inline void show()     { compose(); strip->showLeds(255); }
+static inline void show() {
+    auto &timing = chargeTiming::clock();
+    // Immediate commands (OFF) can bypass the periodic refresh below.
+    while (timing.meterSent && (uint32_t)(millis() - timing.meterAt) < chargeTiming::GAP_MS) delay(1);
+    compose();
+    strip->showLeds(255);
+    timing.chestAt = millis();
+}
 static inline void clearAll() { fill_solid(DJLEDs, NUM_LEDS, CRGB::Black); }
 #define BLOCKBRIGHTNESS 225
 
@@ -703,7 +711,7 @@ void tick() {
 		if (booting && millis() - bootStartMs > bootSpanMs) booting = false;
 	}
 
-	if (millis() - LEDUpdateMillis > LEDUpdateInterval) {
+	if (millis() - LEDUpdateMillis > LEDUpdateInterval && chargeTiming::clock().chestDueAllowed()) {
 
 		LEDUpdateMillis = millis();
 		show();

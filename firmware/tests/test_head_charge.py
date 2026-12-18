@@ -18,6 +18,7 @@ HARNESS = r'''
 #include <string>
 #include "FastLED.h"
 #include "head.h"
+#include "chest.h"
 
 uint32_t fake_ms = 1000;
 uint32_t fake_seed = 2463534242u;
@@ -36,12 +37,18 @@ void fake_show(const CRGB *leds, int count, uint8_t brightness) {
 int main() {
     head::begin();                           // blanks the strip: frames before "start" are its own
     std::printf("start %u\n", fake_ms);
+    bool combined = false;
     std::string word;
     while (std::cin >> word) {
         if (word == "cmd") { std::string text; std::cin >> text; head::command(text.c_str()); }
+        else if (word == "both") {
+            combined = true;
+            chest::begin();
+            chest::command("CHARGE:100:1");
+        }
         else if (word == "run") {            // the board's loop: one pass a millisecond
             int ms; std::cin >> ms;
-            for (int i = 0; i < ms; i++) { fake_ms++; head::tick(); }
+            for (int i = 0; i < ms; i++) { fake_ms++; head::tick(); if (combined) chest::tick(); }
         }
     }
 }
@@ -76,7 +83,7 @@ def lit(colour):
     return sum(colour) > 0
 
 
-class MouthChargeTests(unittest.TestCase):
+class HeadHarness(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
@@ -86,10 +93,10 @@ class MouthChargeTests(unittest.TestCase):
         source.write_text(HARNESS)
         subprocess.run(['clang++', '-std=c++17', '-O1', '-w', '-I', str(ROOT / 'tests' / 'fake_fastled'),
                         '-I', str(ROOT / 'djr3x_leds'), str(source), str(ROOT / 'djr3x_leds' / 'head.cpp'),
+                        str(ROOT / 'djr3x_leds' / 'chest.cpp'),
                         '-o', str(cls.binary)], check=True)
 
-    def play(self, script):
-        """Frames as (ms since the first command, the mouth's rows bottom to top, the two eyes)."""
+    def raw_frames(self, script):
         out = subprocess.run([str(self.binary)], input=script, text=True,
                              capture_output=True, check=True).stdout.splitlines()
         mark = next(i for i, line in enumerate(out) if line.startswith('start'))
@@ -98,8 +105,25 @@ class MouthChargeTests(unittest.TestCase):
         for line in out[mark + 1:]:
             fields = line.split()
             pixels = [tuple(bytes.fromhex(p)) for p in fields[1:]]
-            frames.append((int(fields[0]) - start, levels(pixels), pixels[:2]))
+            frames.append((int(fields[0]) - start, pixels))
         return frames
+
+
+class MouthChargeTests(HeadHarness):
+    def play(self, script):
+        return [(t, levels(pixels), pixels[:2]) for t, pixels in self.raw_frames(script)]
+
+    def test_charging_staggers_head_and_chest_even_when_the_meters_start_together(self):
+        frames = self.raw_frames('both run 21 cmd CHARGE:100 run 12000')
+        first = next(i for i, (_, pixels) in enumerate(frames) if len(pixels) == 82)
+        frames = frames[first - 1:]
+        for (a, left), (b, right) in zip(frames, frames[1:]):
+            if len(left) != len(right):
+                self.assertGreaterEqual(b - a, 5)
+        for size, shortest, longest in [(82, 40, 40), (98, 21, 32)]:
+            times = [t for t, pixels in frames if len(pixels) == size]
+            self.assertGreater(times[-1] - times[0], 11900)
+            self.assertTrue(all(shortest <= b - a <= longest for a, b in zip(times, times[1:])))
 
     def resting(self, frames, cycle=1):
         """The picture while the band rests, late in the given cycle."""
@@ -141,8 +165,10 @@ class MouthChargeTests(unittest.TestCase):
             self.assertEqual(best, sorted(best))
             self.assertGreater(best[-1] - best[0], 1000)
             self.assertLess(best[-1], begin + TRAVEL)
-            # Nothing is sent while it rests: the picture does not change.
-            self.assertEqual([t for t, _, _ in frames if begin + TRAVEL + 60 < t < begin + CYCLE], [])
+            # Keep refreshing the same picture throughout the rest.
+            rest = [rows for t, rows, _ in frames if begin + TRAVEL + 60 < t < begin + CYCLE]
+            self.assertGreater(len(rest), 20)
+            self.assertTrue(all(rows == rest[0] for rows in rest))
         # The band is brighter than a lit row's steady light, and stays under the speaking bars (45 %).
         brightest = max(max(c) for _, rows, _ in frames for c in rows)
         self.assertGreater(brightest, 3 * steady)

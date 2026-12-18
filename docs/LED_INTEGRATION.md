@@ -660,3 +660,16 @@ reaches the top, only lit rows burning, a start from dark unchanged, a spoken li
 Compiled (429,160 bytes), flashed under the hand-over lock on the first try; the board answers `hello
 djr3x_leds 0.12.0` and the battery menu repainted both meters (`H:CHARGE:100`, `C:CHARGE:100:1`). **Not
 yet seen on the robot**: no start was run.
+
+## Charging flash investigation (firmware 0.12.1)
+
+The owner saw occasional brief blue-white flashes across the mouth while Rex was off and charging.
+The mouth now refreshes every 40 ms through the rest as well as the sweep. The chest yields around
+those frames to leave 5 ms between strips. This tests whether simultaneous RMT transfers contribute
+to the flash. It preserves the meter colours and brightness.
+
+All 173 firmware checks passed. With a fake clock and both strips running for 12 seconds, mouth
+writes were 40 ms apart and writes to different strips at least 5 ms apart. Built for classic ESP32
+and flashed under the handoff lock. The board answered `hello djr3x_leds 0.12.1` after reboot and
+the battery menu sent both charge commands again. Physical signal timing and whether the intermittent
+flash has stopped remain unverified.

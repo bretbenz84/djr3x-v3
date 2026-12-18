@@ -123,8 +123,10 @@ struct CLEDController {
     void showLeds(uint8_t brightness) { fake_show(leds, count, brightness); }
 };
 struct FakeFastLED {
-    CLEDController controller;
+    CLEDController controllers[2];
+    int used = 0;
     template <typename CHIP, int PIN, EOrder ORDER> CLEDController &addLeds(CRGB *leds, int count) {
+        auto &controller = controllers[used++];
         controller.leds = leds;
         controller.count = count;
         return controller;
