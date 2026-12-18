@@ -805,12 +805,14 @@ THROTTLE_WRIST_SPEED, THROTTLE_WRIST_ACCEL = 12, 5   # The gentler wrist while t
 TALK_NECK_DEG = (3., 7.)    # Emphasis either side of the addressee (V2's 260 pulses barely read).
 
 
-def talking_visor(rng) -> tuple[Beat, ...]:
-    """The visor's lane of talking motion; alone while the wheels run (the drive stance holds the rest).
-    V2's speech floor permits visible expression instead of pinning the visor at neutral. Keep it
-    in the upper part of calibrated travel while speaking."""
-    return tuple(Beat(((3,target),),speed=45,acceleration=8,dwell=.15,wait=wait)
-                 for target, wait in zip((5612,6132,5492,5932), (rng.uniform(.1, .3), 0., 0., 0.)))
+def talking_visor(rng, pulse: int) -> tuple[Beat, ...]:
+    """Continuous talking sweeps, also used while driving. Start toward the farther
+    extreme so a new cycle never stalls at the previous target. The board ramps up
+    and down through each stroke, with no timed hold at the reversal."""
+    wide, narrow = VISOR_SPEECH
+    targets = (wide, 5932, 5612, narrow) if pulse >= (wide + narrow) / 2 else (narrow, wide, 5932, 5612)
+    speed = round(rng.uniform(11, 14))
+    return tuple(Beat(((3, target),), speed=speed, acceleration=2) for target in targets)
 
 
 # Pride mode talks with its hands (V2's PRIDE_SPEECH_*, ported October 25): "voice going full camp
@@ -945,7 +947,9 @@ _VOCAL_BEATS = {
 def _vocal_accent(current, held, neck, pitch, cue):
     side = 1 if neck <= NECK_CENTER else -1
     visor, beats = _VOCAL_BEATS[cue]
-    poses = [(neck + side * round(angle * NECK_PER_DEG), lift, nod, tilt * side, dwell)
+    # The knowing laugh closes Rex's left eye even when he faces right.
+    tilt_side = 1 if cue is VocalCue.KNOWING else side
+    poses = [(neck + side * round(angle * NECK_PER_DEG), lift, nod, tilt * tilt_side, dwell)
              for angle, lift, nod, tilt, dwell in beats]
     poses.append((neck, 0, 0., 0., .35 if cue is VocalCue.MISCHIEF else .25))
     lanes = []
@@ -993,8 +997,8 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
     Owner, October 21: speaking motion was rapid and robotic next to the eased idle head, and
     jarring as it began. The head now moves as one (neck, lift, nod and cock on one smooth
     curve, servo by servo arriving together), somewhere different each time, livelier than
-    idle; the hero elbow and wrist move together on a curve; the visor, arm and throttle
-    can start after the head. The reaching arms take turns through a reply. Channel 7 (microphone) stays fixed.
+    idle; the hero elbow and wrist move together on a curve; the visor sweeps continuously and the
+    arms can start after the head. The reaching arms take turns through a reply. Channel 7 (microphone) stays fixed.
     flair: pride mode's bigger, quicker hero arm and curled throttle wrist.
     quiet: leave the arms alone and keep the neck on its anchor through the phrase.
     """
@@ -1054,7 +1058,7 @@ def talking_lanes(current: dict[int, int], head_origin: dict[int, int] | None = 
         at.update(aim)
         planned += beat.seconds + beat.dwell
     head.append(eased_head_beat(at, home, dwell=.15, pace=TALK_EASE))
-    visor = talking_visor(rng)
+    visor = talking_visor(rng, current[3])
     arm = ()
     if arms and not quiet and not {4, 5}.intersection(held):
         if flair:
@@ -1375,6 +1379,9 @@ def expressive_lanes(current, kind, target, primitive, intensity, hold_seconds, 
                     # wait for it, so everything is in place together and settles back together.
                     rise = board_seconds(abs(high - current[1]), lift_speed, lift_accel)
             pitch0, tilt0 = head_pose(current)
+            if primitive == 'wink':
+                # Clear a contrary lean so even a subtle wink reaches the left side.
+                tilt0 = min(0., tilt0)
             side = (-1. if tilt0 > .2 else 1.) if spec.get('side') else 1.
             start = tuple((ch, current[ch]) for ch in HEAD_PAIR)
             # During a conversational performance soften directly into the residual posture.

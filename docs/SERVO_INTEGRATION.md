@@ -6,6 +6,23 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 18 — wink direction and talking visor
+
+The owner confirmed that plain `WINK` closes Rex's left eye. The knowing laugh
+now tilts left at either neck angle. A requested wink crosses an existing right
+lean before returning to the starting pose. The board command is unchanged.
+
+Ordinary speech, including speech while rolling, uses the same four visor
+positions with gentler Maestro ramps (acceleration 2, speed cap 11–14).
+The next sweep starts on the next poll after arrival, including while other
+movements finish. There is no startup delay or 150 ms hold between strokes.
+The board model predicts 0.72–1.02 s per stroke within the repeating sequence.
+Posed visors, deliberate expression holds and idle motion keep their own rules.
+
+Simulated pulse checks cover wink direction, return, ramps and consecutive
+speech cycles. Still to check on Rex during a supervised conversation are eye
+timing and smooth reversals through a long reply and an interruption.
+
 ## December 17 — poker arm feedback
 
 Full reach still requires two seconds of clear rear-left readings at or beyond

@@ -89,6 +89,16 @@ class VocalMotionTests(unittest.TestCase):
         self.assertEqual(len(accents), 16)
         self.assertEqual(winks, ['started'])
 
+    def test_knowing_wink_leans_left_at_both_ends_of_the_neck_range(self):
+        from r3x.startup_audio import Prerecorded
+        for self.neck in LIMITS[0]:
+            self.say(Prerecorded('[laughs knowingly]', bytes(128)))
+            tilts = [head_pose({2: left, 11: right})[1]
+                     for left, right in zip(self.values(2), self.values(11))]
+            self.assertLess(tilts[0], -.1)
+            self.assertLess(tilts[1], 0.)
+            self.assertAlmostEqual(tilts[-1], 0., delta=.01)
+
     def test_laugh_has_two_lifts_then_returns_to_listener_without_looping(self):
         delivery = self.say('[LAUGHS] You got me.', 2)
         self.assertEqual(delivery.completed_text, ['You got me.'])

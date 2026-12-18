@@ -494,6 +494,48 @@ class ServoTests(unittest.TestCase):
         self.assertTrue({0,1,2,3,4,5} <= channels)
         self.assertNotIn(7,channels)
 
+    def test_subtle_wink_crosses_a_right_lean_and_returns(self):
+        from r3x.servo_poses import head_pulses, head_pose
+        self.owner.start()
+        self.execute()
+        self.port.pose.update(head_pulses(.1, .35))
+        before = dict(self.port.pose)
+        tilts = []
+        self.port.on_target = lambda: tilts.append(head_pose(self.port.pose)[1])
+        request = self.request('gesture', primitive='wink', intensity='subtle', target='unfocused')
+        self.assertEqual(self.owner.execute(request, Cancellation()).status, 'pulses_reached')
+        self.assertLess(min(tilts), -.1)
+        self.assertEqual(self.port.pose, before)
+
+    def test_visor_reverses_on_the_next_poll_with_gentle_board_ramps(self):
+        from r3x.servo_poses import board_seconds, VISOR_SPEECH
+        self.owner.start()
+        self.execute()
+        self.port.pose[3] = VISOR_SPEECH[0]
+        previous = self.port.pose[3]
+        strokes = []
+        def record():
+            packet = self.port.packets[-1]
+            if packet[:2] == bytes((0x84, 3)):
+                def setting(op):
+                    p = next(p for p in reversed(self.port.packets) if p[:2] == bytes((op, 3)))
+                    return p[2] + 128*p[3]
+                strokes.append((self.clock(), self.port.pose[3], setting(0x87), setting(0x89)))
+        self.port.on_target = record
+        for _ in range(2):
+            self.assertEqual(self.execute('talking').status, 'pulses_reached')
+        self.assertGreater(len(strokes), 4)
+        direction = 1
+        last = None
+        for at, target, speed, acceleration in strokes:
+            if last is not None:
+                # The fake board arrives instantly. Only the executor poll may separate strokes.
+                self.assertLessEqual(at - last, .025001)
+            self.assertGreater((target - previous) * direction, 0)
+            self.assertTrue(0 < acceleration <= 3)
+            self.assertTrue(.65 < board_seconds(abs(target - previous), speed, acceleration) < 1.1)
+            previous, direction, last = target, -direction, at
+
     def test_both_arm_accents_run_once_while_the_head_and_visor_keep_moving(self):
         self.owner.start()
         self.execute()
@@ -519,7 +561,7 @@ class ServoTests(unittest.TestCase):
         self.assertEqual(len(targets(5)), 2)
         self.assertEqual(len(targets(17)), 2)
         self.assertEqual(sum(p[0] == 0x9F and p[2] == 8 for p in self.port.targets), 2)
-        # The head starts first; the visor and arm follow a moment later, not all at once.
+        # The head is sent first, then the visor and arm.
         first=lambda ch:next(i for i,p in enumerate(self.port.targets) if p[:2]==bytes((0x84,ch)))
         self.assertLess(first(0),first(3));self.assertLess(first(0),first(4))
         # October 21: the poker arm sways while he speaks (it did nothing before).

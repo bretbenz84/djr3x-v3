@@ -544,11 +544,14 @@ class ServoOwner:
                     raise ProviderFailure('ServoRequestExpired')
                 for lane_id, lane in enumerate(lanes):
                     if lane_id in completed:
+                        # Keep sweeping while the last repeated head or arm move drains.
+                        # Once only the visor remains, finish its stroke and return.
+                        sweeping = bool(active) and 3 in dict(lane[0].targets)
                         # An accent happens once, even if the visor takes longer than the head.
                         if (request.kind != 'talking' or request.speech.cue is not None
                                 or request.speech.feeling is not None
                                 or any(ch in (4, 5, *THROTTLE, *THROTTLE_HAND, HERO_FINGERS) for ch, _ in lane[0].targets)
-                                or (len(completed) == len(lanes) and lane_id not in active)):
+                                or (len(completed) == len(lanes) and lane_id not in active and not sweeping)):
                             continue
                     if lane_id not in active:
                         beat = lane[indices[lane_id]]
@@ -853,9 +856,8 @@ class ServoOwner:
         self.held_channels.add(3)
         try:
             while True:
-                for beat in talking_visor(self.rng):
-                    if beat.wait:
-                        self._visor_wait(beat.wait)
+                check()
+                for beat in talking_visor(self.rng, self._bus.positions((3,))[3]):
                     check()
                     targets = dict(beat.targets)
                     observed = self._bus.positions(targets)
@@ -865,15 +867,13 @@ class ServoOwner:
                     changed.update(ch for ch, value in targets.items() if abs(observed[ch] - value) > 2)
                     self.commanded.update(targets)
                     deadline = self.clock() + 25.
-                    while abs(self._bus.positions(targets)[3] - targets[3]) > 2:
+                    while True:
+                        self._visor_wait(.025)
                         check()
+                        if abs(self._bus.positions(targets)[3] - targets[3]) <= 2:
+                            break
                         if self.clock() >= deadline:
                             raise ProviderFailure('ServoArrivalTimeout:ch3')
-                        self._visor_wait(.025)
-                    until = self.clock() + beat.dwell
-                    while self.clock() < until:
-                        check()
-                        self._visor_wait(min(.025, until - self.clock()))
         except Cancelled:
             if finished():
                 return receipt('pulses_reached')
