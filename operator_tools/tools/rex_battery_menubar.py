@@ -157,13 +157,13 @@ _snap: dict = {
     "batt_soc": None,       # int %, -1 = unknown
     "state": "",            # base state string (idle/moving/…)
     "env": None,            # {"ok":bool,"t":°C,"hpa":…,"rh":%?} from telemetry
-    "charging": False,      # firmware's debounced on-charger flag (drive locked out)
+    "charging": False,      # stable charger indication for the sleeping lights
     "fault": None,
     "frame_at": 0.0,        # time.time() of the last telemetry frame
     "detail": "starting…",
 }
 _stop = threading.Event()
-_last_effective_charging: "bool | None" = None
+
 
 
 def _update(**kw) -> None:
@@ -562,11 +562,15 @@ def _handle_line(raw: bytes) -> None:
         return
     if msg.get("type") != "telemetry":
         return
-    effective_charging = _effective_charging(msg)
+    charging = msg.get("charging")
+    if not isinstance(charging, bool):
+        _charger.reset()
+        return
+    _charger.observe(charging, time.monotonic())
     _advance_current_ema(msg.get("batt_ma"))
     _update(
         env=msg.get("env"),
-        charging=effective_charging,
+        charging=_charger.stable,
         batt_mv=msg.get("batt_mv"),
         batt_ma=msg.get("batt_ma"),
         batt_soc=msg.get("batt_soc"),
@@ -575,8 +579,7 @@ def _handle_line(raw: bytes) -> None:
         frame_at=time.time(),
         mode="live",
     )
-    _handle_charger_transition(effective_charging)
-    _publish_battery(msg.get("batt_soc"), effective_charging, msg.get("batt_mv"))
+    _publish_battery(msg.get("batt_soc"), charging, msg.get("batt_mv"))
 
 
 # Telepresence (owner, November 16; docs/TELEPRESENCE_PLAN.md): the supervisor's status answer reports
@@ -605,26 +608,34 @@ def _publish_battery(soc, charging: bool, batt_mv, now=None) -> None:
         log.debug("battery reading not published (%s)", exc)
 
 
-def _effective_charging(msg: dict) -> bool:
-    """Mirror the controller's charger latch + 14.0 V full-pack fallback."""
-    if bool(msg.get("charging")):
-        return True
-    try:
-        return float(msg.get("batt_mv")) >= 14000.0
-    except (TypeError, ValueError):
-        return False
+class ChargerCues:
+    """Filter the sleeping lights and sounds only. Drive safety stays on the ESP32."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        self.stable: bool | None = None
+        self.pending_since: float | None = None
+        self.last_frame = 0.0
+
+    def observe(self, charging: bool, now: float) -> None:
+        if self.stable is None or now - self.last_frame > 1.0:
+            self.stable = charging  # silent baseline after startup or a stream gap
+        self.last_frame = now
+        if charging == self.stable:
+            self.pending_since = None
+        elif self.pending_since is None:
+            self.pending_since = now
+        elif now - self.pending_since >= (0.5 if charging else 3.0):
+            self.stable = charging
+            self.pending_since = None
+            _play_charger_cue(charging)
 
 
-def _handle_charger_transition(charging: bool) -> None:
-    """Silent initial baseline; one cue for each later plug/unplug edge."""
-    global _last_effective_charging
-    charging = bool(charging)
-    if _last_effective_charging is None:
-        _last_effective_charging = charging
-        return
-    if charging == _last_effective_charging:
-        return
-    _last_effective_charging = charging
+_charger = ChargerCues()
+
+
+def _play_charger_cue(charging: bool) -> None:
     log.info("Charger %s while Rex is off — playing power cue.",
              "connected" if charging else "disconnected")
     try:
@@ -632,11 +643,6 @@ def _handle_charger_transition(charging: bool) -> None:
         rex_supervisor._play_charger_effect(charging)
     except Exception as exc:
         log.debug("charger cue failed: %s", exc)
-
-
-def _reset_charger_transition_baseline() -> None:
-    global _last_effective_charging
-    _last_effective_charging = None
 
 
 def _advance_current_ema(ma) -> None:
@@ -847,7 +853,7 @@ def _worker() -> None:
                 pass
             ser = None
         _joy_was_driving = False
-        _reset_charger_transition_baseline()
+        _charger.reset()
         _reset_chest_charge_baseline()
         _joy_release()
         # A queued click must not fire surprisingly late on a future reconnect.

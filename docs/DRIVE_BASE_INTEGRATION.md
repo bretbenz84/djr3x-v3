@@ -2235,3 +2235,33 @@ Owner: the neck's whole calibrated travel is about 78°, 39° each way, from its
 looks go to 39° and a missed thing more than 59° aside still gets the body's extra turn. The look-around is
 now four 90° wheel stops with head looks 22.5° right and left
 ([room navigation plan](ROOM_NAVIGATION_PLAN.md#look-around-by-head-and-wheels-november-25)). Simulated only.
+
+## Charger current and sounds — December 17, 2026
+
+The sleeping battery menu logged disconnect and reconnect cues 1.59 and 2.20 seconds
+apart on December 17 without matching firmware messages. On December 12 and 15 it
+also recorded actual firmware releases followed by re-locks as soon as three seconds
+later. Those logs lack raw samples and independent cable status.
+
+[0.2.31-current-lock](../firmware/djr3x_motion/README.md#manual-gamepad-override-bluepad32--phase-15) checks the INA226
+conversion-ready flag and samples at 10 Hz. At the measured 1–3 A idle drain, automatic
+release requires two seconds of uninterrupted evidence with stationary wheels.
+Marginal 0.5–0.8 A discharge takes six seconds. Charging or near-zero current
+holds the existing lock. Automatic changes log raw mV, signed mA and the trigger.
+The battery menu uses the firmware flag for sleeping cues and lights, with a separate
+three-second disconnect delay. The Mac drive voltage guard remains independent.
+
+Fake INA226/NVS and wheel checks cover intermittent bursts, stale conversions,
+motion, timing gaps, current-only and voltage-only locking, gauge cadence and cord
+angle during rejected drops. Synthetic host checks include cue cancellation and
+serial gaps (163 passed, one camera skip). The full Bluepad32 build with motors,
+gamepad, radial and matrix ToF uses 820,117 bytes program and 91,564 bytes globals.
+
+All 173 native firmware checks passed. Owner-requested upload verified all four hashes
+on the first attempt. Hello reported `0.2.31-current-lock`. All 297 stationary frames
+held the lock with zero wheel speeds and duty. Final 14.225 V, −24 mA (inflow), IMU OK,
+both matrices and all eight radial sensors reporting. The heartbeat watchdog reported
+`comms_lost` as expected during diagnostics without a control heartbeat. No motion was
+commanded. The battery agent resumed with charging true. Physical removal timing,
+loaded behavior and long-term false cue frequency remain unverified. Sustained
+discharge while tethered can still clear the lock and reset the cord angle.

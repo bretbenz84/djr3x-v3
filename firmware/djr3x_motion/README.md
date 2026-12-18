@@ -313,25 +313,34 @@ remembers the bond for next time.
 | **L1 (hold) + D-pad** | **spin to an absolute heading** (encoder test): Up=0°, Left=+90° (CCW), Down=180°, Right=−90° (CW) |
 | **B** | **E-STOP** (always honored) |
 | Start | clear e-stop + return control to AUTO |
-| **L1 + R1 (hold 2 seconds)** | After physically removing the charger cable, declare **unplugged** with both sticks centered and D-pad/Start/B released. The next battery tick (up to 1 second later) releases the charger lock if fresh readings permit it. Release the shoulders, then drive. Works with the Mac app asleep. |
+| **L1 + R1 (hold 2 seconds)** | After physically removing the charger cable, declare **unplugged** with both sticks centered and D-pad/Start/B released. The next battery sample (normally within 100 ms) releases the charger lock if fresh readings permit it. Release the shoulders, then drive. Works with the Mac app asleep. |
 | **R3 (click right stick)** | Toggle SENSOR-BYPASS: right stick drives with ToF gating off; left stick is ignored until toggled off. Does not bypass the charger lock. |
 
 The unplug shortcut is an explicit operator declaration, like saying “you're
 unplugged”; only use it after removing the cable. It cancels queued movement,
-keeps MANUAL ownership, and preserves e-stop/fault. Fresh sensor readings showing
-charging current, charger voltage, or a failed read refuse release; release and
-repeat the hold to retry. Firmware `0.2.4-current-unplug` automatically releases after three consecutive
-fresh 1 Hz samples of at least 0.5 A net battery discharge, with valid voltage
-below 14.0 V. Near-zero/charging current or missing readings reset the count.
-This replaces the 90-second guard using the owner's October 1 measurements:
-about 0.01 A plugged in versus 1-3 A discharge unplugged/asleep. Display smoothing
-does not delay the decision. A connected charger that is outdrawn by the robot
-can still mimic an unplug; this is current-based inference, not cable sensing.
-Validation: the native fake-INA226/NVS regression and full Bluepad32 build with
-motion, gamepad, radial ToF and matrix ToF enabled pass (811,977 bytes flash;
-90,604 bytes globals). Flashed October 1 at the owner's request; upload hashes verified and the board
-reported `0.2.4-current-unplug`. Stationary telemetry retained the charging lock
-at 14.367 V / 6 mA. Physical unplug latency and loaded operation remain untested.
+keeps MANUAL ownership, and preserves e-stop/fault. The wheels must be still and the
+sensor must report a fresh conversion with no inflow and less than 14 V. Release
+and repeat the hold if refused.
+
+**Charger detection (0.2.31, December 17).** The ESP32 samples the INA226 at 10 Hz.
+The SOC gauge and display smoothing still run at 1 Hz. Firmware current is positive
+during discharge, opposite the battery menu's signed amps.
+
+- At least 250 mA flowing in or voltage at least 14 V for 200 ms locks travel.
+- Automatic release requires stationary wheels, no wheel duty, voltage below 14 V
+  and continuous discharge of at least 0.8 A for 2 seconds or 0.5 A for 6 seconds.
+  The owner's typical unplugged draw asleep is 1–3 A.
+- Taper, inflow, missing or stale readings, or wheel activity cancel release.
+  A sampling gap over 200 ms restarts timing. The previous lock survives reboot
+  even if the INA226 fails to answer at startup.
+- The sleeping Mac follows the firmware flag for the lights and sounds. It waits
+  3 seconds for disconnect and 0.5 seconds for reconnect. These waits affect
+  neither the ESP32 nor the Mac drive guard, which retains its 14 V backstop.
+
+A connected charger outdrawn by a sustained load can still mimic removal.
+An electrical disconnect can occur with the cable attached. Check the plug before travel.
+See [drive integration](../../docs/DRIVE_BASE_INTEGRATION.md#charger-current-and-sounds--december-17-2026)
+for evidence and remaining checks.
 
 **Turning in place on the charger (0.2.20, owner November 18).** The charger lock
 stops all travel, but a host `drive` with linear exactly zero (below

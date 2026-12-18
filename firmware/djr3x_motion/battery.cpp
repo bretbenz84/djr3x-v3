@@ -47,7 +47,22 @@ static volatile bool s_mark_full_req = false;  // "batt_full" flag: set on the s
 static volatile bool  s_set_soc_req = false;   // "batt_soc" flag (same handoff)
 static volatile float s_set_soc_pct = -1.0f;   // 0..100, valid while s_set_soc_req
 static bool s_charging = false;    // debounced on-charger state (calib.h knobs)
-static int  s_chg_ticks = 0;       // consecutive ticks toward the pending edge
+// Wall time prevents a delayed sensor task catching up in a burst from
+// counting the same few milliseconds as a sustained discharge.
+struct Evidence {
+  bool active = false;
+  uint32_t since = 0;
+  bool held(bool valid, uint32_t now, uint32_t duration) {
+    if (!active) since = now;
+    active = valid;
+    return active && now - since >= duration;
+  }
+};
+static Evidence s_enter, s_discharge, s_strong;
+static uint32_t s_last_sample_ms = 0;
+static void reset_evidence() {
+  s_enter.active = s_discharge.active = s_strong.active = false;
+}
 // Turn since plugged in (context.h charger_wind_deg): zeroed on both charger edges and
 // kept in NVS ("cwind") so a reboot on the charger (a USB serial open resets this board)
 // still knows how far the cord is wound. Saved only at rest and after 2° of change.
@@ -80,17 +95,6 @@ static bool ina_read16(uint8_t reg, uint16_t &out) {
 }
 
 void battery_init() {
-  uint16_t mfr = 0;
-  s_present = ina_read16(REG_MFR_ID, mfr) && mfr == 0x5449;
-  if (!s_present) {
-    Serial.println("{\"v\":1,\"type\":\"log\",\"msg\":\"battery: no INA226 at 0x40 — batt_mv=-1 (unknown)\"}");
-    return;
-  }
-  // AVG=16 samples, 1.1ms conversions, shunt+bus continuous: ~35ms per averaged
-  // result — far faster than the 1 Hz tick, so every read is fresh.
-  ina_write16(REG_CONFIG, 0x4527);
-  Serial.println("{\"v\":1,\"type\":\"log\",\"msg\":\"battery: INA226 online (pack voltage sense)\"}");
-
 #if BATT_SHUNT_MICROOHM > 0
   // Restore the SOC ledger from NVS. Boot-time voltage reconciliation (full
   // anchor / knee clamps / plateau fallback) happens in battery_tick once the
@@ -120,6 +124,17 @@ void battery_init() {
     UNLOCK_STATE();
   }
 #endif
+  // A failed boot probe must not erase a persisted travel lock.
+  uint16_t mfr = 0;
+  s_present = ina_read16(REG_MFR_ID, mfr) && mfr == 0x5449;
+  if (!s_present) {
+    Serial.println("{\"v\":1,\"type\":\"log\",\"msg\":\"battery: no INA226 at 0x40 — batt_mv=-1 (unknown)\"}");
+    return;
+  }
+  // AVG=16 samples, 1.1ms conversions, shunt+bus continuous: ~35ms per averaged
+  // result — far faster than the 10 Hz tick, so every read is fresh.
+  ina_write16(REG_CONFIG, 0x4527);
+  Serial.println("{\"v\":1,\"type\":\"log\",\"msg\":\"battery: INA226 online (pack voltage sense)\"}");
 }
 
 #if BATT_SHUNT_MICROOHM > 0
@@ -172,42 +187,8 @@ void battery_request_set_soc(float pct) {
   s_set_soc_req = true;     // never observe the flag with a stale percentage
 }
 
-void battery_tick() {
-  if (!s_present) return;
-
-  // Voltage and current are INDEPENDENT measurements (VBUS pin vs the IN+/IN-
-  // shunt path) — a build can have either wired without the other, so an
-  // unwired VBUS must not block the current read (it used to early-return here).
-  bool have_mv = false;
-  float current_mv = -1.0f;
-  uint16_t raw = 0;
-  if (ina_read16(REG_BUS, raw)) {          // transient bus error: keep last EMA
-    float mv = raw * 1.25f;
-    if (mv >= 1000.0f) {                   // VBUS unwired/floating — don't report garbage
-      current_mv = mv;
-      s_mv_ema = (s_mv_ema < 0.0f) ? mv : (0.8f * s_mv_ema + 0.2f * mv);
-      have_mv = true;
-    }
-  }
-
 #if BATT_SHUNT_MICROOHM > 0
-  bool have_ma = false;
-  float current_ma = 0.0f;
-  uint16_t sraw = 0;
-  if (ina_read16(REG_SHUNT, sraw)) {
-    // 2.5 uV/LSB across the shunt; I = V/R. Signed register; BATT_CURRENT_SIGN
-    // maps the as-built sense orientation onto "+ = discharging" (§6.1).
-    float uv = (int16_t)sraw * 2.5f;
-    float ma = (float)BATT_CURRENT_SIGN * uv * 1000.0f / (float)BATT_SHUNT_MICROOHM;
-    current_ma = ma;
-    have_ma = true;
-    s_ma_ema = 0.8f * s_ma_ema + 0.2f * ma;
-  }
-#endif
-
-#if BATT_SHUNT_MICROOHM > 0
-  // ---- SOC gauge (1 Hz tick) ----
-  const uint32_t now = millis();
+static void update_gauge(uint32_t now, bool have_mv) {
   const float dt_h = (s_last_tick_ms == 0) ? 0.0f
                      : (float)(uint32_t)(now - s_last_tick_ms) / 3600000.0f;
   s_last_tick_ms = now;
@@ -297,9 +278,49 @@ void battery_tick() {
     }
     soc_maybe_save(now);
   }
+}
 #endif
 
+void battery_tick(bool gauge_tick) {
+  if (!s_present) return;
+
+  // INA226 Mask/Enable bit 3 clears on read. Never use a stale conversion
+  // to unlock, including for the operator shortcut.
+  uint16_t flags = 0;
+  const bool fresh = ina_read16(0x06, flags) && (flags & 0x08);
+  // Voltage and current are INDEPENDENT measurements (VBUS pin vs the IN+/IN-
+  // shunt path) — a build can have either wired without the other, so an
+  // unwired VBUS must not block the current read (it used to early-return here).
+  bool have_mv = false;
+  float current_mv = -1.0f;
+  uint16_t raw = 0;
+  if (ina_read16(REG_BUS, raw)) {          // transient bus error: keep last EMA
+    float mv = raw * 1.25f;
+    if (mv >= 1000.0f) {                   // VBUS unwired/floating — don't report garbage
+      current_mv = mv;
+      if (gauge_tick) s_mv_ema = (s_mv_ema < 0.0f) ? mv : (0.8f * s_mv_ema + 0.2f * mv);
+      have_mv = true;
+    }
+  }
+
 #if BATT_SHUNT_MICROOHM > 0
+  bool have_ma = false;
+  float current_ma = 0.0f;
+  uint16_t sraw = 0;
+  if (ina_read16(REG_SHUNT, sraw)) {
+    // 2.5 uV/LSB across the shunt; I = V/R. Signed register; BATT_CURRENT_SIGN
+    // maps the as-built sense orientation onto "+ = discharging" (§6.1).
+    float uv = (int16_t)sraw * 2.5f;
+    float ma = (float)BATT_CURRENT_SIGN * uv * 1000.0f / (float)BATT_SHUNT_MICROOHM;
+    current_ma = ma;
+    have_ma = true;
+    if (gauge_tick) s_ma_ema = 0.8f * s_ma_ema + 0.2f * ma;
+  }
+
+  // ---- SOC gauge (1 Hz tick) ----
+  const uint32_t now = millis();
+  if (gauge_tick) update_gauge(now, have_mv);
+
   // Host-asserted charging state (chg_assert): the OPERATOR says the cable is
   // on/off — the escape hatch for the states this gauge cannot see (a finished
   // supply at ~0 mA on a full pack is electrically identical to unplugged;
@@ -310,16 +331,20 @@ void battery_tick() {
   const bool charge_assert_req = s_chg_assert_req;
   const bool want = s_chg_assert_on;
   s_chg_assert_req = false;
+  const bool wheels_idle = !g_ctx.wheels.dl && !g_ctx.wheels.dr &&
+      fabsf(g_ctx.odom.ang) < 0.02f && fabsf(g_ctx.odom.lin) < 0.01f;
   UNLOCK_STATE();
+  if (now - s_last_sample_ms > BATT_CHARGE_MAX_GAP_MS) reset_evidence();
+  s_last_sample_ms = now;
   if (charge_assert_req) {
     if (want != s_charging) {
       // Use this tick's readings: the display EMA retains pre-unplug charging
       // current for seconds. Missing readings must never validate an unlock.
-      if (!want && (!have_ma || !have_mv ||
-                    current_ma <= -(float)BATT_CHARGE_DETECT_MA ||
+      if (!want && (!fresh || !have_ma || !have_mv || !wheels_idle ||
+                    current_ma < 0.0f ||
                     current_mv >= (float)BATT_CHARGE_DETECT_MV)) {
         emit_log("warn", "battery: unplug assertion refused - charger evidence "
-                         "or missing battery sample; keeping drive locked");
+                         "or moving/missing sample; keeping drive locked");
       } else {
         s_charging = want;
         if (!want) {
@@ -328,7 +353,7 @@ void battery_tick() {
           s_mv_ema = current_mv;
           s_ma_ema = current_ma;
         }
-        s_chg_ticks = 0;
+        reset_evidence();
         s_wind_reset = true;
         s_prefs.putBool("chg", s_charging);
         emit_event_kv("charging", "state", s_charging ? "on" : "off");
@@ -339,43 +364,38 @@ void battery_tick() {
     }
   }
 
-  // Fresh samples drive the interlock; the display/SOC EMA must not add an
-  // unplug delay or re-latch from pre-unplug history. Owner calibration (Oct 1):
-  // plugged taper ~10 mA; unplugged electronics draw 1-3 A even while asleep.
-  // Three consecutive >=500 mA discharge samples release. This is a load-based
-  // inference, not cable sensing: an undersupplying connected charger can also
-  // produce discharge. Keep definite charger voltage and missing samples locked.
-  const bool charger_voltage_enter = have_mv && current_mv >= (float)BATT_CHARGE_DETECT_MV;
-  const bool discharge_proof = have_ma && have_mv && !charger_voltage_enter &&
-      current_ma >= (float)BATT_CHARGE_EXIT_DISCHARGE_MA;
-  const bool chg_now = s_charging
-      ? !discharge_proof
-      : (charger_voltage_enter || (have_ma && current_ma <= -(float)BATT_CHARGE_DETECT_MA));
-  if (chg_now != s_charging) {
-    s_chg_ticks++;
-    const int need = s_charging ? BATT_CHARGE_EXIT_TICKS : BATT_CHARGE_ENTER_TICKS;
-    if (s_chg_ticks >= need) {
-      s_charging = chg_now;
-      if (!s_charging) {
-        s_mv_ema = current_mv;
-        s_ma_ema = current_ma;
-      }
-      s_chg_ticks = 0;
-      s_wind_reset = true;
-      s_prefs.putBool("chg", s_charging);   // latch survives reboot (wear-safe:
-                                            // writes only on plug/unplug edges)
-      emit_event_kv("charging", "state", s_charging ? "on" : "off");
-      emit_log("info", s_charging
-               ? "battery: charger detected - drive locked out"
-               : "battery: charger disconnected - drive released");
+  // Charge flow or charger voltage can independently lock. Release requires
+  // both readings, no wheel load and continuous net discharge. Even one
+  // near-zero or inflow sample cancels both release timers.
+  const bool high = have_mv && current_mv >= BATT_CHARGE_DETECT_MV;
+  const bool inflow = have_ma && current_ma <= -BATT_CHARGE_DETECT_MA;
+  const bool discharge = s_charging && fresh && wheels_idle && have_mv && !high &&
+      have_ma && current_ma >= BATT_CHARGE_EXIT_DISCHARGE_MA;
+  const bool enter = s_enter.held(!s_charging && (high || inflow), now, BATT_CHARGE_ENTER_MS);
+  const bool sustained = s_discharge.held(discharge, now, BATT_CHARGE_MARGINAL_MS);
+  const bool strong = s_strong.held(discharge && current_ma >= BATT_CHARGE_STRONG_MA,
+                                    now, BATT_CHARGE_STRONG_MS);
+  if (enter || sustained || strong) {
+    s_charging = enter;
+    if (!enter) {
+      s_mv_ema = current_mv;
+      s_ma_ema = current_ma;
     }
-  } else {
-    s_chg_ticks = 0;
+    reset_evidence();
+    s_wind_reset = true;
+    s_prefs.putBool("chg", s_charging);
+    emit_event_kv("charging", "state", s_charging ? "on" : "off");
+    char buf[128];
+    snprintf(buf, sizeof(buf), "battery: %s (raw %.0f mV, %.0f mA, %s)",
+             enter ? "charger detected - drive locked out" : "charger disconnected - drive released",
+             current_mv, have_ma ? current_ma : NAN,
+             enter ? (inflow ? "inflow" : "voltage") : (strong ? "strong" : "sustained"));
+    emit_log("info", buf);
   }
 #endif
 
   LOCK_STATE();
-  if (have_mv) g_ctx.batt_mv = (int16_t)(s_mv_ema + 0.5f);
+  if (have_mv && s_mv_ema >= 0) g_ctx.batt_mv = (int16_t)(s_mv_ema + 0.5f);
 #if BATT_SHUNT_MICROOHM > 0
   g_ctx.batt_ma = (int16_t)s_ma_ema;
   g_ctx.charging = s_charging;
@@ -392,7 +412,7 @@ void battery_tick() {
     s_wind_reset = false;
     s_wind_saved = 0.0f;
     s_prefs.putFloat("cwind", 0.0f);
-  } else if (s_charging && wind_at_rest && fabsf(wind - s_wind_saved) >= WIND_SAVE_DEG) {
+  } else if (gauge_tick && s_charging && wind_at_rest && fabsf(wind - s_wind_saved) >= WIND_SAVE_DEG) {
     s_wind_saved = wind;
     s_prefs.putFloat("cwind", wind);
   }

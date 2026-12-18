@@ -64,9 +64,9 @@ static void sensorTask(void*) {
     hal_read_tof(t);                      // stub: all clear
     LOCK_STATE(); g_ctx.tof = t; UNLOCK_STATE();
     imu_tick(0.02f);                      // LSM6DS3 attitude @ 50 Hz (no-op if absent)
-    if (++batt_div >= 50) {               // 1 Hz is plenty for a 20Ah pack
-      batt_div = 0;
-      battery_tick();
+    if (++batt_div % 5 == 0) {            // 10 Hz interlock, 1 Hz display and SOC
+      battery_tick(batt_div == 50);
+      if (batt_div == 50) batt_div = 0;
     }
     if (++env_div >= 100) {               // room climate: 0.5 Hz is generous
       env_div = 0;

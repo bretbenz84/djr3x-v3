@@ -535,7 +535,7 @@
 // still turns in place, since a spin cannot pull the cord; since 2026-12-06 so does the
 // Mac's finite `turn` (Rex's own "turn to face me"). Finite moves and the gamepad (stick
 // and D-pad) stay fully locked. Cable state is inferred as
-// described below. Debounced on the 1 Hz battery tick; both edges emit a "charging" event.
+// described below. Debounced on fresh 10 Hz conversions; both edges emit a "charging" event.
 #define CHARGER_SPIN_MAX_LIN_MS  0.0001f   // a `drive` this close to zero linear is a pure spin
 // How far that spin may wind the cord (owner, 2026-12-06: "turn 270 degrees max while
 // plugged in"): the net turn since the latch came on stays within this either way of the
@@ -544,14 +544,16 @@
 #define BATT_CHARGE_DETECT_MA    250   // sustained charge current at/above this = on charger
 #define BATT_CHARGE_DETECT_MV  14000   // ENTER: charger holds ~14.2V (clearly above rest)
 // Owner-reported Oct 1 operating range: ~0.01 A at plugged-in taper, 1-3 A
-// discharge unplugged/asleep, more when awake. Use a 0.5 A discharge threshold
-// for three fresh 1 Hz samples, replacing the 90 s / 0.1 A rule. Near-zero
-// current does not release an existing lock. Missing samples reset the count;
-// >=14 V still blocks release, but the old 13.6 V surface-charge floor is absent.
-// Limitation: a connected charger outdrawn by the load can mimic an unplug.
-#define BATT_CHARGE_ENTER_TICKS    3
+// discharge unplugged/asleep. Require at least the old two seconds between
+// first and last strong sample. Marginal discharge needs longer. A sustained
+// load outdrawing a connected supply can still mimic cable removal.
+#define BATT_CHARGE_ENTER_MS 200
 #define BATT_CHARGE_EXIT_DISCHARGE_MA 500
-#define BATT_CHARGE_EXIT_TICKS     3
+#define BATT_CHARGE_STRONG_MA 800
+#define BATT_CHARGE_STRONG_MS 2000
+#define BATT_CHARGE_MARGINAL_MS 6000
+#define BATT_CHARGE_MAX_GAP_MS 200
+
 
 // ---- Speed-adaptive zone envelope (safety.cpp zones + control.cpp taper) ----
 // The front/rear pairs are angled ±22.5° off the travel axis, so at RANGE they see

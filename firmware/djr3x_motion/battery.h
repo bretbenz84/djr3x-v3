@@ -20,9 +20,9 @@
 // Call once from setup() after tof_init() (shares Wire).
 void battery_init();
 
-// Call ~1 Hz from sensorTask. Updates g_ctx.batt_mv (and g_ctx.batt_ma when a
+// Call ~10 Hz (gauge_tick once a second) from sensorTask. Updates g_ctx.batt_mv (and g_ctx.batt_ma when a
 // real shunt is configured) under the state lock.
-void battery_tick();
+void battery_tick(bool gauge_tick);
 
 // True when an INA226 answered the probe at boot.
 bool battery_present();
@@ -51,5 +51,5 @@ void battery_request_set_soc(float pct);
 // at ~0 mA on a full pack reads identical to unplugged). Locking is always
 // applied; unlocking requires fresh current/voltage samples without definite
 // charge current or charger voltage. Also used by the L1+R1 gamepad shortcut.
-// Applied by the next 1 Hz battery_tick, persisted like the detected latch.
+// Applied by the next 10 Hz battery_tick, persisted like the detected latch.
 void battery_request_charge_assert(bool on);

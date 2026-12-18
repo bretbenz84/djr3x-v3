@@ -63,14 +63,49 @@ class OperatorToolsTests(unittest.TestCase):
         for name in ('startup_chime', 'droid_gaining_electric', 'droid_losing_electric'):
             self.assertTrue((ROOT / 'assets/audio/operator' / (name + '.wav')).is_file())
 
-    def test_battery_menu_sends_the_mouth_meter_again_when_its_rows_change(self):
-        # LED firmware 0.4.0: the charging mouth is a ten-row meter, one row for each 10 %.
+    def battery_menu(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location('rex_battery_menubar_check',
                                                       TOOLS / 'tools' / 'rex_battery_menubar.py')
         menu = importlib.util.module_from_spec(spec)
         with patch('logging.basicConfig'):
             spec.loader.exec_module(menu)
+        return menu
+
+    def test_charger_cues_follow_stable_firmware_changes_only(self):
+        import json
+        menu = self.battery_menu()
+        cues = []
+        menu._play_charger_cue = cues.append
+        menu._publish_battery = lambda *args: None
+
+        def frame(at, locked, mv=13400):
+            with patch.object(menu.time, "monotonic", return_value=at):
+                menu._handle_line(json.dumps(dict(type="telemetry", charging=locked,
+                                                  batt_mv=mv, batt_ma=10)).encode())
+
+        frame(0, True)
+        for n in range(1, 7):
+            frame(n / 2, False, 14200 if n % 2 else 13400)
+        self.assertTrue(menu._snap["charging"])
+        frame(3.5, True)
+        self.assertEqual(cues, [])
+        for n in range(8, 16):
+            frame(n / 2, False)
+        self.assertEqual(cues, [False])
+        frame(8, False, 14100)
+        frame(8.5, False, 13900)
+        frame(9, True)
+        frame(9.5, True)
+        frame(10, False)
+        frame(14, False)  # missing frames cannot complete a cue
+        menu._charger.reset()
+        frame(14.5, True)
+        self.assertEqual(cues, [False, True])
+
+    def test_battery_menu_sends_the_mouth_meter_again_when_its_rows_change(self):
+        # LED firmware 0.4.0: the charging mouth is a ten-row meter, one row for each 10 %.
+        menu = self.battery_menu()
         sent = []
         menu._send_led_command = lambda cmd: sent.append(cmd) or True
         for soc, charging in ((81, True), (85, True), (90, True), (91, True), (91, False)):

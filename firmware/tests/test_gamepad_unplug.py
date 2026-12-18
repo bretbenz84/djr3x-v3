@@ -31,15 +31,16 @@ static SerialMock Serial;
 struct WireMock {
   int reg=0, writes=0, byte=0, value=0;
   float mv=13400, ma=150;
-  bool current_ok=true, voltage_ok=true;
+  bool present=true, ready=true, current_ok=true, voltage_ok=true;
   void beginTransmission(int) { writes=0; }
   void write(int v) { if (!writes++) reg=v; }
   int endTransmission(bool=true) { return 0; }
   int requestFrom(int, int) {
     byte=0;
+    if (!present) return 0;
     if (reg==1 && !current_ok) return 0;
     if (reg==2 && !voltage_ok) return 0;
-    value = reg==0xfe ? 0x5449 : reg==2 ? int(mv/1.25f) :
+    value = reg==6 ? (ready ? 8 : 0) : reg==0xfe ? 0x5449 : reg==2 ? int(mv/1.25f) :
         int(ma*BATT_SHUNT_MICROOHM/(BATT_CURRENT_SIGN*2500.0f));
     return 2;
   }
@@ -65,8 +66,9 @@ struct Preferences {
 #define LOCK_STATE() do {} while (0)
 #define UNLOCK_STATE() do {} while (0)
 inline float clampf(float x,float a,float b) { return x<a?a:x>b?b:x; }
-struct Odom { float ang=0; };
-struct Context { bool charging=false; int batt_mv=-1,batt_ma=0,batt_soc=-1; float charger_wind_deg=0; Odom odom; };
+struct Odom { float ang=0,lin=0; };
+struct Wheels { int dl=0,dr=0; };
+struct Context { bool charging=false; int batt_mv=-1,batt_ma=0,batt_soc=-1; float charger_wind_deg=0; Odom odom; Wheels wheels; };
 static Context g_ctx;
 ''')
             (work / "pins.h").write_text("")
@@ -79,7 +81,8 @@ inline void emit_event_kv(const char*,const char*,const char*) {}
 #include <cassert>
 #include "battery.cpp"
 #include "gamepad_unplug.h"
-void tick(int n=1) { while(n--) { clock_ms+=1000; battery_tick(); } }
+void sample(int n=1) { while(n--) { clock_ms+=100; battery_tick(clock_ms%1000==0); } }
+void tick(int n=1) { sample(n*10); }
 void lock() { battery_request_charge_assert(true); tick(); assert(g_ctx.charging); }
 int main() {
   GamepadUnplugHold h;
@@ -99,7 +102,12 @@ int main() {
   assert(!h.step(true,true,0xffffff00u));
   assert(h.step(true,true,0x6d0u)); // unsigned clock wrap
 
+  Wire.present=false;
   battery_init();
+  assert(g_ctx.charging && !battery_present()); // missing probe retains NVS lock
+  Wire.present=true;
+  battery_init();
+  assert(battery_present());
   assert(g_ctx.charging); // persisted charger latch survives reboot
   assert(g_ctx.charger_wind_deg == 135.0f); // and so does how far the cord is wound
   Wire.ma=-1000; Wire.mv=14200; tick(30);
@@ -133,30 +141,52 @@ int main() {
   Wire.ma=10; tick(120); assert(g_ctx.charging);
   Wire.ma=450; tick(120); assert(g_ctx.charging);
   Wire.ma=-7000; Wire.mv=14200; tick(30); assert(g_ctx.charging);
-  // An unplug at 1 A clears in three fresh samples despite the old charge EMA.
-  Wire.ma=1000; Wire.mv=13610;
-  tick(2); assert(g_ctx.charging);
-  tick(); assert(!g_ctx.charging);
-  tick(10); assert(!g_ctx.charging); // no stale EMA re-latch; surface charge OK
+  // Repeated bursts spanning the old 1 Hz sample instants, but taper
+  // in between. Keep both the lock and cord angle.
+  g_ctx.charger_wind_deg = 180;
+  Wire.mv=13610;
+  for(int i=0;i<10;i++) {
+    Wire.ma=2500; sample(9); Wire.ma=10; sample();
+    assert(g_ctx.charging && g_ctx.charger_wind_deg==180);
+  }
+  Wire.ma=3000; g_ctx.wheels.dr=30; tick(7); assert(g_ctx.charging);
+  g_ctx.wheels.dr=0; g_ctx.odom.ang=.3f; tick(7); assert(g_ctx.charging);
+  g_ctx.odom.ang=0;
+  sample(20); assert(g_ctx.charging);
+  Wire.current_ok=false; sample(); Wire.current_ok=true;
+  sample(20); assert(g_ctx.charging);
+  Wire.voltage_ok=false; sample(); Wire.voltage_ok=true;
+  sample(20); assert(g_ctx.charging);
+  Wire.ready=false; battery_request_charge_assert(false); sample(); Wire.ready=true;
+  sample(20); assert(g_ctx.charging);
+  clock_ms+=1000; sample(20); assert(g_ctx.charging);
+  Wire.ma=-20; battery_request_charge_assert(false); sample(); assert(g_ctx.charging);
+  Wire.ma=1000; sample(20); assert(g_ctx.charging);
+  sample(); assert(!g_ctx.charging && g_ctx.batt_mv==13610 && g_ctx.batt_ma==1000);
+  tick(10); assert(!g_ctx.charging);
 
-  lock(); Wire.ma=3000;
-  tick(); assert(g_ctx.charging); // lock() already supplied first discharge tick
-  Wire.current_ok=false; tick(); assert(g_ctx.charging);
-  Wire.current_ok=true; tick(2); assert(g_ctx.charging);
-  Wire.voltage_ok=false; tick(); assert(g_ctx.charging);
-  Wire.voltage_ok=true; tick(2); assert(g_ctx.charging);
-  Wire.ma=10; tick(); assert(g_ctx.charging); // taper resets consecutive proof
-  Wire.ma=3000; tick(2); assert(g_ctx.charging);
-  tick(); assert(!g_ctx.charging);
-
-  // Replugging locks promptly even while the old display EMA is discharging.
+  // Current alone locks. Marginal discharge needs six continuous seconds.
   Wire.ma=-1000; Wire.mv=13400;
-  tick(2); assert(!g_ctx.charging);
-  tick(); assert(g_ctx.charging);
-  Wire.ma=3000; Wire.mv=14200; tick(10);
-  assert(g_ctx.charging); // clear charger voltage vetoes automatic discharge release
+  sample(2); assert(!g_ctx.charging);
+  sample(); assert(g_ctx.charging);
+  Wire.ma=600; sample(60); assert(g_ctx.charging);
+  sample(); assert(!g_ctx.charging);
+  Wire.ma=3000; Wire.mv=14200; sample(3); assert(g_ctx.charging);
+  tick(10); assert(g_ctx.charging);
   Wire.mv=13610; tick(2); assert(g_ctx.charging);
-  tick(); assert(!g_ctx.charging);
+  sample(); assert(!g_ctx.charging);
+  // Timer wrap during sustained proof cannot unlock early or strand the lock.
+  Wire.ma=10; lock();
+  clock_ms=0xfffffc18u;
+  Wire.ma=3000; sample(20); assert(g_ctx.charging);
+  sample(); assert(!g_ctx.charging);
+  clock_ms=1000000; tick();
+  // Fast interlock polling must not accelerate the SOC ledger.
+  battery_request_set_soc(50); tick();
+  assert(g_ctx.batt_soc==50);
+  float start=s_soc_mah;
+  tick(60);
+  assert(fabsf(start-s_soc_mah-50.0f)<0.2f);
 
 }
 ''')
