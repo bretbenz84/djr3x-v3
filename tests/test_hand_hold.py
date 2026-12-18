@@ -675,10 +675,42 @@ class HandConversationTests(MemoryFixture):
         self.assertIn('hand_take', receipt['content'])
         self.assertEqual(port.pose[15], dict(HAND_PARK)[15])
 
+    def test_unknown_rear_left_never_becomes_an_obstacle_or_an_all_clear(self):
+        robot, clock, port = self.robot()
+        robot.owner.kept_arms = frozenset({'poker'})
+        robot.arm_space = lambda: dict(CLEAR, rear_left_m=None)
+        session = self.scripted(ToolCall('try', 'set_robot_pose', {'poses': ['poker_out', 'tilt_left'],
+                                'look_after': None, 'say_before': None, 'text': 'Fully extended.'}), robot)
+        result = session.process_turn(Capture('0', 'session', bytes(1024), 98, 99, 99.6),
+                                      Transcript('Extend the poker arm and tilt your head.', -.01, True), session.revision)
+        self.assertEqual(result.completed_text, ["I can't get a reading behind me on the left, so I'm keeping that arm close."])
+        self.assertEqual(session.brain.snapshots[-1].context['robot_pose_state']['poker_rear_left'], 'no_reading')
+        self.assertEqual(robot.owner.kept_arms, {'poker'})
+        for channel in (12, 13):
+            lo, hi = POKER_NEAR_OBSTACLE[channel]
+            self.assertLessEqual(lo, port.pose[channel])
+            self.assertLessEqual(port.pose[channel], hi)
+        poses = [r for r in self.state.trace.rows if r['event'] == 'robot_pose_result']
+        self.assertEqual(poses[0]['reason'], 'PokerArmReadingUnavailable')
+        self.assertEqual(poses[1]['pose'], 'tilt_left')
+        from r3x.actions import how_it_went
+        action = self.state.actions.recent[-1]
+        self.assertEqual(action['motion']['status'], 'partial')
+        self.assertIn('no rear-left reading', how_it_went(action))
+
+    def test_one_clear_reading_does_not_release_the_poker_arm_or_blame_a_blockage(self):
+        robot, clock, port = self.robot()
+        robot.owner.kept_arms = frozenset({'poker'})
+        robot.arm_space = lambda: dict(CLEAR, rear_left_m=.52)
+        receipt = robot.execute_pose('poker_out', Cancellation(), 'waiting')
+        self.assertEqual(receipt.reason, 'PokerArmWaitingForClearance')
+        self.assertEqual(robot.owner.kept_arms, {'poker'})
+
     def test_a_kept_poker_arm_says_why_once(self):
         # Run 6549d643 (owner, November 21): "I couldn't complete that movement.", then "a mystery".
         robot, clock, port = self.robot()
         robot.owner.kept_arms = frozenset({'poker'})
+        robot.arm_space = lambda: dict(CLEAR, rear_left_m=.4)
         session = self.scripted(ToolCall('down', 'set_robot_pose', {'poses': ['poker_down'], 'look_after': None,
                                                                     'say_before': None, 'text': 'Poker down.'}), robot)
         result = session.process_turn(Capture('0', 'session', bytes(1024), 98, 99, 99.6),

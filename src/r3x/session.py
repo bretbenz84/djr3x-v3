@@ -159,6 +159,11 @@ POSE_REFUSALS = {
         'Nothing moved: your poker arm stays folded while your rear-left sensor reads something within 0.5 m. It '
         'comes out by itself once that sensor has read clear for two seconds. Say so once; it is not a fault.'),
     # Owner, November 24: beside an obstacle the poker elbow and forearm come out a little instead of not at all.
+    'PokerArmReadingUnavailable': ("I can't get a reading behind me on the left, so I'm keeping that arm close.",
+        'Your rear-left range reading is unavailable. The poker arm is limited. You do not know whether '
+        'anything is there. It can come out once you have two seconds of clear readings.'),
+    'PokerArmWaitingForClearance': ("I'm waiting for a steady clear reading before I reach any farther.",
+        'The latest rear-left reading is clear. The poker arm is still limited until cleared for release.'),
     'PokerArmLimitedByObstacle': ("Something's close behind me on my left, so that's as far as that arm goes.",
         'It moved only part of the way: while your rear-left sensor reads something within 0.5 m the poker arm '
         'comes out just a little and its swing stays put. It goes the rest of the way by itself once that sensor '
@@ -360,6 +365,7 @@ class Session:
         self.photo_push = None    # push.Push to the owner's phone, for send_photo (November 26); None: not offered.
         self.revision = 0
         self.history = TurnHistory()
+        self._motion_openers = []   # Last three generic acknowledgments actually heard this visit.
         self._lock = threading.RLock()
         self._experiences_offered = None   # The experiences part of the latest request (experience.py).
         self._processing = threading.Lock()
@@ -1889,6 +1895,16 @@ class Session:
         driving = [False]   # A drive plan is running: the private-memory guard waits for speech.
         calls = []
         streamed = {}   # call_id -> reply-tool text already queued for speech while it streamed.
+        motion_words = None
+        def before_motion(phrase):
+            nonlocal motion_words
+            if opportunity:
+                return phrase
+            from .tool_text import motion_opening
+            words, key = motion_opening(phrase, self._motion_openers)
+            if key:
+                motion_words = (words, key)
+            return words
         streamed_phrases = {}   # call_id -> how many phrases of that text were queued.
         fortunes = set()   # call_ids of tell_fortune, run as animate_lights: their line is the fortune teller's voice.
         phrases = None
@@ -2103,6 +2119,7 @@ class Session:
                                           'after them; you said it back word for word. That request is done.'},
                                          {'role': 'assistant', 'content': ' '.join(delivery.completed_text)}))
                     return delivery
+            pet_prompt = None
             if opportunity:
                 import json
                 last_reply = next((m['content'] for m in reversed(self.history_messages())
@@ -2119,6 +2136,14 @@ class Session:
                 if opportunity.kind=='pet_arrival': evidence['pet']=context['pet_arrival']
                 if not planning_only and sentry_kind: self.history.append({'role':'developer','content':
                     str((sentry_reply or {}).get('note') or 'Sentry mode.')+' Observation: '+json.dumps(evidence)})
+                elif not planning_only and opportunity.kind == 'pet_arrival':
+                    # Keep this instruction and its target off later human turns, even if
+                    # the comparison fails. Only the entrance Rex actually speaks persists.
+                    pet_prompt = {'role': 'developer', 'content':
+                        'A standing pet entrance may be due. Check quietly with inspect_visual_memory (intent look, '
+                        'that target and saved pet references), or remain_silent if it would interrupt. A detector '
+                        'label cannot identify the animal. No spoken lead-in or identity question. Observation: '
+                        + json.dumps(evidence)}
                 elif not planning_only: self.history.append({'role':'developer','content':
                     ('Startup greeting: a stable person is visible and no human has spoken in this run. '
                      'Greet them now. A restart is not a first meeting. '
@@ -2131,10 +2156,6 @@ class Session:
                     'Someone just came into view. Greet them now, briefly, without resuming an old reply. '
                     + familiar_hello(context, self._familiar(context))
                      if opportunity.kind=='visual_arrival' else
-                    'A standing pet entrance may be due. Check quietly with inspect_visual_memory (intent look, '
-                    'that target and saved pet references), or remain_silent if it would interrupt. A detector '
-                    'label cannot identify the animal. No spoken lead-in or identity question.'
-                     if opportunity.kind=='pet_arrival' else
                     'Proactive opportunity; nobody spoke. The previous exchange was already processed. '
                     'There is no new human reply; do not answer the earlier utterance again. '
                     'Continue the next grounded step of the private agency plan; do not repeat the previous answer. ')+'Observation: '+json.dumps(evidence)})
@@ -2238,8 +2259,10 @@ class Session:
                         self.output.robot.idle.mode()) if hasattr(getattr(self.output.robot, 'idle', None), 'mode') else None), 'held_parts':
                     [name for name,channels in HELD_PARTS if held.intersection(channels)],
                     'arms_held_until_told': bool(getattr(owner,'hold_until_released',False)),
-                    # October 11: tucked after a drive because something is within reach.
-                    'arms_tucked_for_obstacle': sorted(getattr(owner,'kept_arms',()))}
+                    'arms_tucked_for_clearance': sorted(getattr(owner,'kept_arms',()))}
+                if 'poker' in context['robot_pose_state']['arms_tucked_for_clearance']:
+                    check = getattr(self.output.robot, 'poker_clearance', None)
+                    context['robot_pose_state']['poker_rear_left'] = check() if check else 'no_reading'
                 hand = {
                     # Owner, November 20: holding something light, like a card.
                     'taking': 'reaching out open and turning to look at it; nothing is in it yet',
@@ -2629,6 +2652,8 @@ class Session:
                     context['recent_laughter'] = summary
                     ((context.get('right_now') or {}).get('conversation') or {}).pop('own_it', None)
             messages, shown = self.history_messages(), context
+            if pet_prompt:
+                messages = (*messages, pet_prompt)
             if context.get('jeopardy'):
                 # A game turn sees the game and the turn only: no goals, memories or jokes (owner, October 26).
                 from .jeopardy import request_view
@@ -2682,6 +2707,9 @@ class Session:
                             first_output_at = self.trace.clock()
                         if isinstance(delta, ToolText):
                             if request.stream_tool_text and not request.continuation:
+                                # A completed empty field is a stream event, with no words to finish.
+                                if delta.call_id not in streamed and not delta.text.strip():
+                                    continue
                                 if first_token_at is None:
                                     first_token_at = self.trace.clock()
                                     self.trace.emit("model_first_text", turn_id=turn_id, streamed_from=delta.name)
@@ -2693,6 +2721,8 @@ class Session:
                                     tail = splitter.finish()
                                     ready = [*ready, tail] if tail else ready
                                 for phrase in ready:
+                                    if delta.name in {'set_robot_pose', 'drive_base'} and delta.call_id not in streamed_phrases:
+                                        phrase = before_motion(phrase)
                                     streamed_phrases[delta.call_id] = streamed_phrases.get(delta.call_id, 0) + 1
                                     put_phrase(phrases, phrase, cancel)
                             continue
@@ -3385,7 +3415,7 @@ class Session:
                         if result.outcome=='ok':
                             from .output import ROLLING_WORDS, plain_text
                             if args['say_before'] and not heard_early:
-                                speak(args['say_before'])
+                                speak(before_motion(args['say_before']))
                             # Owner, October 24: he talks while he rolls. say_while starts once the
                             # wheels do; one too long for that is said first and the wheels wait.
                             rolling_line = args.get('say_while')
@@ -3571,7 +3601,7 @@ class Session:
                         if call.call_id in streamed:
                             heard = streamed_phrases.get(call.call_id, 0) - 1
                         else:
-                            put_phrase(phrases,call.arguments['say_before'],cancel)
+                            put_phrase(phrases,before_motion(call.arguments['say_before']),cancel)
                         # The hand moves while he says it (owner, November 20, run fe1d4fea: Bret stood holding
                         # the book out while "Got it." played before the fingers closed).
                         from .servo_poses import HAND_STEPS, TOAST_STEPS
@@ -3584,6 +3614,7 @@ class Session:
                                 raise ProviderFailure('OutputWorkerStopped')
                             time.sleep(.02)
                     moved, last_at, refusal = True, self.trace.clock(), None
+                    poker_limit = None
                     changed_channels = set()
                     look_question = call.arguments.get('look_after')
                     steps = pose if isinstance(pose, tuple) else (pose,)
@@ -3639,6 +3670,9 @@ class Session:
                             self.history.append({'role':'developer','content':'Robot pose controller receipt: '+json.dumps(shown)})
                             moved, last_at = receipt.status == 'pulses_reached', receipt.at
                             refusal = receipt.reason
+                            if refusal in {'PokerArmLimitedByObstacle', 'PokerArmReadingUnavailable',
+                                           'PokerArmWaitingForClearance'}:
+                                poker_limit = refusal
                             changed_channels.update(receipt.changed_channels)
                             if moved and step == 'visor_down':
                                 went_dark[0] = True
@@ -3666,17 +3700,23 @@ class Session:
                         if index == capture_at:
                             look_data, look_images = capture_look(last_at)
                     with self._lock:
-                        self.state.actions.motion_observed({'status':'pulses_reached' if moved else 'failed',
+                        # Pulses for the limited pose can arrive even though the requested
+                        # extension never happened. Remember the outcome of the request.
+                        reason = poker_limit if moved else refusal
+                        self.state.actions.motion_observed({
+                            'status': 'failed' if not moved else 'partial' if poker_limit else 'pulses_reached',
                             'stage':'complete','medium':'controller','changed_channels':sorted(changed_channels),
-                            # Why it did not happen, for his record of the move (actions.WHY_NOT puts it in words).
-                            **({'reason':refusal} if refusal and not moved else {})})
+                            **({'reason': reason} if reason else {})})
                     if not moved:
                         if opportunity:
                             delivery.status,delivery.medium='suppressed','none'
                         else:
                             put_phrase(phrases,(pose_refusal(refusal) or ("I couldn't complete that movement.",))[0],cancel)
-                    elif refusal == 'PokerArmLimitedByObstacle' and not opportunity:
-                        put_phrase(phrases, pose_refusal(refusal)[0], cancel)   # Not the full pose its text claims.
+                    elif poker_limit:
+                        if not opportunity:
+                            put_phrase(phrases, pose_refusal(poker_limit)[0], cancel)
+                        elif not call.arguments.get('say_before'):
+                            delivery.status, delivery.medium = 'suppressed', 'none'
                     elif 'hand_take' in steps:
                         # Owner, November 20: holding it out, he says "Okay, ready." and nothing more. The three
                         # seconds count from when the arm got there (owner, November 21), not from this line.
@@ -4350,6 +4390,8 @@ class Session:
                             if (self.revision == submitted_revision and not cancel.event.is_set()
                                     and self.state.can_laugh()):
                                 self.state.laughter.arm(laugh_choice, turn_id, self.revision, delivery.completed_at)
+                if motion_words and motion_words[0] in delivery.completed_text:
+                    self._motion_openers = [*self._motion_openers[-2:], motion_words[1]]
                 if self.state and delivery.completed_text:
                     # What was actually heard, for the conversation clock in the picture of the present.
                     heard = ' '.join(delivery.completed_text)

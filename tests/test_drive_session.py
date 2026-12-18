@@ -170,6 +170,17 @@ class DriveSessionTests(MemoryFixture):
         notes = [m['content'] for m in self.session.history.messages() if m.get('role') == 'developer']
         self.assertTrue(any(n.startswith('Drive controller receipt') and '"completed"' in n for n in notes))
 
+    def test_repeated_drive_acknowledgment_varies_without_another_call(self):
+        self.setup_drive(drive_call(step('move', meters=.25), text='On it.'))
+        first = self.turn()
+        self.brain.call = drive_call(step('move', meters=.25), text='On it.')
+        second = self.turn()
+        self.assertEqual(first.completed_text, ['On it.'])
+        self.assertEqual(len(second.completed_text), 1)
+        self.assertNotEqual(first.completed_text, second.completed_text)
+        self.assertEqual(len(self.brain.snapshots), 2)
+        self.assertAlmostEqual(self.fake.x, .5, places=2)
+
     def test_after_motion_text_waits_for_completion_or_the_model_explains_the_receipt(self):
         self.setup_drive(drive_call(step('move', meters=1.), text='Here I am!', speak='after_motion'),
                          followup='Something stopped me after a few inches.')

@@ -56,17 +56,22 @@ def run(session,call,snapshot,generate,cancel):
         session.history.append({'role':'developer','content':'Photographic memory executor result: '+json.dumps(result)})
         if result['outcome']=='ok':return call.arguments['text']
         return None,result
-    validate(call.name,call.arguments)
     entrance = snapshot.context.get('trigger') == 'pet_arrival'
-    if entrance and (call.name != 'inspect_visual_memory' or call.arguments['intent'] != 'look'
-                     or call.arguments.get('direction') not in (None, 'current')):
-        return None
     if call.name!='inspect_visual_memory':
+        if entrance:
+            return None
+        validate(call.name,call.arguments)
         reply=apply(call,snapshot.context)
         if not isinstance(reply,tuple):return reply
         data=reply[1];images=();ctx={**snapshot.context,**context(state),'photo_inspection_failed':True}
     else:
         try:
+            # Invalid inspection arguments follow the same path as a failed look.
+            # A person gets an answer, an unsolicited entrance quietly passes.
+            validate(call.name,call.arguments)
+            if entrance and (call.arguments['intent'] != 'look'
+                             or call.arguments.get('direction') not in (None, 'current')):
+                return None
             if not state.objects:raise ValueError('ObjectCameraUnavailable')
             teaching=call.arguments['intent']=='teach'
             direction=call.arguments.get('direction') or 'current'

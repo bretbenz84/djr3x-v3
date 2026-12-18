@@ -530,11 +530,19 @@ def arm_readings(space: dict) -> dict:
             'ahead_m': space.get('front_center_m')}
 
 
+def poker_clearance(space: dict) -> str:
+    """Only the rear-left beam measures the poker arm's reach."""
+    rear = space.get('rear_left_m')
+    if rear is None:
+        return 'no_reading'
+    return 'clear' if rear >= POKER_KEEP_CLEAR_M else 'too_close'
+
+
 def arms_blocked(space: dict) -> frozenset[str]:
     """The reaching arms that must stay tucked: an obstacle within their keep-clear distance,
     or no reading to show there is none (unknown sensing keeps the arm in)."""
     blocked = set()
-    if space.get('rear_left_m') is None or space['rear_left_m'] < POKER_KEEP_CLEAR_M:
+    if poker_clearance(space) != 'clear':
         blocked.add('poker')
     ahead = throttle_room_m(space)
     if ahead is None or ahead < THROTTLE_KEEP_CLEAR_M:

@@ -1,5 +1,5 @@
 """Explicit robot lifecycle, with park before port release."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import threading
 import time
 from .adapters.maestro import open_serial
@@ -8,7 +8,7 @@ from .contracts import Cancellation, ProviderFailure
 from .providers import Capability
 from .servo_poses import (throttle_extends, ARM_HOLD, DANCE_STEPS, HAND_PARK, HAND_STEPS, HEAD, LIMITS, THROTTLE, THROTTLE_HAND, REACHING_ARMS, REST, SENTRY_ARM_OUT, SENTRY_STANCE, TELEPRESENCE_DRIVE_HEAD,
                           pose_channels, sentry_head, telepresence_targets, visor_over_eyes)
-from .servos import ServoOwner, ServoReceipt, ServoRequest, TalkingMotion
+from .servos import POKER_LIMITED, ServoOwner, ServoReceipt, ServoRequest, TalkingMotion
 from .dance import DANCE_SECONDS, Dance
 from .idle_motion import IdleMotion
 from .voice_reflex import VoiceReflex
@@ -272,6 +272,13 @@ class RobotServos:
             # movement" for a "hold this" two seconds after a let go).
             self.wait(.05)
             receipt = run()
+        if receipt.reason == POKER_LIMITED:
+            # The servo owner limits the pose for every kept arm. Only the range
+            # reading can tell us why. This explanation never releases the arm.
+            why = self.poker_clearance()
+            if why != 'too_close':
+                receipt = replace(receipt, reason='PokerArmReadingUnavailable' if why == 'no_reading'
+                                  else 'PokerArmWaitingForClearance')
         if receipt.status == 'pulses_reached':
             if not requested and name in ('tilt_left', 'tilt_right', 'tilt_straight'):
                 self.idle.expressive_tilt()
@@ -331,6 +338,13 @@ class RobotServos:
             worker.join(HAND_YIELD_S)
         finally:
             self._hand_superseded.clear()
+
+    def poker_clearance(self):
+        from .drive_space import poker_clearance
+        try:
+            return poker_clearance(self.arm_space()) if self.arm_space else 'no_reading'
+        except Exception:
+            return 'no_reading'
 
     def _reach_blocked(self, request_id, hand=False):
         """A refusal when the throttle may not reach out: its front-right space is not clear (owner, November 20).

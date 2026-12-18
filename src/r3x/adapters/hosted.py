@@ -871,11 +871,11 @@ class OpenAIBrain(HTTPProvider):
                 '"turn left/right" or "turn around" drives the base. To look somewhere and say what is there, use one set_robot_pose '
                 'with look_after instead of describing the old view; a look tool\'s direction does the same. '
                 'robot_pose_state.held_parts reports controller holds that persist across turns and speech. '
-                'robot_pose_state.arms_tucked_for_obstacle names arms kept tucked because something is within their reach; '
-                'they come out by themselves once it is clear, and a pose for them is refused until then. '
+                'robot_pose_state.arms_tucked_for_clearance names arms with limited reach until clear. '
+                'poker_rear_left no_reading means unknown space, too_close means a measured obstacle. '
                 'An explicit request to resume normal motion, stop holding a pose, or relax after a pose requires '
                 'set_robot_pose with poses ["release_poses"]. Execute the tool even when phrased as permission ("you can resume now"). '
-                'Never claim movement resumed using ordinary prose alone. Put a quick acknowledgment such as "On it" in say_before, '
+                'Never claim movement resumed using ordinary prose alone. Vary the quick acknowledgment in say_before across moves, '
                 'spoken before moving; text is spoken only after every step succeeds. '
                 'When someone starts talking, a reflex already turns your head toward them. Other physical pose requests likewise require the tool.')
         drive_context = snapshot.context.get('drive') or {}

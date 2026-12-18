@@ -802,7 +802,7 @@ class DriveBase:
         self.history = deque(maxlen=6)
         self.flinch = Flinch()
         self._arm_clear_since = {}    # Kept arm -> when its space was first seen clear.
-        self._arm_blocked_shown = frozenset()   # Kept arms last traced as blocked, with their readings.
+        self._arm_blocked_shown = None   # Arms and sensor availability, not every range fluctuation.
         self.origin = None
         self.object_tracks = None     # objects including single-frame re-detections after motion
         self.locator = None           # (description, image, cancel) -> hosted vision geometry
@@ -4269,16 +4269,19 @@ class DriveBase:
         drive decides afresh."""
         kept = getattr(self.servos, 'kept_arms', None) or frozenset()
         if not kept or self.moving.is_set():
+            self._arm_blocked_shown = None
             self._arm_clear_since.clear()
             return None
         now = self.clock() if now is None else now
         space = self.space(now)
         blocked = arms_blocked(space)
-        if self.trace and kept & blocked != self._arm_blocked_shown and kept & blocked:
+        # A missing reading becoming an actual obstacle matters even while the arm stays in.
+        shown = (kept & blocked, 'poker' in kept and space.get('rear_left_m') is None)
+        if self.trace and shown != self._arm_blocked_shown and kept & blocked:
             # Run 6549d643 (November 21): the poker arm stayed in all run and nothing said what it saw.
             self.trace.emit('arm_clearance', status='kept_blocked', arms=sorted(kept & blocked),
                             **arm_readings(space))
-        self._arm_blocked_shown = kept & blocked
+        self._arm_blocked_shown = shown
         for arm in set(self._arm_clear_since) - (kept - blocked):
             del self._arm_clear_since[arm]
         for arm in kept - blocked:

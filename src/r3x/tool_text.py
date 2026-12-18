@@ -9,6 +9,7 @@ they arrive and phrased exactly like prose. Only human-turn replies use this; th
 still carries the same text for validation and history.
 """
 import json
+import random
 import re
 
 # Tool -> the spoken field that comes first in its arguments. Reply tools stream their words; tools
@@ -21,6 +22,25 @@ STREAMED_FIELDS = {'respond_with_intent': 'text', 'respond_with_gesture': 'text'
                    'drive_base': 'say_before', 'set_robot_pose': 'say_before'}
 STREAMED_TOOLS = frozenset(STREAMED_FIELDS)
 _ESCAPES = {'"': '"', '\\': '\\', '/': '/', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t'}
+
+
+# The owner heard "On it" five times in one visit, including two longer lines.
+# Only match a generic opening in Rex's own motion tool. A specific line stays his.
+MOTION_OPENERS = ('On it', 'Okay', 'Sure', 'All right', 'You got it', 'Got it')
+_OPENING = re.compile(r'^(on it|ok(?:ay)?|sure|all right|you got it|got it)(?=$|[.!](?:$|\s)|\s*[—–])', re.I)
+
+
+def motion_opening(phrase, recent):
+    """Return the phrase and the short opening to rest if it actually plays."""
+    match = _OPENING.match(phrase)
+    if not match:
+        return phrase, None
+    word = match[0].lower()
+    key = 'okay' if word == 'ok' else word
+    if key not in recent:
+        return phrase, key
+    replacement = random.choice([w for w in MOTION_OPENERS if w.lower() not in recent])
+    return replacement + phrase[match.end():], replacement.lower()
 
 
 class TextField:

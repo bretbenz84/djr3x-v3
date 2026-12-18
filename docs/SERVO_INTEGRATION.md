@@ -6,6 +6,16 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 17 — poker arm feedback
+
+Full reach still requires two seconds of clear rear-left readings at or beyond
+0.50 m (about 20 inches). A missing reading keeps the same restricted pose.
+`arm_clearance` now reports transitions between an unavailable reading and a
+nearby obstacle even when the arm stays in. On a limited pose request the robot
+checks the latest reading to explain the limit. It cannot release the arm from
+that check. The controller receipt describes pulses only. The conversational
+record marks the request partial.
+
 ## December 15 — throttle lower stop after chassis contact
 
 The owner's Servo Control recording **lowest safe throttle pose** supersedes

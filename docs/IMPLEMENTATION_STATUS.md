@@ -6,6 +6,37 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Quiet pet checks and arm feedback — December 17
+
+The latest visit had five consecutive failed replies after model usage was recorded.
+The first was a standing pet entrance. Four human turns then streamed
+`inspect_visual_memory` with no spoken phrase. All failed with `ValueError` before
+`photo_inspection`. No credit refusal appeared. Voice shutdown still worked.
+The failed arguments were not logged. An empty `say_first` reproduced the failure
+in both paths with synthetic data.
+
+- A blank introduction now leaves the comparison silent while the rest of the call
+  must still validate. The check-quietly instruction and target apply to that entrance
+  only. An invalid inspection produces a failed result before movement or capture.
+  A person gets the usual answer from the result. An unsolicited check ends quietly.
+- Five of six spoken pose introductions opened with “On it”. Poses and drives now
+  vary repeated generic openings using the last three heard in the session. No
+  extra generation. The rest of the sentence and the motion order stay intact.
+- All four `poker_out` requests were limited. The logged rear-left reading at
+  startup was unavailable. Later readings on those requests are unknown. Rex now
+  distinguishes no reading, a nearby obstacle and a clear reading awaiting release.
+  A limited pose is recorded as partial even if the controller reached the reduced
+  targets or a later step succeeded. The [clearance rules](SERVO_INTEGRATION.md#december-17--poker-arm-feedback)
+  are unchanged.
+
+The blocked-I/O suite ran 2,867 tests with 15 skips and no failures. After scoping
+the pet instruction to one turn and correcting the motion record, 446 focused tests
+passed. These used simulated controller pulses, range readings, camera frames, audio
+and provider responses, including an empty field decoded through the OpenAI stream
+adapter and saved credit notices. No paid requests or hardware operation.
+[Supervised checks](INITIAL_TEST_PROGRAM.md#quiet-pet-checks-and-arm-feedback)
+remain open.
+
 ## Household learning — December 17
 
 Rex now learns locally from existing object samples. Each local date gets at most one

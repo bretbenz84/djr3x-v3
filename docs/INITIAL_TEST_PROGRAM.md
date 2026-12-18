@@ -1,5 +1,19 @@
 # Initial test program and acceptance plan
 
+### Quiet pet checks and arm feedback
+
+December 17, 2026. After the offline checks, verify during a supervised visit.
+
+1. With a standing pet entrance due, let the dog come into view. Whether Rex gives
+   the entrance or passes, ask him about the dog and follow with an unrelated question.
+   Check for `photo_inspection` or an ordinary reply, and listen for both answers.
+   An empty introduction must not become a failed turn or carry over into later turns.
+2. With space for the head to move, ask for several different head poses. Check that
+   acknowledgments vary, play once and finish before the corresponding pose.
+3. Check `arm_clearance` on startup. If the poker arm stays in, compare the rear-left
+   reading with the explanation in `robot_pose_result` and what Rex says. Keep the
+   sweep clear. Do not obstruct the sensor to test a fault.
+
 ### Familiar company
 
 December 17, 2026. For the next supervised visit, let one person talk at a time.

@@ -261,6 +261,36 @@ class ChainedPoseCommands(MemoryFixture):
         self.assertLess(events.index('phrase_completed'), events.index('robot_pose_result'))
         self.assertEqual(len(self.rows('robot_pose_result')), 2)
 
+    def test_repeated_pose_openers_vary_and_stream_once_before_motion(self):
+        from r3x.contracts import ToolText
+        from r3x.tool_text import MOTION_OPENERS
+        from uuid import uuid4
+        self.setup_robot(None)
+        lines = iter(['On it.', 'On it—checking again.', 'On it.', 'On it.', 'Raise the curtain!'])
+        def reply(snapshot, cancel):
+            line = next(lines)
+            key = uuid4().hex
+            yield ToolText(key, 'set_robot_pose', line[:3], False)
+            yield ToolText(key, 'set_robot_pose', line[3:], True)
+            yield ToolCall(key, 'set_robot_pose', {'poses': ['tilt_left'], 'look_after': None,
+                                                   'say_before': line, 'text': None})
+        self.brain.reply = reply
+        heard = []
+        for _ in range(5):
+            result = self.session.process_turn(Capture(uuid4().hex, 's', bytes(1024), 98, 99, 99.6),
+                    Transcript('Tilt your head to the left.', -.01, True), self.session.revision)
+            self.assertEqual(result.status, 'completed', result.error)
+            self.assertEqual(len(result.completed_text), 1)
+            heard.extend(result.completed_text)
+        self.assertEqual(heard[0], 'On it.')
+        self.assertTrue(heard[1].endswith('—checking again.'))
+        self.assertEqual(heard[-1], 'Raise the curtain!')
+        first = {line.split('—')[0].rstrip('.') for line in heard[:4]}
+        self.assertEqual(len(first), 4)
+        self.assertTrue(first <= set(MOTION_OPENERS))
+        events = [r['event'] for r in self.state.trace.rows if r['event'] in ('phrase_completed', 'robot_pose_result')]
+        self.assertEqual(events, ['phrase_completed', 'robot_pose_result'] * 5)
+
     def test_step_count_is_not_capped(self):
         steps = ['look_left','look_right']*6
         validate('set_robot_pose', {'poses':steps,'look_after':None,'say_before':None,'text':None})

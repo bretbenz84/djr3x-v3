@@ -1086,6 +1086,21 @@ class ArmClearanceTests(unittest.TestCase):
             settle()
         self.assertEqual(robot.kept_arms, {'poker', 'throttle'})
 
+    def test_unreadable_poker_beam_and_near_obstacle_are_distinct_even_when_both_keep_it_in(self):
+        from tests.test_voice_core import Trace
+        from unittest.mock import patch
+        self.robot.owner.kept_arms = frozenset({'poker'})
+        self.drive.trace = Trace()
+        before = self.pose((6, 12, 13))
+        with patch.object(self.drive, 'space', return_value={}) as sensor:
+            for distance in (None, None, .4, .37, None):
+                sensor.return_value = {'rear_left_m': distance, 'front_right_m': .8}
+                self.assertIsNone(self.drive.tick_arm_clearance())
+        records = [row['rear_left_m'] for row in self.drive.trace.rows if row['event'] == 'arm_clearance']
+        self.assertEqual(records, [None, .4, None])
+        self.assertEqual(before, self.pose((6, 12, 13)))
+        self.assertEqual(self.robot.owner.kept_arms, {'poker'})
+
     def test_a_kept_arm_records_what_keeps_it_in(self):
         # Run 6549d643 (owner, November 21): the poker arm stayed in all run and nothing recorded the reading.
         from tests.test_servos import Clock as ServoClock, PulsePort

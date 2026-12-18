@@ -15,6 +15,9 @@ WHY_NOT = (
     (('ServoUnavailableOrParked',), 'your head and arms were not ready to move'),
     (('ServoArrivalTimeout',), 'the move got stuck partway'),
     (('ThrottleExtensionBlocked', 'ArmKeptClearOfObstacle'), 'something was too close for that arm'),
+    (('PokerArmReadingUnavailable',), 'you had no rear-left reading'),
+    (('PokerArmLimitedByObstacle',), 'something was too close behind you on the left'),
+    (('PokerArmWaitingForClearance',), 'you were waiting for a steady clear reading'),
     (('AlreadyHoldingSomething',), 'your hand was already holding something'),
     (('HandNotOut',), 'your hand was not out'),
     (('NotHoldingAnything',), 'you were not holding anything'),
@@ -37,6 +40,8 @@ def how_it_went(row: dict) -> str:
     why = next((words for starts, words in WHY_NOT if reason.startswith(starts)), None)
     because = f': {why}' if why else ''
     if status == 'partial':
+        if reason.startswith('PokerArm'):
+            return 'the poker arm stayed close' + because
         # Review, November 28: a trip blocked after half a metre read "it didn't happen" (10 of 68 baseline trips).
         return 'got part of the way, then stopped' + because
     if row.get('disposition') == 'abandoned' or status == 'cancelled':

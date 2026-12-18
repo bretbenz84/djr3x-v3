@@ -30,6 +30,67 @@ class PhotoTests(MemoryFixture):
         receipt=session.process_turn(self.state.current[1],Transcript(text,0,True),0,observation(C))
         return session,receipt
 
+    def test_empty_streamed_lead_in_still_answers_about_the_dog_and_the_next_turn(self):
+        import json
+        from r3x.adapters.hosted import OpenAIBrain
+        from tests.test_adapters import Client, Response
+        from r3x.output import OutputOwner
+        from r3x.scenario import SyntheticTTS, SyntheticSink
+        requests = []
+        class Brain:
+            def reply(brain, snapshot, cancel):
+                requests.append(snapshot)
+                if len(requests) == 1:
+                    # Run through the hosted stream decoder, including the empty field's closing quote.
+                    args = json.dumps({'say_first': '', 'target_id': 'object-1', 'entity_ids': [],
+                                       'question': 'Can I see Max?', 'intent': 'look', 'direction': 'current',
+                                       'subject': 'animal'})
+                    tool = {'type': 'function_call', 'call_id': 'look', 'name': 'inspect_visual_memory'}
+                    adapter = OpenAIBrain('fixture')
+                    adapter.client = Client(Response([
+                        {'type': 'response.output_item.added', 'item': tool},
+                        {'type': 'response.function_call_arguments.delta', 'delta': args},
+                        {'type': 'response.output_item.done', 'item': dict(tool, arguments=args)},
+                        {'type': 'response.completed'}]))
+                    yield from adapter._stream_response({'max_output_tokens': 200}, snapshot, cancel,
+                                                        grounded_tools(snapshot.context))
+                elif snapshot.continuation:
+                    yield 'I see a pet beside you.'
+                else:
+                    yield 'Right here.'
+        trace = self.state.trace
+        session = Session('session', Brain(), OutputOwner(SyntheticTTS(), SyntheticSink(), trace), trace, self.state)
+        self.addCleanup(session.close)
+        for words, expected in [('Hey! Look, Max came over.', 'I see a pet beside you.'),
+                                ('Are you there, Rex?', 'Right here.')]:
+            self.begin(words, C)
+            result = session.process_turn(self.state.current[1], Transcript(words, 0, True), session.revision, observation(C))
+            self.assertEqual((result.status, result.completed_text), ('completed', [expected]), result.error)
+        self.assertEqual(len(requests), 3)
+        self.assertTrue(requests[1].images)
+        self.assertFalse(any(r['event'] == 'turn_failed' for r in trace.rows))
+
+    def test_malformed_inspection_is_explained_without_moving_or_claiming_a_look(self):
+        requests = []
+        class Brain:
+            def reply(brain, snapshot, cancel):
+                requests.append(snapshot)
+                if not snapshot.continuation:
+                    yield ToolCall('look', 'inspect_visual_memory', {
+                        'say_first': ' ', 'intent': 'look', 'direction': 'left', 'subject': 'animal',
+                        'target_id': None, 'entity_ids': [], 'question': ''})
+                else:
+                    yield "I couldn't get a look."
+        with patch.object(self.state.objects, 'inspect') as inspect, patch.object(Session, '_look_toward') as turn:
+            session, result = self.session(Brain(), 'Can you see the dog on your left?')
+            self.addCleanup(session.close)
+        inspect.assert_not_called()
+        turn.assert_not_called()
+        self.assertFalse(requests[-1].images)
+        self.assertTrue(requests[-1].context['photo_inspection_failed'])
+        self.assertIn('InvalidToolText', requests[-1].continuation[-1]['output'])
+        self.assertEqual(result.completed_text, ["I couldn't get a look."])
+
     def teach(self):
         requests=[]
         class Brain:

@@ -52,7 +52,7 @@ class PetArrivalRules(unittest.TestCase):
 
 
 class PetArrivalTurn(MemoryFixture):
-    def greet_max(self, provider=None, named_at=None, *, requested=True, unclear=False, missing=False, stray=False):
+    def greet_max(self, provider=None, named_at=None, *, requested=True, unclear=False, missing=False, stray=False, lead='Hang on.'):
         album = PhotoMemory(Path(self.temp.name).resolve() / 'photos'); album.start()
         self.state.photo_memory = album
         album.data['entities']['max-id'] = {'name': 'Max', 'kind': 'pet', 'notes': 'Dark coat, white blaze.',
@@ -77,7 +77,7 @@ class PetArrivalTurn(MemoryFixture):
                     assert snapshot.context['trigger'] == 'pet_arrival'
                     assert 'inspect_visual_memory' in {d['name'] for d in grounded_tools(snapshot.context)}
                     yield ToolCall('look', 'inspect_visual_memory', {'intent': 'look', 'target_id': 'object-dog',
-                        'entity_ids': ['max-id'], 'question': 'Which saved pet is this?', 'say_first': 'Hang on.'})
+                        'entity_ids': ['max-id'], 'question': 'Which saved pet is this?', 'say_first': lead})
                 elif stray:
                     yield 'Max, back to steal the socks. '
                     yield 'Is that Max?'
@@ -108,15 +108,23 @@ class PetArrivalTurn(MemoryFixture):
             runtime.proactive_tick()
             return [s for s in seen[before:] if s.context.get('trigger') == 'pet_arrival']
         result = runtime.proactive_tick()
+        self.assertTrue(any('Check quietly with inspect_visual_memory' in str(m) for m in seen[0].messages))
+        self.assertFalse(any('Check quietly with inspect_visual_memory' in str(m) for m in session.history_messages()))
         if unclear or missing or stray:
             self.assertEqual(len(seen), 1 if missing else 2)
             self.assertEqual(result.status, 'suppressed')
             self.assertFalse(result.completed_text)
             return
         self.assertEqual(result.completed_text, ["Max, back to steal the socks."])
+        self.assertTrue(any(m.get('role') == 'assistant' and m['content'] == result.completed_text[0]
+                            for m in session.history_messages()))
         self.assertEqual(seen[0].context['pet_arrival']['saved_pets'], [{'entity_id': 'max-id', 'name': 'Max'}])
         self.assertEqual(len(seen[1].images), 3)          # The view and the dog, compared with Max.
         return [m['content'] for m in seen[1].messages if m.get('role') == 'developer']
+
+    def test_requested_silent_comparison_accepts_empty_spoken_field(self):
+        self.greet_max(lead='')
+        self.assertFalse(self.state.pet_entrance_due())
 
     def test_ordinary_pet_does_not_trigger_a_comparison(self):
         self.assertEqual(self.greet_max(requested=False), [])
