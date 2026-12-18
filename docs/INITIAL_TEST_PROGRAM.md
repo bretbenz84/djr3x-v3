@@ -1,5 +1,20 @@
 # Initial test program and acceptance plan
 
+### Side conversations
+
+December 17, 2026. During an ordinary supervised visit, keep drive disabled for these checks.
+
+1. Talk to Rex about a pet. He should still participate. Then address the pet directly,
+   pause five seconds, and ask the pet “What is that?” Rex should stay quiet without
+   starting a camera check. No pet needs to be visible.
+2. Say “I was talking to Max.” Pause about 21 seconds, continue addressing Max, then say
+   “Go home.” Check for `side_conversation`, no action introduction, no `photo_inspection`
+   and no drive proposal, rejection or result for those remarks.
+3. Repeat with another person. A question clearly back to Rex, such as “How is your
+   battery?”, can get an answer without his name. A direct “Hey Rex, what can you see?”
+   can use the camera immediately. Check an ordinary request again after 25 seconds of
+   quiet. Note missed invitations as well as interruptions.
+
 ### Dreams
 
 December 17, 2026. Observe this over normal visits with daily reflection enabled.

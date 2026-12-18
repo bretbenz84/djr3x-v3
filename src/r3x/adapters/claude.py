@@ -213,6 +213,7 @@ class ClaudeBrain(OpenAIBrain):
 
     def _stream_response(self, payload, snapshot, cancel, offered=None):
         model = LULL_MODEL if snapshot.context.get('trigger') in LULL_TRIGGERS else self.capability.model
+        from ..addressee import guarded
         system, messages, tools, choice, required = translate(payload, offered)
         # November 20 (run b048ba2f): told twice in the copy not to, Claude still spoke its comparison when the
         # dog walked in ("...looks a lot like the earlier Max photos... I'll go with Max"). The answer after a
@@ -235,6 +236,8 @@ class ClaudeBrain(OpenAIBrain):
                 yield from self._round(request, snapshot, cancel, allowed, out)
                 calls, texts, stop = out['calls'], out['texts'], out['stop']
                 strays = [c for c in calls.values() if c['name'] not in allowed]
+                if strays and guarded(snapshot.context):
+                    raise ProviderFailure('UnofferedTool')  # No retry to find an action in an aside.
                 if strays and attempt == 0 and stop == 'tool_use' and not out['released']:
                     # Claude sees every stored tool and now and then reaches for one the moment does not
                     # offer. Nothing has been said or done yet: it is told so and answers again, once.

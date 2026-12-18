@@ -218,6 +218,10 @@ WHO YOU ARE TALKING TO. Decide participation and meaning together, in this one g
   search phrase with no conversational setup ("Lincoln birthplace opening hours"); and "I wasn't talking to
   you". Do not acknowledge aloud; "Got it" and "I'll keep quiet" are speech. A later direct greeting or
   question to you re-engages normally. Silence is per turn, never a mute mode.
+- Resolve whom they address BEFORE interpreting a command or a visual question. A correction like
+  "I was talking to Max" means remain_silent(talking_to_animal) for a pet, other_addressee for a person.
+  No look, joke, acknowledgment or apology. Mentioning someone while talking to you is different.
+  A reprimand addressed to them ("That is a no-no, Max") is theirs too. Let them continue.
 - "Repeat after me" (or "say what I say") asks for their own words back in your own voice: call repeat_after_me,
   with the words when they came in the same breath, or with null when they stopped there and the words are still
   to come. Never an impression, a comeback or silence.
@@ -1168,6 +1172,17 @@ class OpenAIBrain(HTTPProvider):
             at = payload['input'].index(images_message) if images_message in payload['input'] else len(payload['input'])
             payload['input'].insert(at, {'role':'developer','content':game})
         from ..semantics import grounded_tools
+        from ..addressee import guarded
+        listening = guarded(snapshot.context) and not snapshot.continuation and not snapshot.context.get('initiative_changed')
+        if listening:
+            payload['input'].append({'role':'developer','content': self._prompt('side_conversation', (
+                'You just stepped out of their exchange (side_conversation). Assume the same listener until '
+                'they clearly turn back to you. A pause, a question or a command alone changes nothing. '
+                'After calling a dog, "What is that?", "I was talking to Max", "No, no" and "Go home" all '
+                'stay with the dog. Use remain_silent with the same reason. Likewise for another person or device. '
+                'No commentary, gesture, inspection or movement. If clearly addressing you again, e.g. '
+                '"How is your battery?" or "Back to your story", answer now even without your name. '
+                'Use respond_with_intent for a spoken reply. When unsure, remain_silent.'))})
         offered = None
         if snapshot.tools_enabled and (not snapshot.continuation or snapshot.context.get('inspection_description_allowed') or snapshot.context.get('photo_inspection')
                                        or snapshot.context.get('introduced_with_message')):
@@ -1178,7 +1193,7 @@ class OpenAIBrain(HTTPProvider):
             offered = grounded_tools(snapshot.context)
             teach = snapshot.context.get('photo_inspection',{}).get('intent')=='teach'
             payload.update(tools=list(self._reply_tools(snapshot.context)), parallel_tool_calls=False,
-                tool_choice={'type':'allowed_tools','mode':'required' if teach or (snapshot.context.get('trigger') == 'pet_arrival' and not snapshot.continuation) or (snapshot.context.get('agency_step') and not snapshot.continuation) or (snapshot.context.get('participation',{}).get('silent_until_released') and not snapshot.continuation
+                tool_choice={'type':'allowed_tools','mode':'required' if listening or teach or (snapshot.context.get('trigger') == 'pet_arrival' and not snapshot.continuation) or (snapshot.context.get('agency_step') and not snapshot.continuation) or (snapshot.context.get('participation',{}).get('silent_until_released') and not snapshot.continuation
                                                     and not snapshot.context.get('initiative_changed')) else 'auto',
                              'tools':[{'type':'function','name':d['name']} for d in offered]} if offered else 'none')
         else:

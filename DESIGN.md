@@ -29,6 +29,18 @@ decision about a delivered exchange. A pair of days can suggest a topic once. A 
 takes precedence. These hints create no personal facts or opinions.
 See [household learning](docs/IMPLEMENTATION_STATUS.md#household-learning--december-17).
 
+### Who the next words are for
+
+A validated human-turn decision to stay out of an exchange gives the next reply 25 seconds
+of context, measured from the end of the utterance. An address correction is a reason to
+yield. No speaker identification or ongoing pet detection is required. A mention by itself
+does not start this window. This is separate from the pause on Rex's own initiative.
+
+While the exchange is active, the conversation owner can keep listening or explicitly answer
+a clear return to Rex in one generation. An ambiguous turn cannot start an action like a drive
+or a camera inspection. A direct call to Rex can make actions available for that request.
+The existing execution checks still apply. See the [supervised checks](docs/INITIAL_TEST_PROGRAM.md#side-conversations).
+
 ## Decision status
 
 | Status | Decision |

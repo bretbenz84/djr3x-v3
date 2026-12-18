@@ -6,6 +6,28 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Side conversations — December 17
+
+In the evening visit, Rex correctly left “Max, come here” and “No, no” alone. Five seconds
+after the first decision he inspected the view. He inspected again on “I was talking to
+Max.” Seven seconds after the second decision he attempted to drive home. The drive
+rejected the plan because it was unavailable.
+
+- A trusted, accepted decision to leave words to a pet, person, background exchange or
+  device now carries across turns for 25 seconds. Another such decision renews it. A refused
+  action during that exchange also keeps the context. A completed spoken reply to a clear
+  return, resolution of the corresponding human exchange, forgetting or restart clears it.
+  It contains no identity and does not change enrollment, scheduled quiet or idle timing.
+- While the listener is ambiguous, the existing reply call must choose a conversational
+  tool or silence. Movement, gestures, camera checks and their streamed introductions are
+  blocked. A call to Rex at the edge of the same utterance can reopen the tools. The
+  runtime's stop and shutdown paths still take priority.
+- [Synthetic checks](../tests/test_addressee.py) exercise the original sequence, time gaps,
+  fake provider streams, a simulated ready drive, expiry and direct re-entry. All 13 new
+  checks passed. The full offline run had 2,879 passes, 15 skips and no failures. Whether the
+  model recognizes the initial aside, a correction and a return to Rex in the room still
+  needs [live listening](INITIAL_TEST_PROGRAM.md#side-conversations).
+
 ## Dreams — December 17
 
 - With daily reflection enabled, one in four eligible reviews on average can request a dream

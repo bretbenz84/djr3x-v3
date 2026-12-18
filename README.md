@@ -33,6 +33,10 @@ running.
   instead of going silent.
 
 ### Know who he's talking to
+- When Rex realizes you're talking to a pet, another person or another device, he gives that
+  exchange 25 seconds to continue. He can still answer when you clearly turn back to him.
+  To ask him to move or look right away, start with “Hey Rex” in the same request.
+  Stop and shutdown commands still work.
 - He learns people's voices and faces, so he can greet you by name and know who said what.
 - Introduce someone ("Rex, this is Jeremy") and he starts learning that person's voice and face. "This is
   Jeremy, remember his face" saves the face he is looking at right away, and adds to what he has if he already

@@ -755,6 +755,9 @@ def grounded_tools(context):
         definitions = copy.deepcopy([d for d in TOOLS if d['name'] in names | revision_tools])
     else:
         definitions = [d for d in definitions if d['name'] not in {'revise_agency_plan', 'wait_for'}]
+    from .addressee import CONVERSATIONAL, guarded
+    if guarded(context):
+        definitions = [d for d in definitions if d['name'] in CONVERSATIONAL]
     people = [p["id"] for p in context.get("people",[])]
     claims = [c["id"] for c in context.get("claims",[])]
     faces = [f["track_id"] for f in context.get("faces",[])]

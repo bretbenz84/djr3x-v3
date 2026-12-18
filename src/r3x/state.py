@@ -14,6 +14,7 @@ from .embodiment import Embodiment
 from .enrollment import Enrollment
 from .memory import CLAIM_INSERT, label, name_key, name_words
 from .semantics import GAME_TOOLS, validate
+from .addressee import Aside, ELSEWHERE, clear_source
 
 
 # Saved-voice growth from recognized speech (owner, October 13: evidence builds over time).
@@ -165,6 +166,7 @@ class CoreState:
         self.min_face_epoch = 0
         from .proactive import Initiative
         self.initiative = Initiative(trace)
+        self.aside: Aside | None = None
         self.laughter = None  # Optional room evidence, only for this live session.
         from .voice_modes import VoiceModes
         self.voice_modes = VoiceModes()   # Pride and AAVE modes (ported from V2, October 25).
@@ -919,7 +921,10 @@ class CoreState:
         accent_line = self.voice_modes.line_allowed(self.trace.clock()) and not self.sentry.active
         signature = self._signature_lines()
         game = self.jeopardy.context(self.trace.clock(), voice_onset(capture)) if self.jeopardy.active else None
+        aside = self.aside.for_turn(capture, transcript) if self.aside and not (
+            game or self.sentry.active or self.frozen) else None
         return self.note_audience({"source_turn_id":turn_id,"state_revision":self.store.revision,
+                **({'side_conversation': aside} if aside else {}),
                 **({"jeopardy":game} if game else {}),
                 "current_utterance":transcript.text,"calendar_date":self.calendar_today().isoformat(),
                 "participation":self.initiative.context(self.trace.clock()),
@@ -2906,6 +2911,22 @@ class CoreState:
         parts = self.jeopardy.plan(name, args, speaker_at=speaker_at, people=people, trusted=trusted)
         return {'parts':parts,'text':args.get('text')}
 
+    def keep_aside(self, turn_id):
+        # A refused attempt to act on an ambiguous continuation is no hand-off.
+        # Keep the existing decision, never infer a new addressee from a failed call.
+        if not self.aside or self.frozen or not self.current or self.current[0] != turn_id:
+            return
+        _, capture, transcript = self.current[:3]
+        if clear_source(capture, transcript) and self.aside.for_turn(capture, transcript):
+            self.aside = replace(self.aside, at=capture.speech_ended_at)
+
+    def rejoined(self, turn_id, delivery):
+        # Silence, a rejected action, or being interrupted is not evidence of a hand-off.
+        if (self.aside and self.current and self.current[0] == turn_id and not self.frozen
+                and clear_source(self.current[1], self.current[2])
+                and delivery.status == 'completed' and delivery.completed_text):
+            self.aside = None
+
     def _after(self,name,data):
         if name in GAME_TOOLS:
             self.jeopardy.commit()
@@ -2931,6 +2952,10 @@ class CoreState:
         if name=='repeat_after_me' and data['text'] is None:
             # "Repeat after me." and a pause (owner, December 2): their next words are the line, for this long.
             self.repeat_line_until = self.trace.clock() + REPEAT_LINE_SECONDS
+        if name == 'remain_silent' and not self.frozen and not self.jeopardy.active and not self.sentry.active:
+            turn_id, capture, transcript = self.current[:3]
+            if data['reason'] in ELSEWHERE and clear_source(capture, transcript):
+                self.aside = Aside(turn_id, data['reason'], capture.speech_ended_at)
         if name=='remain_silent' and 'feedback' in data:
             self._after('conversation_feedback',data['feedback'])
         if name=='conversation_feedback':
@@ -2942,6 +2967,9 @@ class CoreState:
                 self.initiative.cancel_schedule('human_floor' if data['action']=='yield_floor' else 'participant_boundary')
                 self.conversation_intent.suspend('participant_boundary')
             if data['action'] in {'retract','floor_resolved'}:
+                if self.aside and any(r['id'] == data['reference_id'] and r['source_turn_id'] == self.aside.source_turn
+                                      for r in self.initiative.feedback):
+                    self.aside = None
                 self.initiative.feedback = deque((r for r in self.initiative.feedback
                     if r['id'] != data['reference_id']), maxlen=32)
             else:
@@ -3068,6 +3096,7 @@ class CoreState:
                 self.trace.emit('experience_failed', error_type=type(exc).__name__)
         if name=="forget_person":
             self.initiative.forget()
+            self.aside = None
             self.tracker.forget(data["person_id"])
             self.voices_taken = {k: p for k, p in self.voices_taken.items() if p != data["person_id"]}
             self.impressions = type(self.impressions)()   # Performed parody of a forgotten person is not kept.

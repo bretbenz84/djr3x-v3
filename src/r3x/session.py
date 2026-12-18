@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from .contracts import ASR, Brain, Cancellation, Cancelled, Capture, ProviderFailure, Snapshot, Transcript, ToolCall, ToolText
 from .field_guide import GUIDE
+from .addressee import CONVERSATIONAL, guarded
 RECENT_LOOK_SECONDS = 120.   # An own camera look (inspect beat) waits this long after the last look.
 # The one beat that follows his visor closing (owner, October 22). The step that runs it checks the
 # visor is still shut.
@@ -2646,7 +2647,12 @@ class Session:
                                [speaker.get('person_id') if speaker.get('state') == 'supported' else None])
             # Replies to people speak a reply tool's words as they stream (October 14 plan, step 5);
             # Rex's own beats are checked for repeats before speaking, so they never stream.
-            stream_tool_text = bool(not opportunity and self.state is not None and not self.state.initiative.silent
+            # For a side conversation, wait for a complete, permitted choice before even
+            # a tool's first words can play. An ordinary addressed turn still streams.
+            aside = guarded(context)
+            if context.get('side_conversation'):
+                self.trace.emit('side_conversation', turn_id=turn_id, **context['side_conversation'])
+            stream_tool_text = bool(not aside and not opportunity and self.state is not None and not self.state.initiative.silent
                                     and context.get('photo_inspection', {}).get('intent') != 'teach')
             if (self.ranked_laugh and self.state.can_laugh() and not opportunity and not game_on
                     and not context.get('photo_inspection') and not context.get('introduced_with_message')
@@ -2745,6 +2751,8 @@ class Session:
                                     put_phrase(phrases, phrase, cancel)
                             continue
                         if isinstance(delta, ToolCall):
+                            if aside and delta.name not in CONVERSATIONAL:
+                                raise ProviderFailure('ToolNotOffered')
                             from .semantics import blank_text_to_null
                             from dataclasses import replace as replace_call
                             delta = replace_call(delta, arguments=blank_text_to_null(delta.name, delta.arguments))
@@ -2763,6 +2771,8 @@ class Session:
                                 or bool(update.get('memory_ids')))
                             calls.append(delta)
                             continue
+                        if aside and not request.continuation and not request.context.get('initiative_changed'):
+                            raise ProviderFailure('ToolRequired')
                         if agency_step and agency_step['kind'] != 'contribute' and not request.continuation:
                             raise ProviderFailure('AgencyStepRequiresActionTool')
                         if first_token_at is None:
@@ -2802,7 +2812,21 @@ class Session:
                     close = getattr(stream, "close", None)
                     if close:
                         close()
-            calls = generate(snapshot)
+            try:
+                calls = generate(snapshot)
+            except ProviderFailure as exc:
+                if not aside or str(exc) not in {'ToolRequired', 'ToolNotOffered', 'UnofferedTool'}:
+                    raise
+                # An out-of-scope choice cannot authorize speech, an action or an apology.
+                self.trace.emit('reply_suppressed', turn_id=turn_id, reason='side_conversation',
+                                refused=str(exc))
+                with self._lock:
+                    cancel.check()
+                    self.state.keep_aside(turn_id)
+                delivery.status, delivery.medium = 'suppressed', 'none'
+                put_phrase(phrases, None, cancel)
+                worker.join(timeout=2)
+                return delivery
             from .semantics import INITIATIVE_TOOLS
             if (len(calls) == 1 and calls[0].name in INITIATIVE_TOOLS and not generated.strip()
                     and self.state is not None and not opportunity):
@@ -4267,6 +4291,8 @@ class Session:
             if self.state and state_started and (opportunity or not self.state.forgotten):
                 try:
                     with self._lock:
+                        if not opportunity and context.get('side_conversation'):
+                            self.state.rejoined(turn_id, delivery)
                         self.state.conversation_intent.delivered(
                             opportunity.event_id if opportunity else turn_id,turn_id,delivery)
                         from .output import plain_text
