@@ -12,6 +12,10 @@ Documentation does not authorize new hardware operation or feature expansion.
 now use intended motion, independent ToF readings, recent returns and camera depth.
 Simulated wheels and servo pulses cover direction changes, degraded sensing, a
 mid-drive stop, interrupted unfolding and an isolated branch-like return.
+Startup `2509eb75` kept all arms in. The stationary check now uses each arm's
+reach separately from drive margins. The synthetic wake releases both kept
+arms with the three logged ranges and simulated side beams. Exact live trigger
+unknown, live recheck pending.
 The installed depth model on synthetic 640×480 frames produced both profiles in
 one pass (12 warm samples, median 104.5 ms, maximum 106.4 ms). This measured no
 detection accuracy. Combined live workload, clearance and response time remain open.

@@ -142,7 +142,7 @@ wheel control and stop zones. No firmware change is needed.
   valid route refuses the move. If a new hazard threatens an arm left out while
   driving, Rex stops, requests the full tuck and ends the plan with
   `arm_clearance_changed`. He does not resume the interrupted command.
-- Initial margins from the sensor ring are 0.70 m behind left for the poker,
+- During drive plans the margins from the sensor ring are 0.70 m behind left for the poker,
   0.60 m right/front for the throttle and 0.85 m left/front for the hero.
   Both sides under 0.80 m count as a hallway. A turn needs 1 m around Rex
   to leave the hero out. These estimates need physical calibration.
@@ -154,20 +154,34 @@ wheel control and stop zones. No firmware change is needed.
 - Depth Anything V2 Small runs on the head camera during plans and, with arm
   protection active, about every 350 ms while stationary. One inference supplies
   the steering columns and a second profile across 30–72% of the image height
-  at the 94th percentile. A calibrated return within 0.90 m can block either
-  front arm, including an overhang above the grid. A stale camera view holds
-  both front arms when that provider is active. A missing scale or a look away
+  at the 94th percentile. A calibrated return within 0.90 m during a drive or
+  0.50 m at rest can block either front arm, including an overhang above the
+  grid. With the provider active, a stale camera view holds both front arms
+  during a drive. At rest camera startup alone does not prevent unfolding.
+  A missing scale or a look away
   cannot clear an existing camera warning. With no usable fit and no previous
   warning Rex has only ToF and recent range history to go on.
+- At wake and while stationary the poker checks 0.50 m behind left, the
+  throttle 0.30 m ahead/right and the hero 0.50 m ahead/left. Both sides
+  under 0.50 m keep all arms in. Isolated grid returns within 0.50 m delay
+  extension in the affected sector. The rear grid faces backwards, so only
+  columns 5–7 cover the poker side. ToF failure still holds all three.
 - The stationary check runs about every 200 ms. Nearby returns request a tuck
   without centring the head. Recent range points stay in consideration for up
-  to eight seconds. Each tucked arm needs two clear seconds. Even an isolated
-  non-floor grid hit delays unfolding. A new obstruction can interrupt an
+  to eight seconds. Each tucked arm needs two clear seconds. A new
+  obstruction can interrupt an
   unfolding sequence and request a fresh park. Human holds, hand work and
   operator control can defer stationary retraction. The host joystick keeps
   the full stance. Standalone ESP32 gamepad driving has no servo interlock.
 
-Evidence is synthetic (`tests/test_dynamic_arms.py`). No robot run. The low ring
+In startup `2509eb75` all arms stayed in with 1.56 m rear left, 1.447 m
+front right and 0.889 m ahead. The other readings and exact cause were not
+recorded. The earlier drive margins reproduced a lockout with those distances
+and synthetic side beams. `arm_clearance` now records the reasons by arm,
+missing sensors and side distances when the hold changes. The correction
+has synthetic coverage (`tests/test_dynamic_arms.py`) and awaits a live wake.
+
+The low ring
 and forward camera do not measure the entire space swept by an arm. Thin legs,
 branches, projecting edges and objects behind Rex can still be missed. A pulse
 receipt cannot establish physical clearance or contact.

@@ -893,7 +893,7 @@ def describe_bearing(degrees: float) -> str:
 ALL_ARMS = frozenset({'hero', 'poker', 'throttle'})
 
 
-def camera_arm_hazards(view, matrix):
+def camera_arm_hazards(view, matrix, *, margin=.90):
     """A near return anywhere across the image, including above the front grid."""
     fit = camera_fit(view, matrix)
     if fit is None or abs(view['at'] - matrix['received_at']) > .5:
@@ -902,7 +902,7 @@ def camera_arm_hazards(view, matrix):
     blocked = set()
     for bearing, disparity in [*view['columns'], *view.get('edges', ())]:
         bearing += view['neck']
-        if a * disparity + b > 1. / (RING_RADIUS + .90):
+        if a * disparity + b > 1. / (RING_RADIUS + margin):
             if bearing >= -12.:
                 blocked.add('hero')
             if bearing <= 12.:
@@ -914,17 +914,19 @@ def extension_hazards(front, rear):
     """Even an isolated non-floor zone can be a twig or chair leg. Delay unfolding
     without feeding single-zone noise to steering or initiating a new retraction."""
     blocked = set()
-    for matrix, limit, behind in ((front, 850, False), (rear, 700, True)):
+    for matrix, limit, behind in ((front, THROTTLE_EXTEND_CLEAR_M, False), (rear, POKER_KEEP_CLEAR_M, True)):
         if not matrix:
             continue
         grid, reject = matrix.get('grid', ()), matrix.get('rej', ())
         if len(grid) != 64 or len(reject) != 8:
             return ALL_ARMS
         for i, mm in enumerate(grid):
-            if not 25 <= mm < min(limit, reject[i // 8]):
+            if not 25 <= mm < min(limit * 1000, reject[i // 8]):
                 continue
             if behind:
-                blocked.add('poker')
+                # Rear sensor faces backward. Columns 0-2 see Rex's right.
+                if i % 8 >= 5:
+                    blocked.add('poker')
             else:
                 if i % 8 <= 4:
                     blocked.add('hero')
@@ -933,15 +935,49 @@ def extension_hazards(front, rear):
     return frozenset(blocked)
 
 
-def proximity_arms(telemetry, space, remembered=(), *, turning=False) -> frozenset[str]:
-    """Extra reach margins from the ring, in metres. Camera points can only add restrictions."""
+def arm_sensor_faults(telemetry, space):
+    """The ESP32's fused readings can hide a dead beam behind a working grid."""
     tof = (telemetry or {}).get('tof_mm') or {}
-    # The ESP32 folds the grids into fl/fr/rl/rr. A good grid can hide a dead beam.
     keys = ('lf', 'lb', 'rf', 'rb', 'fl_radial', 'fr_radial', 'rl_radial', 'rr_radial')
-    if (space.get('health') or not isinstance(tof, dict)
-            or any(not _meters(tof.get(key)) for key in keys)
-            or any(space.get(key) is None for key in ('front_m', 'path_m', 'rear_m', 'front_center_m'))):
+    faults = list(space['health'])
+    faults.extend(key for key in keys if not isinstance(tof, dict) or not _meters(tof.get(key)))
+    faults.extend(key for key in ('front_m', 'path_m', 'rear_m', 'front_center_m') if space.get(key) is None)
+    return faults
+
+
+def stationary_arm_blocks(telemetry, space, remembered, front, rear, kept, camera):
+    """Reasons for holding each arm at rest. Use its reach, not the space needed to spin."""
+    faults = arm_sensor_faults(telemetry, space)
+    if faults:
+        return {'sensor_unavailable': ALL_ARMS}, faults
+    tof = telemetry['tof_mm']
+    reasons = {'reach': arms_blocked(space), 'camera': camera,
+               'grid': kept & extension_hazards(front, rear)}
+    # A genuinely tight passage still needs all three tucked.
+    if max(space['left_m'], space['right_m']) < .50:
+        reasons['narrow_passage'] = ALL_ARMS
+    if min(_meters(tof['lf']), space['front_left_m'], space['front_center_m']) < .50:
+        reasons['front_left'] = {'hero'}
+    # Ignore the lateral beams behind the elbow and on the flush right side.
+    # Only retain points in the sectors the arms occupy, even after a turn.
+    recent = set()
+    for x, y in remembered:
+        gap = math.hypot(x, y) - RING_RADIUS
+        if x < 0 and 0 < y < -x and gap < POKER_KEEP_CLEAR_M:
+            recent.add('poker')
+        if x > 0 and y >= 0 and gap < .50:
+            recent.add('hero')
+        if x > 0 and -x < y <= 0 and gap < THROTTLE_KEEP_CLEAR_M:
+            recent.add('throttle')
+    reasons['recent'] = recent
+    return {key: arms for key, arms in reasons.items() if arms}, faults
+
+
+def proximity_arms(telemetry, space, remembered=(), *, turning=False) -> frozenset[str]:
+    """Extra margins while moving, including room for the arm sweep."""
+    if arm_sensor_faults(telemetry, space):
         return ALL_ARMS
+    tof = telemetry['tof_mm']
     gaps = corner_gaps(remembered)
     left = min(space['left_m'], gaps.get(1, math.inf))
     right = min(space['right_m'], gaps.get(-1, math.inf))

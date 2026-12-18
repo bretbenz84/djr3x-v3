@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from .adapters.esp32 import DriveLink, RadarLink, open_serial
 from .contracts import Cancellation, Cancelled, ProviderFailure
-from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, camera_arm_hazards, extension_hazards, proximity_arms,
+from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, camera_arm_hazards, proximity_arms, stationary_arm_blocks,
                           allowed_turn, arm_readings, arms_blocked, beside_gap, body_room,
                           camera_points, clearance, corner_gaps, corner_points, corner_steer, describe_bearing, face_range,
                           front_room, front_surface, image_bearing, move_allowance, out_of_view, radar_bodies,
@@ -1981,29 +1981,28 @@ class DriveBase:
         if self.sounds:
             self.sounds.start(kind, origin)
 
-    def _near_arms(self, now, turning=False):
-        return self._arm_reading(now, turning)[0]
-
-    def _arm_reading(self, now, turning=False, *, kept=frozenset()):
+    def _arm_reading(self, now, *, stationary):
         """Use one sensor snapshot for the decision and its trace."""
         telemetry, matrix = self.link.snapshot()
         rear = self.link.rear_snapshot()
         space = clearance(telemetry, matrix, now, rear_matrix=rear)
         self._remember(telemetry, matrix, now)
         view = self.camera_depth.latest(now) if self.camera_depth is not None else None
-        hazards = proximity_arms(telemetry, space, self._remembered(telemetry, now), turning=turning)
         if view and matrix and 0 <= now - matrix['received_at'] <= 1.:
-            seen = camera_arm_hazards(view, matrix)
+            seen = camera_arm_hazards(view, matrix, margin=.50 if stationary else .90)
             if seen is not None:
                 # Looking away cannot clear the edge we saw straight ahead.
                 self._camera_hazards = seen if abs(view['neck']) <= 10. else self._camera_hazards | seen
-        if self.camera_depth is not None and not view:
-            hazards |= {'hero', 'throttle'}
-        if kept:
-            hazards |= kept & extension_hazards(matrix, rear)
+        camera = self._camera_hazards
+        if not stationary and self.camera_depth is not None and not view:
+            camera |= {'hero', 'throttle'}
+        return telemetry, space, self._remembered(telemetry, now), matrix, rear, camera
+
+    def _near_arms(self, now, turning=False):
+        telemetry, space, remembered, _, _, camera = self._arm_reading(now, stationary=False)
         if turning and self._camera_hazards:
-            return ALL_ARMS, space
-        return hazards | self._camera_hazards, space
+            return ALL_ARMS
+        return proximity_arms(telemetry, space, remembered, turning=turning) | camera
 
     def _ensure_parked(self, cancel, direction='turn'):
         """Add protection before each change of direction. Never unfold between legs."""
@@ -4355,8 +4354,13 @@ class DriveBase:
             self._arm_blocked_shown = None
             self._arm_clear_since.clear()
             return None
+        details = {}
         if guarded:
-            blocked, space = self._arm_reading(now, kept=kept)
+            telemetry, space, remembered, front, rear, camera = self._arm_reading(now, stationary=True)
+            reasons, faults = stationary_arm_blocks(telemetry, space, remembered, front, rear, kept, camera)
+            blocked = frozenset().union(*reasons.values())
+            details = dict(blocks={k: sorted(v) for k, v in reasons.items()}, unavailable=faults,
+                           left_m=space['left_m'], right_m=space['right_m'], front_left_m=space['front_left_m'])
         else:
             space = self.space(now)
             blocked = arms_blocked(space)
@@ -4369,11 +4373,12 @@ class DriveBase:
             self._arm_blocked_shown = None
             return None
         # A missing reading becoming an actual obstacle matters even while the arm stays in.
-        shown = (kept & blocked, 'poker' in kept and space.get('rear_left_m') is None)
+        shown = (kept & blocked, 'poker' in kept and space.get('rear_left_m') is None,
+                 details.get('blocks'), details.get('unavailable'))
         if self.trace and shown != self._arm_blocked_shown and kept & blocked:
             # Run 6549d643 (November 21): the poker arm stayed in all run and nothing said what it saw.
             self.trace.emit('arm_clearance', status='kept_blocked', arms=sorted(kept & blocked),
-                            **arm_readings(space))
+                            **arm_readings(space), **details)
         self._arm_blocked_shown = shown
         for arm in set(self._arm_clear_since) - (kept - blocked):
             del self._arm_clear_since[arm]

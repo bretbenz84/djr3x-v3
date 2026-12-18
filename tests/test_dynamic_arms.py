@@ -166,3 +166,61 @@ class DynamicArms(ArmFixture, unittest.TestCase):
         self.drive.tick_arm_clearance(now=self.clock() + 3.)
         self.assertEqual(self.robot.kept_arms, ALL_ARMS)
         self.assertEqual(self.pose(dict(DRIVE_ARMS + POKER_DRIVE + PARK)), dict(DRIVE_ARMS + POKER_DRIVE + PARK))
+
+
+class StartupClearance(ArmFixture, unittest.TestCase):
+    guard_at_wake = True
+
+    def setUp(self):
+        super().setUp()
+        # Only these three distances were logged in 2509eb75. Side beams, rear
+        # grid and camera availability are synthetic, not a reconstruction.
+        self.fake.tof.update(rl=1560, rl_radial=1560, rr_radial=1900, fr=1447, fr_radial=1447,
+                             lf=720, lb=660, rf=750, rb=680)
+        self.fake.sensors = lambda: ({}, [2000, 2000, 2000, 889, 889, 1447, 1447, 1447]*8)
+        self.fake.rear_grid = [410, 420, 1800, 1800, 1800, 1800, 1800, 1800]*8
+        self.drive.camera_depth = SimpleNamespace(latest=lambda now: None)
+        settle()
+
+    def test_wake_releases_both_arms_even_when_there_is_not_room_to_spin_arms_out(self):
+        from r3x.servo_poses import AWAKE_ARMS, REST, POKER_UP
+        self.assertIsNone(self.drive.tick_arm_clearance())
+        self.clock.wait(2.1)
+        settle()
+        self.assertEqual(self.drive.tick_arm_clearance(), {'poker', 'throttle'})
+        self.robot._arm_return.join(3.)
+        awake = dict(AWAKE_ARMS + REST + POKER_UP)
+        self.assertEqual(self.pose(awake), awake)
+        self.drive.tick_arm_clearance()
+        self.assertFalse(self.robot.kept_arms)
+        self.assertEqual(self.drive._near_arms(self.clock(), turning=True), ALL_ARMS)
+
+    def test_missing_beam_is_identified_and_recovery_allows_the_wake_to_finish(self):
+        from tests.test_voice_core import Trace
+        self.drive.trace = Trace()
+        self.fake.tof.update(rr_radial=-1)
+        settle()
+        for _ in range(2):
+            self.drive.tick_arm_clearance()
+        self.assertEqual(self.robot.kept_arms, ALL_ARMS)
+        blocked = [r for r in self.drive.trace.rows if r['event'] == 'arm_clearance' and r['status'] == 'kept_blocked']
+        self.assertEqual(blocked[-1]['unavailable'], ['rr_radial'])
+        self.assertEqual(set(blocked[-1]['blocks']['sensor_unavailable']), ALL_ARMS)
+        self.fake.tof.update(rr_radial=1900)
+        settle()
+        self.assertIsNone(self.drive.tick_arm_clearance())
+        self.clock.wait(2.1)
+        settle()
+        self.assertEqual(self.drive.tick_arm_clearance(), ALL_ARMS)
+        self.robot._arm_return.join(3.)
+        self.assertFalse(self.robot.kept_arms)
+
+    def test_rear_left_grid_hit_still_holds_poker_but_releases_throttle(self):
+        self.fake.rear_grid = [1800]*63 + [350]
+        settle()
+        self.drive.tick_arm_clearance()
+        self.clock.wait(2.1)
+        settle()
+        self.assertEqual(self.drive.tick_arm_clearance(), {'throttle'})
+        self.robot._arm_return.join(3.)
+        self.assertEqual(self.robot.kept_arms, {'poker'})

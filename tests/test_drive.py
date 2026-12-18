@@ -941,11 +941,14 @@ class ArmParkTests(unittest.TestCase):
 
 class ArmFixture:
     """Owner, October 11: an arm with something within its reach stays tucked after a drive."""
+    guard_at_wake = False
+
     def setUp(self):
         from tests.test_servos import Clock as ServoClock, PulsePort
         from r3x.robot_servos import RobotServos
         servo_clock, self.port = ServoClock(), PulsePort()
-        self.robot = RobotServos('fake', open_port=lambda: self.port, clock=servo_clock, wait=servo_clock.wait)
+        self.robot = RobotServos('fake', open_port=lambda: self.port, clock=servo_clock, wait=servo_clock.wait,
+                                  arm_guard=self.guard_at_wake)
         self.robot.owner.wait = servo_clock.wait
         self.robot.start()
         self.addCleanup(self.robot.close)
