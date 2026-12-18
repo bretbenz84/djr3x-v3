@@ -161,30 +161,34 @@ wheel control and stop zones. No firmware change is needed.
   A missing scale or a look away
   cannot clear an existing camera warning. With no usable fit and no previous
   warning Rex has only ToF and recent range history to go on.
-- At wake and while stationary the poker checks 0.50 m behind left, the
-  throttle 0.30 m ahead/right and the hero 0.50 m ahead/left. Both sides
-  under 0.50 m keep all arms in. Isolated grid returns within 0.50 m delay
-  extension in the affected sector. The rear grid faces backwards, so only
-  columns 5–7 cover the poker side. ToF failure still holds all three.
+- At wake the poker uses its rear-left beam (0.50 m), the throttle its
+  front-right beam and corroborated front bands (0.30 m). A lone grid cell
+  cannot restart the wake timer. The hero checks the front-left radial at
+  0.50 m and the left and centre grid bands at 0.30 m. The low left-front
+  side beam counts inside 0.25 m, or inside 0.50 m after closing by 0.12 m
+  since the wake or last drive. Both sides under 0.50 m keep all arms in.
+- While an arm is still tucked from travel, an extra check looks for objects
+  within 0.50 m. Both 8×8 arrays flicker. Use the same neighbouring-cell
+  agreement as steering, or for a thin branch require the same cell within
+  0.10 m of its last distance on consecutive distinct samples. Rear columns
+  5–7 face Rex's left. Never apply this extra check to the initial wake.
 - The stationary check runs about every 200 ms. Nearby returns request a tuck
   without centring the head. Recent range points stay in consideration for up
-  to eight seconds. Each tucked arm needs two clear seconds. A new
-  obstruction can interrupt an
-  unfolding sequence and request a fresh park. Human holds, hand work and
-  operator control can defer stationary retraction. The host joystick keeps
-  the full stance. Standalone ESP32 gamepad driving has no servo interlock.
+  to eight seconds. Each tucked arm needs two clear seconds. A new obstruction
+  can interrupt unfolding and request a fresh park. Human holds, hand work
+  and operator control can defer stationary retraction. The host joystick
+  keeps the full stance. Standalone ESP32 gamepad driving has no servo interlock.
 
-In startup `2509eb75` all arms stayed in with 1.56 m rear left, 1.447 m
-front right and 0.889 m ahead. The other readings and exact cause were not
-recorded. The earlier drive margins reproduced a lockout with those distances
-and synthetic side beams. `arm_clearance` now records the reasons by arm,
-missing sensors and side distances when the hold changes. The correction
-has synthetic coverage (`tests/test_dynamic_arms.py`) and awaits a live wake.
+Startup `2509eb75` kept all arms in. The extra diagnostics in `855ec8cd`
+showed grid vetoes repeatedly resetting the poker and throttle timers. A
+steady left-side reading around 0.36 m held the high hero arm. No ToF fault
+or camera veto was logged. Replaying the 25 logged changes with simulated
+cells and servo pulses released both arms after 2.03 s and left the hero
+at its awake pose. Raw grid frames were not logged. Live verification is pending.
 
-The low ring
-and forward camera do not measure the entire space swept by an arm. Thin legs,
-branches, projecting edges and objects behind Rex can still be missed. A pulse
-receipt cannot establish physical clearance or contact.
+The low ring and forward camera do not measure the entire space swept by an
+arm. Thin legs, branches, projecting edges and objects behind Rex can still
+be missed. A pulse receipt cannot establish physical clearance or contact.
 
 ## Limits (owner-approved September 27; self-initiated equalized October 2)
 

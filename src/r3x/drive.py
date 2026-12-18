@@ -15,6 +15,7 @@ from uuid import uuid4
 from .adapters.esp32 import DriveLink, RadarLink, open_serial
 from .contracts import Cancellation, Cancelled, ProviderFailure
 from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, camera_arm_hazards, proximity_arms, stationary_arm_blocks,
+                          ExtensionGrid, extension_hazards, POKER_KEEP_CLEAR_M, THROTTLE_EXTEND_CLEAR_M,
                           allowed_turn, arm_readings, arms_blocked, beside_gap, body_room,
                           camera_points, clearance, corner_gaps, corner_points, corner_steer, describe_bearing, face_range,
                           front_room, front_surface, image_bearing, move_allowance, out_of_view, radar_bodies,
@@ -805,6 +806,7 @@ class DriveBase:
         self.motion_until = 0.
         self.history = deque(maxlen=6)
         self.flinch = Flinch()
+        self._reset_arm_sensing(frozenset())
         self._arm_clear_since = {}    # Kept arm -> when its space was first seen clear.
         self._arm_blocked_shown = None   # Arms and sensor availability, not every range fluctuation.
         self.origin = None
@@ -1058,6 +1060,7 @@ class DriveBase:
                 keep = ALL_ARMS if getattr(self.servos, 'arm_guard', False) else arms_blocked(self.space())
                 if manual['parked'] == 'arm_out':
                     keep -= {'throttle'}
+                self._reset_arm_sensing(keep)
                 self.servos.finish_base_motion(keep_parked=keep)
         finally:
             self._manual = None
@@ -4227,6 +4230,7 @@ class DriveBase:
                     self.trace.emit('arm_clearance', status='kept_parked' if keep else 'released', arms=sorted(keep),
                                     **readings)
                 # A picture is wanted after this drive: the head stays still for it first.
+                self._reset_arm_sensing(keep)
                 self.servos.finish_base_motion(look_pending=bool(plan.look_after), keep_parked=keep)
             self.motion_until = self.clock() + 1.
             self.moving.clear()
@@ -4347,6 +4351,12 @@ class DriveBase:
         finally:
             self._lock.release()
 
+    def _reset_arm_sensing(self, travel_arms):
+        self._travel_arms = travel_arms
+        self._front_extension = ExtensionGrid()
+        self._rear_extension = ExtensionGrid()
+        self._left_baseline = None
+
     def _stationary_arms(self, now):
         kept = getattr(self.servos, 'kept_arms', None) or frozenset()
         guarded = getattr(self.servos, 'arm_guard', False)
@@ -4357,7 +4367,18 @@ class DriveBase:
         details = {}
         if guarded:
             telemetry, space, remembered, front, rear, camera = self._arm_reading(now, stationary=True)
-            reasons, faults = stationary_arm_blocks(telemetry, space, remembered, front, rear, kept, camera)
+            self._travel_arms &= kept
+            # Only the return from travel needs the extra grid veto. At wake
+            # use the poker beam and the throttle's corroborated front bands.
+            grid = frozenset()
+            if self._travel_arms:
+                grid = self._travel_arms & extension_hazards(
+                    self._front_extension.columns(front, THROTTLE_EXTEND_CLEAR_M),
+                    self._rear_extension.columns(rear, POKER_KEEP_CLEAR_M))
+            reasons, faults = stationary_arm_blocks(telemetry, space, remembered, grid, camera, self._left_baseline)
+            if not faults:
+                side = float(telemetry['tof_mm']['lf']) / 1000.
+                self._left_baseline = max(self._left_baseline or 0., side)
             blocked = frozenset().union(*reasons.values())
             details = dict(blocks={k: sorted(v) for k, v in reasons.items()}, unavailable=faults,
                            left_m=space['left_m'], right_m=space['right_m'], front_left_m=space['front_left_m'])

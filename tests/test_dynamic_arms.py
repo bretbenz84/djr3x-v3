@@ -64,6 +64,8 @@ class DynamicArms(ArmFixture, unittest.TestCase):
         self.assertEqual(self.robot.kept_arms, ALL_ARMS)
 
     def test_person_approaching_while_stationary_moves_only_the_exposed_arm(self):
+        self.room()
+        self.drive.tick_arm_clearance()
         self.room(lf=480)
         before = self.pose((0, 6, 8, 9, 10, 12, 13))
         self.drive.tick_arm_clearance()
@@ -150,6 +152,35 @@ class DynamicArms(ArmFixture, unittest.TestCase):
         self.assertEqual(self.drive.tick_arm_clearance(), {'throttle'})
         self.robot._arm_return.join(3.)
 
+    def test_rear_left_grid_hit_still_holds_poker_but_releases_throttle_after_a_drive(self):
+        self.room()
+        self.run_trip(DriveStep('turn', degrees=30.))
+        self.fake.rear_grid = [1800]*63 + [350]
+        settle()
+        self.drive.tick_arm_clearance()
+        self.clock.wait(2.1)
+        settle()
+        self.assertEqual(self.drive.tick_arm_clearance(), {'throttle'})
+        self.robot._arm_return.join(3.)
+        self.assertEqual(self.robot.kept_arms, {'poker'})
+
+    def test_scattered_single_cells_cannot_pin_both_arms_after_a_turn(self):
+        self.room()
+        self.run_trip(DriveStep('turn', degrees=30.))
+        released = set()
+        for n in range(12):
+            front, rear = [1800]*64, [1800]*64
+            front[5 + (n % 3)*8] = 391
+            rear[6 + (n % 4)*8] = 360
+            self.fake.sensors = lambda: ({}, front)
+            self.fake.rear_grid = rear
+            self.clock.wait(.22)
+            settle()
+            released.update(self.drive.tick_arm_clearance() or ())
+        self.robot._arm_return.join(3.)
+        self.assertEqual(released, {'poker', 'throttle'})
+        self.assertFalse(self.robot.kept_arms)
+
     def test_required_throttle_with_no_route_refuses_before_wheels(self):
         self.room()
         stranded = {8: 4280, 9: 2048, 10: 9048}
@@ -215,12 +246,26 @@ class StartupClearance(ArmFixture, unittest.TestCase):
         self.robot._arm_return.join(3.)
         self.assertFalse(self.robot.kept_arms)
 
-    def test_rear_left_grid_hit_still_holds_poker_but_releases_throttle(self):
-        self.fake.rear_grid = [1800]*63 + [350]
-        settle()
-        self.drive.tick_arm_clearance()
-        self.clock.wait(2.1)
-        settle()
-        self.assertEqual(self.drive.tick_arm_clearance(), {'throttle'})
-        self.robot._arm_return.join(3.)
-        self.assertEqual(self.robot.kept_arms, {'poker'})
+    def test_wake_with_flickering_grid_and_static_left_side_reaches_awake_pose(self):
+        # 855ec8cd: side 35-36 cm, front left usually 87 cm, centre 91 cm,
+        # front right 93 cm, poker 156 cm. Individual grid cells weren't logged.
+        from r3x.servo_poses import AWAKE_ARMS, REST, POKER_UP
+        self.fake.tof.update(lf=358, lb=920, rf=951, rb=990, fl_radial=873, fr_radial=926)
+        awake = dict(AWAKE_ARMS + REST + POKER_UP)
+        for frame in range(15):
+            front = [873, 873, 873, 917, 917, 926, 926, 926]*8
+            if frame % 3:
+                front[22] = 402
+            if frame == 6:
+                front[8:10] = [494, 494]
+            self.fake.sensors = lambda: ({}, front)
+            self.fake.rear_grid = [1700]*64
+            if frame % 5:
+                self.fake.rear_grid[21] = 360
+            self.clock.wait(.22)
+            settle()
+            if self.drive.tick_arm_clearance():
+                self.robot._arm_return.join(3.)
+        self.assertFalse(self.robot.kept_arms)
+        self.assertEqual(self.pose(awake), awake)
+        self.assertEqual(self.drive._near_arms(self.clock(), turning=True), ALL_ARMS)

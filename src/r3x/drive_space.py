@@ -910,28 +910,48 @@ def camera_arm_hazards(view, matrix, *, margin=.90):
     return frozenset(blocked)
 
 
-def extension_hazards(front, rear):
-    """Even an isolated non-floor zone can be a twig or chair leg. Delay unfolding
-    without feeding single-zone noise to steering or initiating a new retraction."""
+class ExtensionGrid:
+    """After a drive, a thin object can fill only one cell. Require a neighbour
+    or the same cell at a similar distance on consecutive distinct samples."""
+
+    def __init__(self):
+        self.frame = None
+        self.previous = {}
+        self.confirmed = frozenset()
+
+    def columns(self, matrix, limit_m):
+        if matrix is None:
+            self.frame = None
+            self.previous = {}
+            self.confirmed = frozenset()
+            return self.confirmed
+        # DriveLink publishes a new grid list per frame. Its shallow snapshot
+        # preserves that list across polls, even if two frames share a clock tick.
+        if matrix['grid'] is not self.frame:
+            self.frame = matrix['grid']
+            zones = matrix_zones(matrix)
+            if zones is None:
+                self.previous = {}
+                self.confirmed = frozenset(range(8))
+                return self.confirmed
+            near = {i: mm / 1000. for i, mm in enumerate(matrix['grid'])
+                    if 25 <= mm < min(limit_m * 1000, matrix['rej'][i // 8])}
+            self.confirmed = frozenset(i % 8 for i, value in near.items()
+                                       if i in zones or (i in self.previous and
+                                                          abs(value - self.previous[i]) <= ZONE_AGREE_M))
+            self.previous = near
+        return self.confirmed
+
+
+def extension_hazards(front_columns, rear_columns):
     blocked = set()
-    for matrix, limit, behind in ((front, THROTTLE_EXTEND_CLEAR_M, False), (rear, POKER_KEEP_CLEAR_M, True)):
-        if not matrix:
-            continue
-        grid, reject = matrix.get('grid', ()), matrix.get('rej', ())
-        if len(grid) != 64 or len(reject) != 8:
-            return ALL_ARMS
-        for i, mm in enumerate(grid):
-            if not 25 <= mm < min(limit * 1000, reject[i // 8]):
-                continue
-            if behind:
-                # Rear sensor faces backward. Columns 0-2 see Rex's right.
-                if i % 8 >= 5:
-                    blocked.add('poker')
-            else:
-                if i % 8 <= 4:
-                    blocked.add('hero')
-                if i % 8 >= 3:
-                    blocked.add('throttle')
+    if any(col <= 4 for col in front_columns):
+        blocked.add('hero')
+    if any(col >= 3 for col in front_columns):
+        blocked.add('throttle')
+    # Rear sensor faces backward. Columns 0-2 see Rex's right.
+    if any(col >= 5 for col in rear_columns):
+        blocked.add('poker')
     return frozenset(blocked)
 
 
@@ -945,18 +965,23 @@ def arm_sensor_faults(telemetry, space):
     return faults
 
 
-def stationary_arm_blocks(telemetry, space, remembered, front, rear, kept, camera):
+def stationary_arm_blocks(telemetry, space, remembered, grid, camera, left_baseline):
     """Reasons for holding each arm at rest. Use its reach, not the space needed to spin."""
     faults = arm_sensor_faults(telemetry, space)
     if faults:
         return {'sensor_unavailable': ALL_ARMS}, faults
     tof = telemetry['tof_mm']
-    reasons = {'reach': arms_blocked(space), 'camera': camera,
-               'grid': kept & extension_hazards(front, rear)}
+    reasons = {'reach': arms_blocked(space), 'camera': camera, 'grid': grid}
     # A genuinely tight passage still needs all three tucked.
     if max(space['left_m'], space['right_m']) < .50:
         reasons['narrow_passage'] = ALL_ARMS
-    if min(_meters(tof['lf']), space['front_left_m'], space['front_center_m']) < .50:
+    # The side beam is low and 67.5 degrees off centre. A steady side
+    # reading alone does not put something in the high, forward arm's way.
+    side = _meters(tof['lf'])
+    if side < .25 or (side < .50 and left_baseline is not None and left_baseline - side >= .12):
+        reasons['left_approach'] = {'hero'}
+    if (space['front_radial_left_m'] < .50
+            or min(space['front_left_m'], space['front_center_m']) < .30):
         reasons['front_left'] = {'hero'}
     # Ignore the lateral beams behind the elbow and on the flush right side.
     # Only retain points in the sectors the arms occupy, even after a turn.
@@ -965,7 +990,7 @@ def stationary_arm_blocks(telemetry, space, remembered, front, rear, kept, camer
         gap = math.hypot(x, y) - RING_RADIUS
         if x < 0 and 0 < y < -x and gap < POKER_KEEP_CLEAR_M:
             recent.add('poker')
-        if x > 0 and y >= 0 and gap < .50:
+        if x > 0 and 0 <= y < x and gap < .30:
             recent.add('hero')
         if x > 0 and -x < y <= 0 and gap < THROTTLE_KEEP_CLEAR_M:
             recent.add('throttle')
