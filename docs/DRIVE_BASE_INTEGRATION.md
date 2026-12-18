@@ -137,6 +137,13 @@ wheel control and stop zones. No firmware change is needed.
 | Spin, bank or continuous steering | Poker and throttle | Hero |
 | Tight hallway, nearby turn or degraded ToF | All three | None |
 
+- A forward crawl of up to 0.8 m alongside a wall can use the straight stance
+  when the front beams and grid show braking room, both sides have clearance,
+  heading is available and the controller confirms zero steering gain. This
+  temporarily disables both wall centring and front steering corrections.
+  Rex stops if he loses that clearance or heading, or drifts more than 10°.
+  Firmware stop zones and emergency side repulsion remain active. A lateral wall
+  alone does not put the poker in the rear-left obstacle zone.
 - A plan can add tucks between legs. Arms never unfold between legs. A turn checks
   the longer swing radius for an arm left out. A required throttle fold with no
   valid route refuses the move. If a new hazard threatens an arm left out while

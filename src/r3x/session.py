@@ -2764,8 +2764,9 @@ class Session:
                             context_chars=context_sizes(context),
                             reasoning_effort=getattr(self.brain,"reasoning_effort",None))
             went_silent, withheld = [False], [False]
-            def generate(request):
+            def generate(request, *, already_queued=""):
                 nonlocal first_token_at, first_output_at, generated
+                opening = ""
                 calls = []
                 stream = None
                 if not opportunity and first_output_at is None:
@@ -2849,9 +2850,28 @@ class Session:
                         if len(generated) > 4000:
                             raise ProviderFailure("ReplyLengthLimit")
                         if request.context.get('trigger') != 'pet_arrival':
+                            # A result can echo the entire pre-tool line across several
+                            # chunks. Release the text at the first difference.
+                            if already_queued:
+                                opening += delta
+                                start = opening.lstrip()
+                                if already_queued.startswith(start):
+                                    continue
+                                delta = opening
+                                if start.startswith(already_queued) and start[len(already_queued)].isspace():
+                                    delta = start[len(already_queued):].lstrip()
+                                    if not delta:
+                                        continue
+                                    self.trace.emit('tool_opening_echo_removed', turn_id=turn_id)
+                                already_queued = opening = ''
                             for phrase in splitter.add(delta):
                                 put_phrase(phrases, phrase, cancel)
                     cancel.check()
+                    if opening and opening.strip() == already_queued:
+                        generated = ''  # Only the echo. Use the usual empty-result recovery.
+                    elif opening:
+                        for phrase in splitter.add(opening):
+                            put_phrase(phrases, phrase, cancel)
                     if calls and generated.strip():raise ProviderFailure("SpeechToolProtocolViolation")
                     if request.context.get('trigger') == 'pet_arrival' and generated.strip():
                         # Check the whole unsolicited entrance before its first phrase can escape.
@@ -4164,7 +4184,8 @@ class Session:
                             'work, claim a save or action succeeded, or use unsupported facts from the rejected note.'}))
                     self.trace.emit("model_request",turn_id=turn_id,primary_calls=0,purpose="tool_result_continuation",
                                     reasoning_effort=getattr(self.brain,"reasoning_effort",None))
-                    more = generate(followup)
+                    queued = streamed.get(call.call_id, '').strip() if streamed_phrases.get(call.call_id) else ''
+                    more = generate(followup, already_queued=queued)
                     if more:
                         # Only one thing may follow a result: someone just introduced in person is passed
                         # the message waiting for them (November 29, "It's JT"), as the reply's own line.
@@ -4197,7 +4218,7 @@ class Session:
                             'they said. Never claim an unsuccessful save succeeded.'}))
                         self.trace.emit('model_request', turn_id=turn_id, primary_calls=0,
                             purpose='empty_tool_reply_recovery')
-                        if generate(recovery):
+                        if generate(recovery, already_queued=queued):
                             raise ProviderFailure('ToolContinuationLimit')
                         if not generated.strip():
                             raise ProviderFailure('EmptyToolContinuation')

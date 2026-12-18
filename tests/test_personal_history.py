@@ -11,15 +11,15 @@ from tests.test_memory_core import MemoryFixture, observation
 
 
 class PersonalHistoryTests(MemoryFixture):
-    def ask(self, text, call):
+    def ask(self, text, call, reply=('R2-D2, of course. He kept that ship in one piece.',)):
         class Brain:
             def __init__(self): self.snapshots = []
             def reply(self, snapshot, cancel):
                 self.snapshots.append(snapshot)
                 if snapshot.continuation:
-                    yield 'R2-D2, of course. He kept that ship in one piece.'
+                    yield from reply
                     return
-                yield ToolText('h', 'personal_history', 'Ah, the Endor Express.', True)
+                yield ToolText('h', 'personal_history', call.arguments['say_first'], True)
                 yield call
         brain = Brain()
         session = Session('s', brain, OutputOwner(SyntheticTTS(), SyntheticSink(), self.state.trace),
@@ -30,6 +30,20 @@ class PersonalHistoryTests(MemoryFixture):
             return brain, session.process_turn(capture, Transcript(text, 0, True), 0, observation(), ())
         finally:
             session.close()
+
+    def test_a_lookup_continuation_does_not_speak_its_streamed_opening_twice(self):
+        line = 'Ah, you caught me guessing.'
+        call = ToolCall('h', 'personal_history', {'say_first': line, 'section': 'catchphrases'})
+        brain, result = self.ask("No, that's not where it's from.", call,
+                                 ('Ah, you ', 'caught me guessing.', ' I checked my old catchphrases.'))
+        self.assertEqual(result.completed_text, [line, 'I checked my old catchphrases.'])
+        self.assertEqual(len(brain.snapshots), 2)
+
+    def test_similar_opening_with_a_different_ending_is_kept(self):
+        line = 'Ah, you caught me guessing.'
+        call = ToolCall('h', 'personal_history', {'say_first': line, 'section': 'catchphrases'})
+        _, result = self.ask('Really?', call, ('Ah, you caught me ', 'guessing again.'))
+        self.assertEqual(result.completed_text, [line, 'Ah, you caught me guessing again.'])
 
     def test_a_star_tours_question_is_answered_from_his_own_memory(self):
         claims, people = self.store.claims(), len(self.store.people())

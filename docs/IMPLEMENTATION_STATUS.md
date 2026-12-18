@@ -16,7 +16,14 @@ The first correction after `2509eb75` still failed on `855ec8cd`. Flickering
 8×8 hits blocked the wake and a steady side beam tucked the hero. The wake
 now excludes isolated hits. After travel, a grid return needs neighbouring
 or repeated evidence. A replay of 25 logged changes with synthetic grid cells
-released both arms at 2.03 s. The 235 focused checks passed. Live recheck pending.
+released both arms at 2.03 s. The owner confirmed wake extension.
+
+The next one-foot move selected a steering crawl and turned 23° right. A short,
+clear crawl can now hold its heading with the poker out. In simulation it stops
+if a front beam closes even with a clear grid. Separately, a lookup reply
+repeated its opening. The session now skips an exact echo across streamed chunks
+before queuing speech. Both fixes still need live verification.
+
 The installed depth model on synthetic 640×480 frames produced both profiles in
 one pass (12 warm samples, median 104.5 ms, maximum 106.4 ms). This measured no
 detection accuracy. Combined live workload, clearance and response time remain open.

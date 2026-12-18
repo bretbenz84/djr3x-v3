@@ -1509,19 +1509,26 @@ class DriveBase:
                 'where': describe_bearing(bearing) if bearing is not None else 'in view; placed when the step runs',
                 'basis': 'speaker_recognized_face'}
 
-    def _assist(self, on):
+    def _assist(self, on, *, confirm=False):
         """Firmware wall-steering on or off (its own slow and stop zones are untouched).
 
         Off sets the steering gain to zero: the firmware keeps only its last-resort push
         away from a wall inside 13 cm. A partial config is applied at once and does not
         interrupt motion (V2 config_params.cpp)."""
-        if self._assist_gain is None or on == self._assist_on:
-            return
+        if self._assist_gain is None:
+            return False
+        if on == self._assist_on and not confirm:
+            return True
         try:
-            self.link.send({'cmd': 'config', 'assist_gain': self._assist_gain if on else 0.})
+            gain = self._assist_gain if on else 0.
+            seq = self.link.send({'cmd': 'config', 'assist_gain': gain})
             self._assist_on = on
+            if confirm:
+                ack = self._await_ack(seq, .5, self.wait)
+                return bool(ack and ack.get('accepted') and (ack.get('config') or {}).get('assist_gain') == gain)
+            return True
         except ProviderFailure:
-            pass
+            return False
 
     @staticmethod
     def _near_target(space, bearing, range_m=None, stop_at=0.):
@@ -2163,7 +2170,7 @@ class DriveBase:
     def _tight(space, need):
         """Tight space for a forward move: a wall within half a metre of either side, a front
         corner close, or one side of the path limited while straight ahead is more open. The
-        move is then a steered crawl rather than one firmware leg."""
+        move is then a monitored crawl, with steering if needed."""
         sides = [v for v in (space.get('left_m'), space.get('right_m')) if v is not None]
         corners = [v for v in (space.get('front_left_m'), space.get('front_right_m')) if v is not None]
         path, centre = space.get('path_m'), space.get('path_center_m')
@@ -2240,6 +2247,14 @@ class DriveBase:
             out['turned_deg'] = round(out.get('turned_deg', 0.) + sum(abs(p['turned_deg']) for p in passed), 1)
         return out
 
+    @staticmethod
+    def _straight_room(space, remaining):
+        """The full corridor is clear to the end of the leg, with room to brake."""
+        # Gain zero also removes the firmware's front steering correction.
+        return (not space['health']
+                and min(space.get('path_m') or 0., space.get('front_m') or 0.) >= remaining + FRONT_MARGIN
+                and min(space.get('left_m') or 0., space.get('right_m') or 0.) >= SIDE_FREE_M)
+
     def _crawl(self, meters, plan, cancel, top, row):
         """A forward crawl through tight space as a continuous drive setpoint, at the room's
         speed under top (the step's paced speed).
@@ -2250,8 +2265,17 @@ class DriveBase:
         matrix sees crossing the path ahead. It runs until the distance is made, something
         is in the path ahead, a wall is about to touch, the firmware blocks, or the wheels
         stop making headway."""
-        self._ensure_parked(cancel)
+        # da65c9cd: a clear one-foot move alongside a wall selected the turn
+        # stance and wall centring steered him 23 degrees off the requested line.
+        straight = (getattr(self.servos, 'arm_guard', False) and meters <= STRAIGHTEN_WITHIN_M
+                    and self._straight_room(self.space(), meters)
+                    and self._heading(self._telemetry()) is not None
+                    and self._assist(False, confirm=True))
+        self._ensure_parked(cancel, 'forward' if straight else 'turn')
         start = self._telemetry()
+        if straight and (self._heading(start) is None or not self._straight_room(self.space(), meters)):
+            self._assist(True)
+            return self._refused_move(row, 'straight_path_changed', self.space())
         start_odom, start_heading = dict(start.get('odom') or {}), self._heading(start)
         row = {**row, 'commanded_m': round(meters, 2), 'slowed_for_tight_space': True, 'crawled': True}
         speeds = RollSpeeds()
@@ -2262,7 +2286,7 @@ class DriveBase:
         travelled, progressed_at, last_mark = 0., self.clock(), 0.
         graces = [0]
         began_in_doorway = self._doorway(self.space())
-        self._assist(True)
+        self._assist(not straight)
         self._wheels_on('move', self._origin)
         try:
             lin, why = self._speed_limit(self.space(), top)
@@ -2313,8 +2337,17 @@ class DriveBase:
                 # right is a 0.5 rad/s turn to the right, into the door): as when he turns into an
                 # opening beside him, it is off for that stretch. Its push inside 13 cm stays, and so
                 # does the host's own share from the side sensors.
-                self._assist(surface is None)
-                ang = steer(space, telemetry.get('tof_mm'), surface)
+                if straight:
+                    # Never silently convert this straight leg to an arc with the poker out.
+                    heading = self._heading(telemetry)
+                    if (heading is None or abs(wrap(heading - start_heading)) > MIN_TURN
+                            or not self._straight_room(space, meters - travelled)):
+                        status, reason = 'blocked', 'straight_path_changed'
+                        break
+                    ang = 0.
+                else:
+                    self._assist(surface is None)
+                    ang = steer(space, telemetry.get('tof_mm'), surface)
                 lin, why = self._crawl_speed(space, top, ang)
                 ang, guarded_lin, corner = self._corner_guard(ang, lin, telemetry, beams=False)
                 if corner:

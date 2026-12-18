@@ -39,6 +39,59 @@ class DynamicArms(ArmFixture, unittest.TestCase):
         self.assertEqual(turn, {**dict(DRIVE_ARMS + POKER_DRIVE + PARK), 4: before[4]})
         self.assertEqual(self.robot.kept_arms, {'throttle', 'poker'})
 
+    def test_forward_one_foot_with_a_wall_on_the_left_keeps_poker_out_and_heading_straight(self):
+        self.room(lf=360, lb=360, rf=950, rb=950, rl=1560, rl_radial=1560)
+        before = self.pose((6, 12, 13))
+        poses = []
+        handle = self.fake.handle
+        def record(command):
+            if command['cmd'] == 'drive' and command['lin']:
+                poses.append(self.pose((6, 12, 13)))
+            handle(command)
+        self.fake.handle = record
+        receipt = self.drive.execute(plan(DriveStep('move', meters=.3048, pace='easy')), Cancellation())
+        self.assertEqual(receipt.status, 'completed', receipt)
+        self.assertTrue(poses)
+        self.assertTrue(all(p == before for p in poses), poses)
+        self.assertLess(abs(self.fake.theta), 1.)
+        self.assertGreater(self.fake.assist_gain, 0.)
+        self.robot._arm_return.join(3.)
+        self.assertNotIn('poker', self.robot.kept_arms)
+
+    def test_short_straight_crawl_stops_if_the_path_closes(self):
+        self.room(lf=360, lb=360, rf=950, rb=950)
+        self.fake.sensors = lambda: ({}, [520]*64 if self.fake.x > .05 else None)
+        receipt = self.drive.execute(plan(DriveStep('move', meters=.3048, pace='easy')), Cancellation())
+        self.assertEqual((receipt.status, receipt.reason), ('blocked', 'arm_clearance_changed'), receipt)
+        self.assertGreater(receipt.travelled_m, 0.)
+        self.assertLess(receipt.travelled_m, .3)
+        self.assertLess(abs(self.fake.theta), 1.)
+        self.assertGreater(self.fake.assist_gain, 0.)
+
+    def test_front_radial_closing_beside_clear_grid_stops_the_straight_crawl(self):
+        self.room(lf=360, lb=360, rf=950, rb=950)
+        self.fake.sensors = lambda: ({'fl_radial': 510, 'fl': 510} if self.fake.x > .05 else {}, None)
+        receipt = self.drive.execute(plan(DriveStep('move', meters=.3048, pace='easy')), Cancellation())
+        self.assertEqual((receipt.status, receipt.reason), ('partial', 'straight_path_changed'), receipt)
+        self.assertLess(receipt.travelled_m, .3)
+        self.assertGreater(self.fake.assist_gain, 0.)
+
+    def test_unconfirmed_wall_steering_requires_poker_tuck(self):
+        self.room(lf=360, lb=360, rf=950, rb=950)
+        handle = self.fake.handle
+        poses = []
+        def record(command):
+            if command.get('assist_gain') == 0.:
+                self.fake.emit(type='ack', seq=command['seq'], accepted=False)
+                return
+            if command['cmd'] == 'drive' and command['lin']:
+                poses.append(self.pose(dict(POKER_DRIVE)))
+            handle(command)
+        self.fake.handle = record
+        self.drive.execute(plan(DriveStep('move', meters=.3048, pace='easy')), Cancellation())
+        self.assertTrue(poses)
+        self.assertTrue(all(p == dict(POKER_DRIVE) for p in poses), poses)
+
     def test_reverse_parks_only_the_poker_in_open_space(self):
         self.room()
         before = self.pose((4, 8, 9, 10))

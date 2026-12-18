@@ -168,7 +168,7 @@ class FakeBase:
                 'kff', 'min_duty', 'breakaway_duty', 'accel_lin', 'accel_ang', 'counts_per_meter_l',
                 'counts_per_meter_r', 'track_width_m', 'assist_engage_mm', 'assist_gain')}
             self.emit(type='ack', seq=seq, accepted=True, reason=None,
-                      config={**echo, 'manual_autoreturn': True, 'assist_enabled': True})
+                      config={**echo, 'manual_autoreturn': True, 'assist_enabled': True, 'assist_gain': self.assist_gain})
         elif name in {'turn', 'move'}:
             if self.owner == 'manual':
                 self.emit(type='ack', seq=seq, accepted=False, reason='manual_override')

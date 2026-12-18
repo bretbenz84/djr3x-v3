@@ -1002,7 +1002,6 @@ def proximity_arms(telemetry, space, remembered=(), *, turning=False) -> frozens
     """Extra margins while moving, including room for the arm sweep."""
     if arm_sensor_faults(telemetry, space):
         return ALL_ARMS
-    tof = telemetry['tof_mm']
     gaps = corner_gaps(remembered)
     left = min(space['left_m'], gaps.get(1, math.inf))
     right = min(space['right_m'], gaps.get(-1, math.inf))
@@ -1014,9 +1013,11 @@ def proximity_arms(telemetry, space, remembered=(), *, turning=False) -> frozens
     blocked = set(arms_blocked(space))
     if min(left, space['front_left_m'], space['front_center_m']) < .85:
         blocked.add('hero')
-    behind = min((math.hypot(x, y) - RING_RADIUS for x, y in remembered if x < 0 and y > 0),
+    # The low, lateral lb beam sees a wall parallel to the forward path.
+    # Only returns behind the poker count on a straight roll. Turns tuck it regardless.
+    behind = min((math.hypot(x, y) - RING_RADIUS for x, y in remembered if 0 < y < -x),
                  default=math.inf)
-    if min(_meters(tof['lb']), space['rear_left_m'], behind) < .70:
+    if min(space['rear_left_m'], behind) < .70:
         blocked.add('poker')
     if min(right, space['front_right_m'], space['front_center_m']) < .60:
         blocked.add('throttle')
