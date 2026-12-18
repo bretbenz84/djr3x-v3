@@ -56,6 +56,19 @@ class DreamTests(TasteFixture):
         self.assertEqual(result.status, 'completed', self.trace.rows[-4:])
         return self.brain.snapshots[0].context
 
+    def test_dream_question_without_a_story_still_reaches_both_providers(self):
+        self.start(say('Sometimes! Nothing I can remember from last night.'))
+        self.hear('Did you have any dreams last night?')
+        self.assertEqual(len(self.brain.snapshots), 1)
+        view = self.brain.snapshots[0].context
+        self.assertNotIn('private_dream', view)
+        self.assertNotIn('dreams_recalled', view)
+        for brain in (wire.OpenAIBrain('key'), wire.ClaudeBrain('key')):
+            payload = wire.PromptCopyTests().payload(brain, view)
+            self.assertIn('You sometimes dream', payload)
+            self.assertIn('Never invent one', payload)
+        self.assertFalse(self.rows())
+
     def test_hello_spends_one_story_only_on_completed_audio_and_recall_is_on_request(self):
         self.make()
         self.wake()

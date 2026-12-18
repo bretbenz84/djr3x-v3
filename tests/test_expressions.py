@@ -407,6 +407,15 @@ class CameraPass(unittest.TestCase):
         with mock.patch.object(camera.stop, 'wait'):
             camera._analyze()
 
+    def test_empty_analyzed_views_reach_the_picture_even_without_expression_reading(self):
+        camera = self.camera()
+        present = Present()
+        camera.on_faces = present.camera_view
+        camera.encoder.analyze.return_value = []
+        self.run_frames(camera, 2)
+        picture = present.describe(present.view_at)
+        self.assertEqual(picture['audience_uncertain']['consecutive_views_without_a_face'], 2)
+
     def test_looks_reach_the_face_rows_and_the_picture_between_turns(self):
         camera = self.camera()
         camera.expressions = mock.Mock(read_faces=mock.Mock(return_value=[smile(.9)]))

@@ -245,6 +245,8 @@ class Present:
         self.spoke = {}          # person_id -> last supported speech
         self.face_at = float('-inf')     # Any eligible face.
         self.speech_at = float('-inf')   # Any trusted human speech.
+        self.empty_views = 0
+        self.view_at = float('-inf')
         self.audience_seen = None        # (person_id, at): last evidenced private audience.
         self.company_at = float('-inf')  # When more than one person was last in evidence.
         self.pets = Pets()
@@ -347,6 +349,15 @@ class Present:
                 return None
             return {'in_view_since': ago(now - self.stranger_first), 'name_asked': False,
                     'meaning': GUIDE['right_now.someone_new']}
+
+    def camera_view(self, faces, at):
+        """Count actual analyzed frames only. Polling an empty cache tells us nothing."""
+        with self.lock:
+            if at <= self.view_at:
+                return
+            self.view_at = at
+            self.empty_views = 0 if faces else self.empty_views + 1
+            self.saw_expressions(faces, at)
 
     def saw_expressions(self, faces, now):
         """The looks on faces in view, every camera pass and at each turn. For the picture only:
@@ -587,16 +598,20 @@ class Present:
         wall is the local wall-clock datetime."""
         names = names or {}
         with self.lock:
-            people = []
+            no_face = self.empty_views > 0 and self.view_at > max(self.face_at, self.speech_at)
+            people, uncertain = [], []
             for person, at in sorted(self.recognized.items(), key=lambda item: -item[1]):
                 if not self.here(person, now):
                     continue
                 seen = now - at
-                status = ('recognized just now' if seen < 3 else
-                          f'here; last recognized {ago(seen)} (probably just out of view or unrecognized)')
+                if no_face:
+                    uncertain.append({'person_id': person, 'name': names.get(person),
+                                      'last_recognized': ago(seen)})
+                    continue
+                status = 'recognized just now' if seen < 3 else f'last recognized {ago(seen)}'
                 people.append({'person_id': person, 'name': names.get(person), 'status': status,
                                'here_since': ago(now - self.visit_since.get(person, at))})
-            unknown = now - self.face_at <= 3 and not any(now - t <= 3 for t in self.recognized.values())
+            unknown = not no_face and now - self.face_at <= 3 and not any(now - t <= 3 for t in self.recognized.values())
             pet_ago = self.pets.seen_ago(now)
             things = [{'thing': label, 'seen': ago(now - row['at']), 'where': row['position']}
                       for label, row in sorted(self.things.items(), key=lambda item: -item[1]['at'])
@@ -644,6 +659,15 @@ class Present:
                        'things_seen': things,
                        'conversation': conversation,
                        'meaning': GUIDE['right_now']}
+            if no_face:
+                picture['audience_uncertain'] = {
+                    'recent_people': uncertain,
+                    'consecutive_views_without_a_face': self.empty_views,
+                    'last_camera_sample': ago(now - self.view_at),
+                    'heard_since_your_last_line': self.speech_at > (self.last_rex or {}).get('at', float('-inf')),
+                    'meaning': 'No face detected. They may have left, turned away or been lost when you moved. '
+                               'Judge from the scene, your movements and the conversation. A visit or plan alone '
+                               'is no evidence anyone is still listening.'}
             if wall is not None:
                 from .occasions import calendar_note
                 calendar = calendar_note(wall.date())   # Owner, November 27: holidays near today.

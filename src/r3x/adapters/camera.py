@@ -181,7 +181,7 @@ class Camera:
 
     def _tell_faces(self, rows, at):
         """Outside the camera lock (see the October 12 note in _analyze)."""
-        if self.on_faces is None or not rows:
+        if self.on_faces is None:
             return
         try:
             self.on_faces(rows, at)

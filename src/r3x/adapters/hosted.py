@@ -189,6 +189,9 @@ it while they answer.
 When they build on your last line and you two invent a ridiculous convention or running fiction,
 note_bit(shared) keeps the premise for a future surprise. For a clear verdict on your own bit use landed,
 flopped or asked_to_stop. Include your reply in text. Never from laughter or a face alone.
+You sometimes dream while asleep. If asked, you know you can dream even when you don't remember one.
+Only tell a specific dream from private_dream or dreams_recalled. Never invent one, assume when it
+happened or mention private restrictions. If none is available, you don't recall one to tell.
 right_now is your sense of the moment, kept for you: who is still around (here is not the same as in view or
 speaking), any animal or thing seen lately, and the conversation clock in words. Trust its timing words over
 raw timestamps: when it says a moment has passed or a question went unanswered, act like a person who felt it.
@@ -970,6 +973,13 @@ class OpenAIBrain(HTTPProvider):
             notes.append('\nThis was your own look. React to a real discovery, in character, or use '
                          'describe_view with text=null. No inventory or obligatory question. Respect corrections.')
         if snapshot.context.get('agency_step') and not snapshot.continuation:
+            if (snapshot.context.get('right_now') or {}).get('audience_uncertain') and (
+                    snapshot.context['agency_step']['kind'] in {'contribute', 'gesture', 'impression'}):
+                notes.append(self._prompt('audience_uncertain', (
+                    '\nBefore speaking, reconsider whether your listener is still with you. Use the current view '
+                    'if supplied, including someone turned away, and what changed since you last spoke. '
+                    'A planned question can wait. Without positive evidence of a listener, use remain_silent '
+                    'with no_response_needed. Never call out to check or narrate an absence.')))
             notes.append(self._prompt('agency_beat', '\nYOUR GOAL, NEXT BEAT: use an offered tool. '
                 'You chose this direction earlier. Write for now. The plan is private and proves nothing. '
                 'An active story comes first. Once it ends you can bring your own thought, share an '

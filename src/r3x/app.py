@@ -633,7 +633,7 @@ class App:
                 if camera:
                     # Looks reach his sense of the moment between turns too (owner, November 3).
                     camera.expressions = next((p for p in optional if p.capability.name=='expressions' and 'expressions' in active),None)
-                    camera.on_faces = state.present.saw_expressions
+                    camera.on_faces = state.present.camera_view
                 if objects:
                     from .photo_memory import PhotoMemory
                     state.objects=objects

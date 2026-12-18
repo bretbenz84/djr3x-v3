@@ -6,6 +6,26 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## A listener out of view and questions about dreams — December 17
+
+On December 17, Rex still listed his listener in `people_here` when he asked a
+follow-up after they stepped away. Replaying the logged detections and
+speech through `Present` now shows 46 consecutive views without a face and no trusted
+speech since his last line. The person moves to `audience_uncertain.recent_people`.
+The camera reports empty analyzed frames separately from a missing or stale cache.
+No number of frames decides that someone left. The planner and performer weigh the
+conversation and scene. With scene sharing enabled, the performer can see a fresh
+cached view even for a catch-up question. This adds no model call. Visit continuity,
+speaker inference and memory permissions retain their existing rules.
+
+The same visit had no dream to share. Both reply personas now know Rex sometimes
+dreams even without a story. Specific stories still require a private offer or recall.
+
+200 focused blocked-I/O checks passed with synthetic inputs, including a scripted
+pass and both providers' request contents. The full suite ran 2,899 tests with 15 skipped
+and no failures. The log replay checked state only. Real
+model choices, extra image cost and live behavior still need [supervised checks](INITIAL_TEST_PROGRAM.md#listener-out-of-view).
+
 ## Side conversations — December 17
 
 In the evening visit, Rex correctly left “Max, come here” and “No, no” alone. Five seconds

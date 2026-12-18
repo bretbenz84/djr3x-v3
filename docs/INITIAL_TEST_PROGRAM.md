@@ -1,5 +1,17 @@
 # Initial test program and acceptance plan
 
+### Listener out of view
+
+December 17, 2026. With drive disabled, start a conversation and leave the room after
+Rex answers. Check the next plan and lull for `right_now.picture.audience_uncertain`,
+an `audience_view` when a fresh image was needed and available, and whether he calls
+after you. Come back and continue the topic. Repeat while turning away but staying
+in view, then while talking from outside the frame. Record both misplaced questions
+and missed chances to talk. A missing face alone cannot establish departure.
+
+Ask whether he ever dreams and whether he had one last night when he has none to
+tell. He should know he sometimes dreams and avoid inventing a story or date.
+
 ### Side conversations
 
 December 17, 2026. During an ordinary supervised visit, keep drive disabled for these checks.

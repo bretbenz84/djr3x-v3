@@ -23,6 +23,14 @@ class CompanyEvidenceTests(unittest.TestCase):
         self.assertIsNone(company_evidence({'current_view': {'faces': far}}, 'Hello.'))   # A tiny far face is not company.
         self.assertEqual(company_evidence({'current_view': {'faces': faces}}, None), {'people_around': 2})
 
+    def test_a_group_out_of_view_may_still_be_talking_to_each_other(self):
+        present = Present()
+        present.saw_faces([{'identity': 'a'}, {'identity': 'b'}], 100)
+        present.camera_view([], 101)
+        context = {'right_now': present.describe(101)}
+        self.assertIsNone(company_evidence(context, None))
+        self.assertEqual(company_evidence(context, 'Do you need that?'), {'people_around': 2, 'rex_named': False})
+
     def test_in_company_the_request_names_the_rule_and_the_persona_holds_it(self):
         from r3x.adapters.hosted import PERSONA, OpenAIBrain
         from r3x.contracts import Cancellation, Snapshot

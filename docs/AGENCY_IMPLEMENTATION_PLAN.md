@@ -90,7 +90,10 @@ or avoided, or a declined invitation; it stays as context), a failed premise
 floor to people talking to each other only pauses it. Stop, quiet, forgetting and
 corrections erase it.
 
-**Who counts as still here.** A known person is present while recognized by face or
+**Who counts as still here.** The visit can outlast evidence that someone is listening.
+After face-free camera observations supersede the last contact, the picture marks
+the audience uncertain. The planner and performer judge the scene and conversation
+before directing more talk at them. For keeping a goal, a known person is present while recognized by face or
 supported voice within 45 seconds. Live sessions showed recognition gaps of up to 50
 seconds with the owner sitting still, so an unrecognized face or trusted speech continues
 their visit, but only for three minutes after the last positive recognition and only while

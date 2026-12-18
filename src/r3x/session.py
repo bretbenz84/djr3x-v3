@@ -227,6 +227,10 @@ def company_evidence(context, utterance):
     picture = context.get('right_now') or {}
     people = max(len([f for f in faces if (f.get('face_width_px') or 48) >= 48]),
                  len(picture.get('people_here') or ()) + bool(picture.get('unrecognized_face_in_view')))
+    # Losing sight of a group doesn't turn their next words into a private exchange.
+    # Their earlier presence alone is no audience for a line of Rex's own.
+    if utterance is not None:
+        people = max(people, len((picture.get('audience_uncertain') or {}).get('recent_people', ())))
     if people < 2:
         return None
     named = None
@@ -850,8 +854,8 @@ class Session:
                'something appeared at the edge of his view' if kind == 'peripheral_arrival' else
                'turning back after a brief distraction' if kind == 'returning_from_glance' else
                f'nothing in particular: his eyes wandered off {nearest if boxed else "them"} for a moment' if kind == 'glancing_away' else
-               'just looking around the room' + ('' if boxed else '; nobody is in view') if kind == 'looking_around_the_room' else
-               f'looking at {nearest}')
+               'just looking around the room' + ('' if boxed else '; no face in view') if kind == 'looking_around_the_room' else
+               f'looking at {nearest}' if boxed else 'no face in view')
         middle = []
         objects = getattr(self.state, 'objects', None)
         for row in (objects.snapshot(min_samples=1) if objects else ()):
@@ -2637,6 +2641,15 @@ class Session:
                     scene_images = ()
                     context.pop('scene_description', None)
                     context['observations'] = [c for c in context.get('observations', []) if c.get('kind') != 'scene']
+                # A plan can outlive its audience. Reconsider against the current scene even
+                # when it was already offered or the plan didn't call for a visual topic.
+                if (not scene_images and context['right_now'].get('audience_uncertain') and not self.state.frozen
+                        and agency_step['kind'] in {'contribute', 'gesture', 'impression'}):
+                    observer = self.state.scene_observer
+                    view = observer.snapshot(True) if observer else None
+                    if view and view[1]:
+                        scene_images = view[1][-1:]
+                        self.trace.emit('audience_view', turn_id=turn_id, frame_id=scene_images[0].frame_id)
                 self.trace.emit('agency_step_started',turn_id=turn_id,**agency_step)
             elif self.state and self.agency_planner and not opportunity and not game_on:
                 # The goal Rex chose steers this reply only when it fits; the human comes first.

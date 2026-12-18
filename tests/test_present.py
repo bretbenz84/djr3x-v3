@@ -87,6 +87,18 @@ class PresentRules(unittest.TestCase):
         self.assertTrue(present.arriving('bret', later))
         self.assertFalse(present.arriving('bret', later + ARRIVAL_SECONDS + 1))
 
+    def test_a_voice_out_of_view_is_evidence_but_a_polled_cache_is_not_a_new_view(self):
+        present = Present()
+        present.heard('sam', 100)
+        present.saw_faces([], 101)
+        self.assertNotIn('audience_uncertain', present.describe(101))
+        present.camera_view([], 102)
+        self.assertEqual(present.describe(102)['people_here'], [])
+        present.heard('sam', 103)
+        self.assertEqual(present.describe(103)['people_here'][0]['person_id'], 'sam')
+        present.camera_view([], 104)
+        self.assertTrue(present.describe(104)['audience_uncertain']['heard_since_your_last_line'])
+
     def test_a_question_left_hanging_is_described_as_a_passed_moment(self):
         present = Present()
         present.heard('bret', 100)
@@ -159,6 +171,47 @@ class PresentInConversation(memory_tests.MemoryFixture):
         self.show(bret, 'back', back)
         self.tick(back)
         self.assertEqual(self.executor.snapshots[0].context['trigger'], 'visual_arrival')
+
+    def test_a_planned_question_can_pass_when_the_listener_has_disappeared(self):
+        from r3x.contracts import ToolCall
+        from r3x.scene import SceneImage
+        from tests.test_agency_plan import draft
+        from tests.test_claude_replies import OpenAIBrain, ClaudeBrain, PromptCopyTests
+        self.setup_owner()
+        sam = self.enroll(name='Sam')
+        present = self.state.present
+        present.saw_faces([face(90, sam, 'a')], 90)
+        self.state.agency.human_spoke(sam, 92)
+        present.rex_said('Getting everything dialed in is half the adventure.', 96)
+        plan = {**draft(), 'goal_kind': 'catch_up', 'scope': 'audience'}
+        plan['steps'][0]['instruction'] = 'Ask which part of the setup Sam is adjusting.'
+        self.planner.choose = lambda f, c: plan
+        self.state.agency.pending_subject = {'person_id': sam}
+        for at in (93, 95, 99):
+            present.camera_view([], at)
+        self.state.scene_observer = SimpleNamespace(snapshot=lambda include_offered:
+            ('same', (SceneImage('now', 100, 'data:image/png;base64,synthetic'),)) if include_offered else None)
+        self.executor.choose = lambda s, c: iter([ToolCall('pass', 'remain_silent', {
+            'reason': 'no_response_needed', 'invitation_update': None, 'intent_update': None, 'next_opportunity': None})])
+        self.assertEqual(self.tick(100).status, 'suppressed')
+        self.assertEqual(len(self.executor.snapshots), 1)
+        beat = self.executor.snapshots[0]
+        self.assertEqual(beat.context['agency_step']['goal_kind'], 'catch_up')
+        self.assertEqual([image.frame_id for image in beat.images], ['now'])
+        for view in (self.planner.requests[0], beat.context):
+            picture = view['right_now']
+            self.assertEqual(picture['people_here'], [])
+            self.assertEqual(picture['audience_uncertain']['recent_people'][0]['name'], 'Sam')
+        for brain in (OpenAIBrain('key'), ClaudeBrain('key')):
+            self.assertIn('Without positive evidence of a listener', PromptCopyTests().payload(brain, beat.context))
+        self.assertEqual(present.unanswered, 0)
+        self.assertEqual(present.last_rex['at'], 96)
+        # Same visit, new evidence. No waiting for a timeout or a whole new greeting.
+        back = face(101, sam, 'b')
+        present.camera_view([back], 101)
+        present.saw_faces([back], 101)
+        self.assertNotIn('audience_uncertain', present.describe(101))
+        self.assertEqual(present.describe(101)['people_here'][0]['person_id'], sam)
 
     def test_every_reply_and_plan_sees_the_moment_in_words(self):
         self.setup_owner()
