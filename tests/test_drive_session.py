@@ -172,14 +172,39 @@ class DriveSessionTests(MemoryFixture):
         self.assertEqual(self.rows('drive_result')[0]['steps'][0]['reason'], 'shortened_by_clearance')
         self.assertEqual(len(self.brain.snapshots), 1)
 
-    def test_interrupted_trip_does_not_power_off_or_offer_another_move(self):
-        call = drive_call(step('move', meters=1.), text='Goodnight!', speak='after_motion')
+    def test_estimated_distance_can_end_at_an_obstacle_then_power_off(self):
+        call = drive_call(step('move', meters=1.), text='Made it!', speak='after_motion')
+        call.arguments['shut_down_after'] = True
+        self.setup_drive(call)
+        self.fake.block_after = .75
+        exits = []
+        self.session.on_shutdown = exits.append
+        result = self.turn('Move forward about a meter then shut down.')
+        self.assertEqual(self.rows('drive_result')[0]['status'], 'partial')
+        self.assertEqual(exits, [self.rows('turn')[0]['turn_id']])
+        self.assertNotIn('Made it!', result.completed_text)
+        self.assertEqual(len(self.brain.snapshots), 1)
+
+    def test_no_wheel_travel_does_not_power_off(self):
+        call = drive_call(step('move', meters=1.))
+        call.arguments['shut_down_after'] = True
+        self.setup_drive(call, followup='No room here. Staying on.')
+        self.fake.owner = 'manual'
+        settle()
+        exits = []
+        self.session.on_shutdown = exits.append
+        self.turn('Move forward then power off.')
+        self.assertFalse(self.fake.x)
+        self.assertFalse(exits)
+
+    def test_block_before_another_step_does_not_power_off_or_retry(self):
+        call = drive_call(step('move', meters=1.), step('turn', degrees=90.), text='Goodnight!', speak='after_motion')
         call.arguments['shut_down_after'] = True
         self.setup_drive(call, followup='I got blocked. Staying on.')
         self.fake.block_after = .2
         exits = []
         self.session.on_shutdown = exits.append
-        result = self.turn('Move forward three feet and power off.')
+        result = self.turn('Move forward three feet, turn left and power off.')
         self.assertEqual(result.completed_text, ['I got blocked. Staying on.'])
         self.assertFalse(self.brain.snapshots[-1].tools_enabled)
         self.assertEqual(exits, [])
@@ -477,6 +502,40 @@ class DriveSessionTests(MemoryFixture):
         self.assertTrue(turns)
         self.assertLess(turns[0]['deg'], -45.)   # Right, the side he was told.
         self.assertFalse(any(c['cmd'] == 'move' for c in self.fake.commands))
+
+    def test_face_me_uses_closest_radar_bearing_without_a_face_or_audio_direction(self):
+        from tests.test_drive import FakeRadar
+        self.setup_drive(drive_call(step('face', target='speaker'), text='Turning your way.'))
+        self.drive.radar = FakeRadar()
+        self.drive.radar.bodies_list = [
+            {'target_id': 'radar:+110', 'bearing_deg': 110., 'range_m': 3., 'confidence': .95, 'moving': True},
+            {'target_id': 'radar:-65', 'bearing_deg': -65., 'range_m': 1.2, 'confidence': .7, 'moving': True}]
+        self.turn('Can you turn to face me?')
+        turns = [c['deg'] for c in self.fake.commands if c['cmd'] == 'turn']
+        self.assertEqual(len(turns), 1)
+        self.assertAlmostEqual(turns[0], -65., delta=6.)  # Controller compensates for coasting.
+        self.assertFalse(any(c['cmd'] == 'move' for c in self.fake.commands))
+        receipt = self.rows('drive_result')[0]['steps'][0]
+        self.assertEqual(receipt['reason'], 'radar_direction_only_no_face_in_view')
+        self.assertEqual(receipt['radar_range_m'], 1.2)
+        self.assertEqual(receipt['radar_bearing_deg'], -65.)
+
+    def test_face_me_does_not_turn_on_a_lost_radar_return(self):
+        from tests.test_drive import FakeRadar
+        self.setup_drive(drive_call(step('face', target='nearest_person')))
+        self.drive.radar = FakeRadar()
+        self.drive.radar.bodies_list = [
+            {'target_id': 'radar:+110', 'bearing_deg': 110., 'range_m': 2., 'confidence': .8, 'moving': True}]
+        def lost(snapshot, cancel):
+            if snapshot.continuation:
+                yield 'Which side are you on?'
+            else:
+                self.drive.radar.bodies_list.clear()
+                yield self.brain.call
+        self.brain.reply = lost
+        self.turn('Face me.')
+        self.assertEqual(self.rows('drive_result')[0]['reason'], 'radar_target_lost')
+        self.assertFalse(any(c['cmd'] in {'turn', 'move'} for c in self.fake.commands))
 
     def test_face_me_with_no_side_named_says_why_honestly(self):
         self.setup_drive(drive_call(step('face', target='speaker')), followup='Which side are you on?')

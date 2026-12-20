@@ -23,7 +23,8 @@ NEW_THING_BEAT = ('You just noticed something in front of you that was not in th
                   'One or two short sentences. Skip it only if the conversation has already reacted to it.')
 # Owner, December 4: "oh hey where did your telescope go?", and of the tree in January "guess the tree got too
 # dry and Christmas is over". A big thing every earlier photo of the view shows and this look does not.
-GONE_THING_BEAT = ('You just noticed that something which has always been in front of you here is gone: {things}. '
+GONE_THING_BEAT = ('The usual view is missing something your earlier photos showed: {things}. '
+                   'That absence matters even if the object itself is familiar. Give it priority over incidental clutter. '
                    'Notice the gap out loud now, unprompted: ask where it went, or say your own guess at what became '
                    'of it when the date or what you know of these people explains it. Curious and a little put out, '
                    'never alarmed. One or two short sentences. Skip it only if the conversation has already covered it.')
@@ -306,6 +307,16 @@ def is_collision_warning(text: str) -> bool:
     """A warning that he is about to hit something ("You're gonna hit the island!")."""
     words = " ".join(re.sub(r"[^a-z' ]", " ", text.lower().replace("\u2019", "'")).split())
     return any(f" {phrase} " in f" {words} " for phrase in COLLISION_WARNINGS)
+
+
+def moved_until_blocked(receipt, plan):
+    """An estimated distance ran out of room on the last move. Never count a stop or fault."""
+    if not receipt or receipt['status'] != 'partial' or len(receipt['steps']) != len(plan.steps):
+        return False
+    last = receipt['steps'][-1]
+    return (last['action'] == 'move' and last['status'] == 'blocked'
+            and last.get('reason') in {'blocked', 'path_blocked'}
+            and (last.get('travelled_m') or 0.) > 0.)
 
 
 def drive_fell_short(receipt):
@@ -3674,6 +3685,10 @@ class Session:
                             if args.get('shut_down_after'):
                                 cancel.check()
                                 shutdown_requested = True
+                        elif args.get('shut_down_after') and moved_until_blocked(receipt, drive_plan):
+                            # The distance was an estimate. No retry or prewritten arrival claim.
+                            cancel.check()
+                            shutdown_requested = True
                         elif not opportunity:
                             # Refused, rejected or incomplete: the model explains from the receipt, or
                             # once tries another way that still does what was asked.

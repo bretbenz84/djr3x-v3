@@ -15,6 +15,15 @@ December 19. Pending supervised acceptance.
    both together and with a brief pause. Check the joined words, the drive flag,
    completed receipt, final delivery and a single normal shutdown in that order.
    In a separate trial stop the trip during motion. He should stay on.
+4. Ask for different finger tempos and reverse which hand leads. Check that both
+   hands finish together and return to their original positions. Compare physical
+   movement to the commanded pulses.
+5. With the camera facing away and two people at different distances, ask Rex to
+   face you. Compare his first turn with the nearest radar bearing. Repeat with
+   a spoken side. Check that a radar-only turn makes no claim of recognition.
+6. With a familiar large object missing from a view documented on two earlier
+   days, let an unrelated exchange finish. Listen for a spontaneous question at
+   a lull. Compare a visit where he never got to speak with one where he did.
 
 ### Directional arm protection
 

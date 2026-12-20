@@ -993,7 +993,8 @@ class VoiceRuntime:
                     news = places.change_to_mention() if places is not None and hasattr(places, 'change_to_mention') else None
                     if news:
                         from .session import change_beat
-                        if agency.insert_beat(change_beat(news), now, new_thing=list(news['things'])):
+                        if agency.insert_beat(change_beat(news), now, new_thing=list(news['things']),
+                                              missing_thing=bool(news['gone'])):
                             news['queued'] = True
                     # A dark room with a light of his that is off (owner, December 4): he offers, once.
                     offer = self.dark_room.poll() if self.dark_room is not None and not news else None

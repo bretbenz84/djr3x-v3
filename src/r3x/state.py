@@ -586,9 +586,10 @@ class CoreState:
                 raw = {**raw, 'target': 'nearest_person', 'direction': None, 'degrees': None}
             elif (action == 'face' and raw.get('target') == 'speaker' and 'speaker' not in offered
                     and origin != 'self_initiated' and 'nearest_person' in offered):
-                # December 6 (0a95be99): no face of theirs in view and nothing said about where they are.
-                # Rex asks which side rather than guess or turn by the microphones.
-                raise ValueError('SpeakerNotPlaced')
+                # Radar places a possible listener, never a speaker identity.
+                if not any(t['kind'] == 'radar_body' for t in offered.values()):
+                    raise ValueError('SpeakerNotPlaced')
+                raw = {**raw, 'target': 'nearest_person'}
             if action == 'seek' and raw.get('target') is not None:
                 # September 27: the model put "white door on the left" in target. A seek names
                 # things only in words; keep them as the description rather than refuse.

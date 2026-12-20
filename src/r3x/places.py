@@ -218,6 +218,14 @@ CHANGE_PER_RUN = 12         # ...and how many a run may make (one small hosted c
 CHANGE_DONE = .92           # A view this like one already compared this run is not compared again.
 CHANGE_THINGS = 3           # New things named for one view.
 CHANGE_NEWS_DAYS = 3        # How long a thing stays new to him.
+
+
+def change_words(label):
+    """Count the object words. 'Large silver objects' and 'large telescope' shared only a size."""
+    from .familiarity import words
+    return set(words(label)) - {'large', 'small', 'tall', 'long', 'wide', 'black', 'white', 'silver', 'brown'}
+
+
 # A dark room (owner, December 4: "Could he notice that a room is dark and offer to turn the light on"). His 120
 # described photos, by the picture's median grey level and the share of it darker than 40: every photo the
 # picture model itself called dim or dark with the lamps off sits at a median of 13 to 30 with .63 to .84 dark
@@ -230,6 +238,14 @@ DARK_HOLD_S = 20.           # Dark for this long, standing still, before it coun
 DARK_FRESH_S = 20.          # ...and seen dark this recently.
 DARK_NEAR_M = .6            # Something this close in front (a sofa back, a coat) is not a dark room.
 CHANGE_NEWS_S = 180.        # A just-noticed thing he has not got to mention in this long is no longer an opening.
+# The first undisturbed lull after the missing telescope came 190 seconds after the comparison.
+MISSING_NEWS_S = 300.
+
+
+def change_fresh(news, now):
+    return now - news['at'] <= (MISSING_NEWS_S if news['gone'] else CHANGE_NEWS_S)
+
+
 WAKE_WINDOW = 60.
 WAKE_FRAMES = 4
 WOKE_DIFFERENT = .70
@@ -364,6 +380,7 @@ class Places:
         self.change_pending = None   # {'q','photos'[, 'jpeg']}: a comparison waiting for the worker
         self.compared = []           # Views compared this run
         self.compared_at = float('-inf'); self.compare_count = 0; self.compare_failed = 0
+        self.gone_offered = set()    # Another angle this run is not another opening.
         self.change_news = []        # [{'new','gone','things','at','queued'}]: just noticed, for his own next beat
         self.view_q = None           # The view of the latest familiarity check
         self.dark_since = self.dark_at = None   # A dark view, standing still: since when, and last seen
@@ -1776,9 +1793,15 @@ class Places:
     def _note_change(self, q, new, gone):
         """Keep what was named new or gone for this view; True when it is news to him (not already noticed)."""
         import json
-        from .familiarity import words
         wall = self.wall_clock()
-        known = {(kind, w) for c in self.changes for kind in ('new', 'gone') for t in c[kind] for w in words(t)}
+        known_new = {w for c in self.changes for t in c['new'] for w in change_words(t)}
+        # A missing fixture may have been noticed without ever reaching speech.
+        # Only reconsider it on fresh two-day evidence, within its original news window.
+        missing_since = {}
+        for change in self.changes:
+            for thing in change['gone']:
+                for key in change_words(thing):
+                    missing_since.setdefault(key, change['first_at'])
         row = max(((dot(q, c['vector']), c) for c in self.changes if wall - c['first_at'] <= CHANGE_NEWS_DAYS * 86400),
                   key=lambda r: r[0], default=(0., None))
         body = json.dumps({'new': new, 'gone': gone})
@@ -1793,11 +1816,30 @@ class Places:
                           (change['id'], self.namespace, q.tobytes(), body, wall, wall))
             c.execute('DELETE FROM place_changes WHERE first_at<?', (wall - VIEW_KEPT_DAYS * 86400,))
         self.changes = [c for c in self.changes if c['first_at'] >= wall - VIEW_KEPT_DAYS * 86400]
-        # The same tree from another side is not news twice, nor a thing he already noticed this month.
-        fresh = {kind: [t for t in things if not {(kind, w) for w in words(t)} & known]
-                 for kind, things in (('new', new), ('gone', gone))}
+        fresh = {'new': [t for t in new if not change_words(t) & known_new], 'gone': []}
+        first = []
+        # Consult only delivery times for words in the observed object label.
+        # Neither a queued beat nor a photo comparison is evidence he said it.
+        for thing in gone:
+            keys = change_words(thing)
+            if keys & self.gone_offered:
+                continue
+            since = min((missing_since[k] for k in keys if k in missing_since), default=None)
+            if since is None:
+                first.append(thing)
+                fresh['gone'].append(thing)
+                continue
+            if wall - since > CHANGE_NEWS_DAYS * 86400:
+                continue
+            marks = ','.join('?' for _ in keys)
+            if not self.store.rows(f'SELECT 1 FROM talked_about WHERE word IN ({marks}) AND last_at>=? LIMIT 1',
+                                   (*keys, since)):
+                fresh['gone'].append(thing)
+        self.gone_offered.update(k for t in fresh['gone'] for k in change_words(t))
         if fresh['new'] or fresh['gone']:
-            self.change_news.append({**fresh, 'things': fresh['new'] + fresh['gone'], 'at': self.clock(), 'queued': False})
+            # Reopening the question does not create a second experience of the same loss.
+            self.change_news.append({**fresh, 'things': fresh['new'] + fresh['gone'], 'at': self.clock(),
+                                     'queued': False, 'first_gone': first, 'recorded': not (first or fresh['new'])})
             return True
         return False
 
@@ -1847,7 +1889,7 @@ class Places:
         """The things he just noticed and has no beat for yet, or None (the initiative loop asks)."""
         with self.lock:
             now = self.clock()
-            self.change_news = [n for n in self.change_news if now - n['at'] <= CHANGE_NEWS_S]
+            self.change_news = [n for n in self.change_news if change_fresh(n, now)]
             return next((n for n in self.change_news if not n['queued']), None)
 
     def changes_to_record(self):
@@ -1857,19 +1899,26 @@ class Places:
             fresh = [n for n in self.change_news if not n.get('recorded')]
             for item in fresh:
                 item['recorded'] = True
-            return [{'new': list(n['new']), 'gone': list(n['gone'])} for n in fresh]
+            return [{'new': list(n['new']), 'gone': list(n['first_gone'])} for n in fresh]
 
     def change_open(self, things):
         """Whether a beat about these things still has something to say: nobody, he included, has got to it."""
         with self.lock:
-            return any(n['things'] == list(things) and self.clock() - n['at'] <= CHANGE_NEWS_S for n in self.change_news)
+            return any(n['things'] == list(things) and change_fresh(n, self.clock()) for n in self.change_news)
 
     def change_said(self, text):
         """A heard line of his own: what it named is no longer waiting to be brought up."""
         from .familiarity import words
         said = set(words(text))
         with self.lock:
-            self.change_news = [n for n in self.change_news if not any(set(words(t)) & said for t in n['things'])]
+            for news in self.change_news:
+                remaining = [t for t in news['things'] if not change_words(t) & said]
+                if remaining != news['things']:
+                    # A remark about the new box must not spend the missing telescope.
+                    news.update(things=remaining, queued=False,
+                                new=[t for t in news['new'] if t in remaining],
+                                gone=[t for t in news['gone'] if t in remaining])
+            self.change_news = [n for n in self.change_news if n['things']]
 
     def tick(self):
         with self.lock:

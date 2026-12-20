@@ -186,6 +186,20 @@ class MusicDanceTests(DanceRobot):
 
 
 class FingerWiggleTests(DanceRobot):
+    def test_different_tempos_run_together_then_both_hands_return(self):
+        before = dict(self.port.pose)
+        for hand, fast, slow in [('hero', 17, 15), ('throttle', 15, 17)]:
+            since = len(self.port.packets)
+            receipt = self.robot.execute_pose('finger_wiggle_' + hand + '_faster', Cancellation(), hand)
+            self.assertEqual(receipt.status, 'pulses_reached')
+            self.assertEqual(dict(self.port.pose), before)
+            def cycles(channel):
+                positions = [v for ch, v in sent(self.port, since) if ch == channel]
+                midpoint = (min(positions) + max(positions)) / 2
+                return sum(a < midpoint <= b for a, b in zip(positions, positions[1:]))
+            self.assertGreater(cycles(fast), cycles(slow))
+            self.assertGreaterEqual(cycles(slow), 1)
+
     def test_wiggle_moves_only_the_hands_back_and_forth_and_returns_them(self):
         before = dict(self.port.pose)
         since = len(self.port.packets)

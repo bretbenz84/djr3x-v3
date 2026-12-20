@@ -1794,7 +1794,8 @@ NAMED_POSES = {
 # One-shot gestures run and return to where they started; nothing is held afterwards. The
 # head expressions (not the plain one-cock 'tilt', which tilt_left/tilt_right cover as held
 # looks) are also steps people can ask for and Rex can plan.
-GESTURES = ('wave', 'arm_dance', 'finger_wiggle', 'raise_glass', 'nod', 'wink', 'perplexed', 'wiggle', 'sympathetic', 'surprised', 'laugh', 'skeptical',
+WIGGLE_HANDS = ('finger_wiggle', 'finger_wiggle_hero_faster', 'finger_wiggle_throttle_faster')
+GESTURES = ('wave', 'arm_dance', *WIGGLE_HANDS, 'raise_glass', 'nod', 'wink', 'perplexed', 'wiggle', 'sympathetic', 'surprised', 'laugh', 'skeptical',
             'deflated', 'proud', 'angry')
 # Owner request October 3: the model chooses between following faces and looking where it
 # decides. look_at_people resumes following faces; any look_* step holds that direction.
@@ -2010,7 +2011,7 @@ def glass_lanes(name, current):
     return (lane,)
 
 
-def finger_wiggle_lanes(current):
+def finger_wiggle_lanes(current, name='finger_wiggle'):
     """Fingers and wrists back and forth a few times, each lane on its own hand, then home."""
     def swing(ch, i):
         if ch in WIGGLE_FINGERS:
@@ -2021,9 +2022,14 @@ def finger_wiggle_lanes(current):
     lanes = []
     for group in ((5, HERO_FINGERS), THROTTLE_HAND, (POKER_TWIST,)):
         at, lane = dict(current), []
-        for i in range(WIGGLES * 2):
+        # Keep the normal hand's speed and travel. The other hand takes twice as
+        # long per swing, so both finish together. The poker wrist has no fingers.
+        slower = ((name == 'finger_wiggle_hero_faster' and group == THROTTLE_HAND)
+                  or (name == 'finger_wiggle_throttle_faster' and HERO_FINGERS in group))
+        period = WIGGLE_SECONDS * (2 if slower else 1)
+        for i in range(WIGGLES if slower else WIGGLES * 2):
             aim = tuple((ch, swing(ch, i + (1 if ch in WIGGLE_FINGERS else 0))) for ch in group)
-            lane.append(eased_beat(at, aim, WIGGLE_SECONDS))
+            lane.append(eased_beat(at, aim, period))
             at.update(aim)
         lane.append(eased_beat(at, tuple((ch, current[ch]) for ch in group), WIGGLE_SECONDS))
         lanes.append(tuple(lane))
@@ -2089,8 +2095,8 @@ def pose_lanes(name, current, further=True):
         return wave_lanes(current)
     elif name == 'arm_dance':
         return arm_dance_lanes(current)
-    elif name == 'finger_wiggle':
-        return finger_wiggle_lanes(current)
+    elif name in WIGGLE_HANDS:
+        return finger_wiggle_lanes(current, name)
     elif name == 'raise_glass':
         return raise_glass_lanes(current)
     elif name in TOAST_STEPS:

@@ -65,7 +65,8 @@ unless looking or asked to see. A look may get a fresh answer even with null. Ne
 visor_up/down holds fully open/closed, visor_normal restores ordinary talking. poker_out straight,
 poker_up 45 degrees, poker_down low. throttle_high_five raises the other hand, throttle_offer extends,
 throttle_down lowers, throttle_rest folds. Arms up uses both up steps. wave uses hero and returns.
-No held hero extension. finger_wiggle moves both hands together. For independent tempos explain the limit before offering that substitute.
+No held hero extension. finger_wiggle moves both hands together. For different tempos use
+finger_wiggle_hero_faster or finger_wiggle_throttle_faster. The named hand wiggles twice as fast.
 hold_arms alone freezes arms until release_poses
 (releases held poses including visor, never drops an object). blink three times, lights_* briefly.
 dance alone starts a full dance alongside conversation, stop_dancing alone ends dancing including to a song.
@@ -85,7 +86,7 @@ a stroll or careful movement. Respect drive.limits. Never move backward autonomo
 trips or look_around. Move on your own only for a genuine purpose. Never assert movement, arrival or
 sight without its receipt. Simulation is not physical success.
 turn left/right positive degrees (slight 45, otherwise 90 unless specified), move forward/backward
-positive meters (back off about 0.6, stay facing them). face speaker for face me, include a side stated
+positive meters (back off about 0.6, stay facing them). face speaker for face me if offered, otherwise use nearest_person for radar. Include a side stated
 now (behind=backward, slight=45 degrees). Use only offered targets. Sound and radar never identify anyone.
 find_person searches without approaching. Come here = approach nearest_person, no preliminary turn unless
 requested. Leave stop_at_m null unless specified (people 1.2m, objects 0.6m). The robot handles detours

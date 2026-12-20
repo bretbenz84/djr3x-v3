@@ -5,6 +5,7 @@ out across days and rests; a view he sees most days is everyday; a greeting know
 Production Session, state owner and room evidence owner with fake clocks, synthetic fingerprints and a
 scripted reply model; no I/O."""
 import base64
+from array import array
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -431,6 +432,31 @@ class GoneThingTests(PlaceFixture):
             self.places.change_said('Where did your telescope go?')
             self.assertIsNone(self.places.change_to_mention())
 
+    def test_a_missing_fixture_he_never_mentioned_gets_another_chance_next_visit(self):
+        from r3x.familiarity import record
+        with TemporaryDirectory() as folder:
+            self.home(folder, [{'gone': ['telescope on tripod']}])
+            self.second_day()
+            self.places._note_change(array('f', unit(24)), [], ['large silver objects'])
+            self.restart(4)
+            self.watching()
+            self.stand(near(self.DOORWAY, 1, .95))
+            self.places.change_to_mention()['queued'] = True
+            self.restart(2)
+            self.watching()
+            self.answers = [{'new': ['cardboard box'], 'gone': ['large telescope on tripod']}]
+            self.stand(near(self.DOORWAY, 2, .95))
+            self.clock.now += 190
+            self.places.change_said('A cardboard box!')
+            self.assertEqual(self.places.change_to_mention()['things'], ['large telescope on tripod'])
+            with self.store.transaction() as conn:
+                record(conn, 'Where did the telescope go?', None, T0 + self.clock.now)
+            self.restart(0)
+            self.watching()
+            self.answers = [{'gone': ['telescope']}]
+            self.stand(near(self.DOORWAY, 3, .95))
+            self.assertIsNone(self.places.change_to_mention())
+
     def test_there_on_one_earlier_day_only_is_not_usually_there(self):
         with TemporaryDirectory() as folder:
             self.home(folder, [{'gone': ['moving box']}])
@@ -501,6 +527,25 @@ class NewThingBeatTests(memory_tests.MemoryFixture):
         self.assertTrue(news[0]['queued'])
         self.assertEqual(record['outcomes'][-1]['status'], 'completed')   # He brought it up.
         self.assertEqual(record['id'], goal)                           # The goal carries on.
+
+    def test_an_unheard_missing_object_question_waits_through_one_interruption(self):
+        self.setup_owner()
+        self.tick(100)
+        news = self.noticing(['telescope'])
+        news[0].update(new=[], gone=['telescope'])
+        def interrupt(snapshot, cancel):
+            self.session.note_speech(self.trace.at, sustained=True)
+            cancel.check()
+            yield 'Never heard.'
+        self.executor.choose = interrupt
+        self.assertEqual(self.tick(self.trace.at + 9).status, 'interrupted')
+        self.state.agency.human_spoke(None, self.trace.at + 1)
+        self.executor.choose = lambda s, c: iter(['Where did the telescope go?'])
+        self.assertEqual(self.tick(self.trace.at + 30).status, 'completed')
+        record = self.state.agency.record
+        step = record['steps'][record['cursor'] - 1]
+        self.assertEqual(step['new_thing'], ['telescope'])
+        self.assertEqual(record['outcomes'][-1]['heard_text'], 'Where did the telescope go?')
 
     def test_the_beat_is_let_go_once_it_has_been_said(self):
         from r3x.session import NEW_THING_BEAT

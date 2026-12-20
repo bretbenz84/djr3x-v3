@@ -14,8 +14,22 @@ in speech but could only submit the drive. The controller completed 0.76 m of a
 requested shutdown from the runtime.
 
 `drive_base.shut_down_after` now carries that intent on a direct, trusted request.
-It uses the normal exit callback after a completed receipt and output cleanup.
-No shutdown on a partial trip, stop, rejection, autonomous plan or retry.
+It uses the normal exit callback after output cleanup. A final distance move that
+made measurable progress before an obstacle blocked it also qualifies. A stop,
+rejection, fault, unfinished later step, autonomous plan or retry does not.
+
+Simulated controller checks cover unequal finger rhythms (four cycles against
+two, either hand leading) and turning toward the nearest persistent radar return
+without a visible face. Radar supplies direction only. The servo and drive
+firmware are unchanged.
+
+The room comparison detected a missing fixture but suppressed it because an
+earlier visit had already detected it. A fresh comparison within three days can
+now reopen an unspoken absence once per run. The check uses delivered word
+counts, so overlapping labels can still cause false matches. The opening lasts
+five minutes and can survive one interruption. New objects alone keep the
+three-minute window. Synthetic checks cover restart, delivery and interruption.
+
 Visual checks allow one “Hmm.” or silence before answering, including when
 the provider streams the opening in fragments. Simulated session tests cover
 these paths. Hosted selection, voice quality and physical behavior still need

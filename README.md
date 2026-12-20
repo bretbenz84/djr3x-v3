@@ -142,11 +142,16 @@ running.
 - **Music.** Ask for a song, album, artist, genre or playlist. He introduces it like a DJ and plays it
   from the Mac's Apple Music library. Say "Hey Rex" to pause it. While a song plays he dances to it.
 - **Dancing.** "Dance for us" and he dances for 30 seconds, head, arms and lights. "Stop" or "stop dancing"
-  ends it. "Wiggle your fingers" wiggles his fingers and wrists.
+  ends it. "Wiggle your fingers" moves both hands together. Ask for different tempos
+  and one hand wiggles twice as fast. You can specify the hero or throttle hand.
 - He can tell when someone smiles at his jokes, and reacts accordingly.
 
 ### See and move
 - He sees through his camera: ask "what do you see?" or "look left and see if the cup is there".
+- If a familiar fixture disappears, he can bring it up during a pause. A change he
+  saw but never mentioned can get another chance when he sees the gap again.
+- On “face me,” if he can't locate a face, he can turn toward the closest sustained
+  radar return. A direction you give him takes priority. Radar can't tell who spoke.
 - His head turns toward whoever he's talking to and follows faces. When he's not talking his body
   keeps moving slowly so he feels alive. Someone arriving at the edge of his view gets a glance, and
   a second look if they stay. He can also pose, gesture and dance with his arms.
@@ -433,8 +438,8 @@ request before carrying it out.
 - `animate_lights`: play a light animation (sparkle, blink, or a mood colour).
 - `drive_base`: drive the wheels: turn, move, face or approach a person or thing, or go find something.
   “Back up three feet and then shut down” can end the trip with a normal shutdown.
-  Rex stays on if the trip is refused, interrupted or only partly completed. A shorter
-  move that the controller completes within available clearance counts as completed.
+  If he travels part of the final distance and runs out of room, he still shuts down.
+  An explicit stop, refusal, fault or obstruction before a later step leaves him on.
 
 **Information and the house**
 - `weather`: look up current weather and the forecast.

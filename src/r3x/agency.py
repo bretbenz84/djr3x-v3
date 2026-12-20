@@ -779,13 +779,16 @@ class AgencyPlan:
     def step(self, now):
         if not self.applicable(now): return None
         record = self.record
-        if record.get('attempts') and self.speech_at > record.get('interrupted_at', float('inf')):
+        # A missing fixture can wait through one interruption. The room owner
+        # checks it is still timely and unmentioned before the retry is offered.
+        missing = record['steps'][record['cursor']].get('missing_thing')
+        if not missing and record.get('attempts') and self.speech_at > record.get('interrupted_at', float('inf')):
             # October 13: the camping question, cut off by a request for an impression, came back
             # after the impressions, and its follow-up after that. A beat a person talked over is
             # retried only when no real turn came in between (a noise, a cough).
             self._skip_current('overtaken_by_conversation', now)
             if not self.applicable(now): return None
-        overtaken = self.overtaken()
+        overtaken = not record['steps'][record['cursor']].get('missing_thing') and self.overtaken()
         return {'plan_id': record['id'], 'revision': self.revision, 'index': record['cursor'],
                 'scope': record['scope'], 'origin': record.get('origin', 'planner'),
                 'goal_kind': record['goal_kind'], 'subject': record['subject'],

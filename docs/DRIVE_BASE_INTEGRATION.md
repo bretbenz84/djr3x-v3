@@ -17,9 +17,9 @@ hallway no-reverse rule. No firmware was changed.
   selected arms tuck and the wheels start while his opening line plays, and `say_while` starts once the
   wheels do. The visor and mouth lights move with it; the head and arms keep the drive stance.
   See [Talking while rolling](#talking-while-rolling--october-24-2026).
-  - `nearest_person` is always offered and always valid: with nobody in view he looks for
-    the person first (toward the last voice, radar bodies, then around). The last located
-    voice is remembered as a room heading, so `speaker` stays correct as he turns.
+  - `nearest_person` resolves a face when the step runs. A requested face step can
+    use the closest fresh radar body when no face can be placed. A spoken side wins.
+    The microphones do not choose where the wheels turn.
   - Nothing rewrites a plan. Getting around obstacles happens inside an approach (below);
     the text-only `gpt-5.6-terra` route planner was retired on October 3.
 - **Seeking described things.** `seek` uses hosted vision looks (gpt-5.4-mini) to find
@@ -282,9 +282,12 @@ the firmware guard.
 
 The ESP32-S3 LD2450 ring is optional (`radar_port`). Bodies must persist in at least three
 of the last 1.5 s of frames; V2's cross-seam merge is kept. They appear as targets with
-bearing, range and movement; `find_person` looks at an optional chosen target first, then
-radar bodies, then the voice direction, then ±90° and 180° sweeps, stopping when a face
-appears. Approaching a radar body turns first, then approaches a face the camera actually
+bearing, range and movement. A requested “face me” can turn in place once toward
+the nearest sustained return. A lost return can cancel that turn. The receipt
+records the radar bearing, range and whether a face came into view.
+`find_person` checks a chosen target, the recognized speaker's face direction,
+then radar bodies nearest first. A requested search can continue with ±90° and
+180° sweeps, stopping when a face appears. Approaching a radar body turns first, then approaches a face the camera actually
 sees, or moves straight toward the radar range if none. Radar is never identity.
 
 ## Stronger model: measured, then used narrowly

@@ -1413,7 +1413,10 @@ class DriveBase:
                    } if recovering else {
                    'available': ok, 'unavailable_reason': reason, 'unavailable_meaning': unavailable_meaning(reason)}
         if ok and origin == 'requested' and not any(t['target_id'] == 'speaker' for t in targets):
-            offered['speaker_unplaced'] = SPEAKER_UNPLACED_MEANING
+            offered['speaker_unplaced'] = (
+                'For a request to face them, use face nearest_person. Include any side they gave. Otherwise '
+                'turn toward the closest radar return if nobody is visible. This does not identify the speaker.'
+                if bodies else SPEAKER_UNPLACED_MEANING)
         charger = self.charger_turns(now) if ok else None
         if charger:
             offered['on_charger'] = {**charger, 'allowed_steps': list(CHARGER_STEPS),
@@ -2575,6 +2578,17 @@ class DriveBase:
             # A person in view when the plan was made is looked for again instead (October: a turn
             # the model added before "come here" left him facing away from someone he had seen).
             return {'kind': 'voice_direction', 'bearing_deg': 0., 'range_m': None, 'basis': 'directed_turn'}, 0., None
+        if (step.target in {'nearest_person', 'speaker'} and step.action == 'face'
+                and plan.origin == 'requested' and self.radar and not self._directed):
+            # A face or an explicit side already won above. Take one fresh bearing,
+            # without sweeping past a person the camera still cannot see.
+            bodies = self.radar.bodies() or ()
+            closest = min((b for b in bodies if (b.get('range_m') or 0) > 0),
+                          key=lambda b: b['range_m'], default=None)
+            if closest:
+                return {**closest, 'kind': 'radar_body'}, 0., None
+            if any(t.get('kind') == 'radar_body' for t in plan.targets.values()):
+                return None, 0., 'radar_target_lost'
         if anyone:
             # "Come here" with nobody in view is a request to find the person, never a
             # refusal (October 3: refused once, then given up on after a wrong turn).
@@ -2607,7 +2621,8 @@ class DriveBase:
             bearing = wrap(target['bearing_deg'])
             if abs(bearing) <= 10:
                 break
-            turn = self._turn(max(-180., min(180., bearing)), plan, cancel, bank=step.action == 'approach')
+            turn = self._turn(max(-180., min(180., bearing)), plan, cancel,
+                              escape=target['kind'] != 'radar_body', bank=step.action == 'approach')
             turned += turn.get('turned_deg', 0.)
             if turn['status'] != 'completed':
                 return {**row, **{k: v for k, v in turn.items() if k != 'action'}, 'turned_deg': turned}
@@ -2619,7 +2634,11 @@ class DriveBase:
                 return {**row, 'status': 'lost', 'reason': 'target_not_redetected_after_turn', 'turned_deg': turned}
         faces = self._fresh_faces(self.clock())
         reason = None
-        if target['kind'] not in CAMERA_KINDS and not faces:
+        if target['kind'] == 'radar_body':
+            row.update(basis='radar', radar_range_m=target.get('range_m'), radar_bearing_deg=target['bearing_deg'])
+            if not faces:
+                reason = 'radar_direction_only_no_face_in_view'
+        elif target['kind'] not in CAMERA_KINDS and not faces:
             # October 19 (b4ce6464): a 0 degree "face me" on a remembered voice with nobody in
             # view became "There, I've turned to face you". The receipt says what was done.
             reason = ('already_facing_voice_direction_no_face_in_view' if abs(turned) < 5
@@ -4068,7 +4087,8 @@ class DriveBase:
         row = {'action': 'find_person'}
         if self._fresh_faces(self.clock()):
             return {**row, 'status': 'completed', 'reason': 'person_already_visible', 'turned_deg': 0.}
-        candidates = [b['bearing_deg'] for b in ((self.radar.bodies() if self.radar else None) or [])]
+        bodies = (self.radar.bodies() if self.radar else None) or []
+        candidates = [b['bearing_deg'] for b in sorted(bodies, key=lambda b: b.get('range_m') or math.inf)]
         # Owner, December 6: the microphones do not choose where the wheels look; a recognized speaker's face
         # offered at plan time does.
         voice = self._predicted(plan.targets['speaker']) if plan.targets.get('speaker') else None
