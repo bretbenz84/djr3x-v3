@@ -23,6 +23,9 @@ class Cancellation:
     # Its heavier on_start notification can arrive later on the producer thread.
     playback_started: Event = field(default_factory=Event, repr=False)
 
+    # Keep generation running while the microphone checks a possible continuation.
+    checking_voice: Event = field(default_factory=Event, repr=False)
+
     def is_committed(self) -> bool:
         return self.playback_started.is_set() or bool(self.committed and self.committed())
 

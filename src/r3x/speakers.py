@@ -63,6 +63,27 @@ class VoiceObservation:
     motion: bool = False   # Servo/base motion overlapped the speech: lower confidence, never discard.
 
 
+@dataclass(eq=False)
+class VoicePreview:
+    """Short-lived onset sample for turn timing only. Never enters the tracker."""
+    at: float
+    pending: bool = True
+    voice: VoiceObservation | None = None
+
+
+def distinct_voice(source: VoiceObservation, other: VoiceObservation | None) -> bool:
+    """Require separation from the pooled voice and every available source window."""
+    if not other or source.namespace != other.namespace:
+        return False
+    for voice in (source, other):
+        if (not voice.embedding or voice.mixed or voice.direction_conflict
+                or voice.voiced_seconds < .5 or (voice.consistency is not None and voice.consistency < .45)):
+            return False
+    # Below even weak continuity, with extra margin for the short onset sample.
+    return all(len(v) == len(other.embedding) and cosine(v, other.embedding) < .20
+               for v in (source.embedding, *(w[2] for w in source.windows)))
+
+
 # Owner ruling, September 27: motion lowers confidence rather than discarding evidence.
 MOTION_THRESHOLD_BONUS = .05
 MOTION_MARGIN_BONUS = .03

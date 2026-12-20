@@ -1,10 +1,31 @@
 # Current implementation status
 
-Updated December 19, 2026. This is the consolidated
+Updated December 20, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Replies in a group — December 20
+
+The two latest sessions showed 15 and 49 unheard cancellations for newer speech.
+The longer run also had seven credit failures. The logs cannot tell which
+cancellations were different speakers.
+
+For five seconds after a trusted request ends, Rex can keep answering it through
+other voices. At half a second of new speech the existing CAM++ encoder compares
+the new sound with the request, even while its transcript is pending. Generation
+can continue while first audio waits for the comparison. A similar voice, unclear
+evidence or a check taking over 400 ms leaves the speaker room to continue. Each
+new burst is compared with the original voice. A stop still wins. Separate full
+voice evidence can also prevent joining different speakers' words after a yield.
+These previews never assign names or feed learning.
+
+Blocked-I/O tests with synthetic voices cover queued speech, generation, first
+audio, returning speakers, stop and missing evidence. The similarity cutoff
+(below 0.20 against the pooled request and each window) needs live calibration.
+This does not separate simultaneous speech or recheck a speaker change within
+one continuous burst. See the [group trials](INITIAL_TEST_PROGRAM.md#replies-in-a-group).
 
 ## Conversation and follow-through — December 19
 

@@ -935,6 +935,9 @@ class OutputOwner:
                         for chunk in stream:
                             cancel.check()  # Speech may have resumed during the TTS request.
                             if first_pcm_at is None:
+                                while cancel.checking_voice.is_set():
+                                    cancel.event.wait(.01)
+                                    cancel.check()
                                 first_pcm_at = self.trace.clock()
                                 # Network generation is silent. Gate capture only
                                 # once PCM can enter the playback queue.

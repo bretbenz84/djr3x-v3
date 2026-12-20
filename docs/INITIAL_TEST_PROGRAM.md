@@ -1,5 +1,20 @@
 # Initial test program and acceptance plan
 
+### Replies in a group
+
+December 20. Pending supervised acceptance.
+
+1. Ask Rex a question, pause until the capture closes, then finish or correct it
+   before he speaks. Check that he waits and answers the whole thought once.
+2. Repeat with someone else talking after the pause, then two other voices in
+   succession. Try both enrolled and unfamiliar voices. Check for `reply_kept`
+   and an audible answer to the first question. Have the original speaker
+   resume during the chatter in another trial. Also try an explicit stop.
+3. Count missed answers, interruptions of the original speaker and inconclusive
+   comparisons separately. Compare `voice_preview` timing, time to first sound
+   and playback underruns. Label overlap and mid-capture speaker changes
+   separately from speech starting after a completed capture.
+
 ### Companion and follow-through
 
 December 19. Pending supervised acceptance.

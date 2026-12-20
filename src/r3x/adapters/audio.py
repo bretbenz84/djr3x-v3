@@ -249,6 +249,9 @@ class BufferedOutput:
         last_free = None
         while True:
             cancel.check()
+            if cancel.checking_voice.is_set() and not cancel.is_committed():
+                cancel.event.wait(.01)
+                continue
             free = self.stream.write_available
             if free * 2 >= size:
                 return
@@ -376,6 +379,8 @@ class AudioSink:
                 # -50; October 26-27, Jeopardy: after the think music and after "Hey Rex" cut his line,
                 # the input went silent, its restart hung and Rex froze, servos and all).
                 raise self.sd.CallbackStop
+            if visualize and started_at is None and cancel.checking_voice.is_set():
+                return  # Keep the queued prefix intact until the voice check settles.
             if status.output_underflow:
                 underruns += 1
             wanted = count * 2

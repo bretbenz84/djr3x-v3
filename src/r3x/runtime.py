@@ -12,11 +12,13 @@ from .capture import BeamGain, Endpoint
 from .contracts import Cancellation, Cancelled, Capture, ProviderFailure
 from .laughter import possible_laugh
 from .thermal import ThermalGauge, name as thermal_name
-from .session import is_collision_warning, is_quiet_command, is_stop_command, stop_heard_over
+from .speakers import VoicePreview
+from .session import FRAGMENT_JOIN_SECONDS, is_collision_warning, is_quiet_command, is_stop_command, stop_heard_over
 
 # Voiced time within one utterance before it yields an unheard reply. Live September 28:
 # every phantom "Oh."/"Okay." noise capture had <= 0.48 s voiced; real speech >= 0.64 s.
 YIELD_VOICED_SECONDS = .5
+VOICE_PREVIEW_TIMEOUT = .4  # Yield if the encoder is tied up when playback is ready.
 # Voiced time before the head-turn reflex looks up the voice's direction. The
 # direction must still be clear (3+ strong samples, one dominant beam), which the
 # single-frame noises heard as "Oh." rarely were.
@@ -121,6 +123,10 @@ class VoiceRuntime:
         self.stop = threading.Event()
         self.asr_cancel = Cancellation()
         self.workers = []
+        self._preview_worker = None
+        self._pending_preview = None
+        self._preview_cancel = Cancellation()
+        self._last_capture_end = float('-inf')
         self.cancel_before = float("-inf")
         self.control_lock = threading.Lock()
         self.asr_busy = threading.Event()
@@ -171,6 +177,7 @@ class VoiceRuntime:
         from .session import SHUTDOWN_LOCK_SECONDS
         locked = self.control_lock.acquire(timeout=SHUTDOWN_LOCK_SECONDS if self.stop.is_set() else -1)
         try:
+            self._preview_cancel.event.set()
             self.cancel_before = self.trace.clock()
             self.session.cancel('shutdown' if self.stop.is_set() else 'explicit_stop',
                                 quiet=quiet and not self.stop.is_set())
@@ -1172,6 +1179,48 @@ class VoiceRuntime:
                         delivered=bool(result.completed_text),failed=result.error)
         return result
 
+    def _preview_onset(self, frame):
+        """One CAM++ window beside ASR, never on the microphone thread."""
+        encoder = getattr(self.perception, 'encoder', None)
+        if not (self.session._processing.locked() or self.words_on_the_way() or self.asr_busy.is_set()
+                or not self.turns.empty() or not self.captures.empty()):
+            return None
+        if (not encoder or frame.ended_at - self._last_capture_end > FRAGMENT_JOIN_SECONDS
+                or not self.endpoint.intervals or self._preview_worker and self._preview_worker.is_alive()):
+            return None
+        start = self.endpoint.intervals[0][0]
+        frames = [f for f in self.endpoint.frames if f.ended_at > start] + [frame]
+        if frame.ended_at - start > 2. or any(f.echo_risk for f in frames):
+            return None
+        capture = Capture(uuid4().hex, self.session.session_id, b''.join(f.pcm for f in frames),
+                          start, frame.ended_at, frame.ended_at,
+                          voiced_intervals=tuple((a-start, b-start) for a,b in self.endpoint.intervals)
+                          + ((frame.started_at-start, frame.ended_at-start),))
+        preview = VoicePreview(frame.ended_at)
+        cancel = self._preview_cancel = Cancellation()
+        self.session.note_speech(frame.ended_at, preview=preview)
+        began = time.monotonic()
+        self._pending_preview = preview, began + VOICE_PREVIEW_TIMEOUT
+
+        def run():
+            voice = None
+            try:
+                voice = encoder.analyze(capture, cancel)
+            except Cancelled:
+                pass
+            except Exception as exc:
+                self.trace.emit('voice_preview_failed', error_type=type(exc).__name__)
+            finally:
+                elapsed = time.monotonic() - began
+                usable = not cancel.event.is_set() and elapsed <= VOICE_PREVIEW_TIMEOUT
+                self.session.finish_preview(preview, voice if usable else None)
+                self.trace.emit('voice_preview', seconds=elapsed, onset=preview.at,
+                                available=bool(usable and voice and voice.embedding))
+
+        self._preview_worker = threading.Thread(target=run, name='r3x-voice-preview', daemon=True)
+        self._preview_worker.start()
+        return preview
+
     def start_workers(self):
         def guarded(target):
             try:
@@ -1198,6 +1247,7 @@ class VoiceRuntime:
         previous_dropped = (0, 0)
         previous_end = None
         previous_echo = False
+        preview = None
         vad_fresh_at = None
         direction = getattr(self.perception, 'direction', None)
         reflexed = False
@@ -1212,6 +1262,14 @@ class VoiceRuntime:
         import select
         try:
             while not self.stop.is_set():
+                if self._pending_preview:
+                    sample, deadline = self._pending_preview
+                    if not sample.pending:
+                        self._pending_preview = None
+                    elif time.monotonic() >= deadline:
+                        self._preview_cancel.event.set()
+                        self.session.finish_preview(sample, None)
+                        self._pending_preview = None
                 if self.robot:
                     frames = self.endpoint.frames
                     # Confirmed speech stills him to listen. A suspected sound does not,
@@ -1290,12 +1348,14 @@ class VoiceRuntime:
                     if self.laughter:
                         self.laughter.end('gap')
                         self.laughter.detector.gap()
+                    preview = None
                     self.endpoint.reset()
                     self.speech_confirmed = False
                     self.vad.reset()
                     previous_dropped = counts
                 previous_end = frame.ended_at
                 if frame.started_at <= self.cancel_before:
+                    preview = None
                     self.endpoint.reset()
                     self.speech_confirmed = False
                     continue
@@ -1342,7 +1402,12 @@ class VoiceRuntime:
                     # Motor noise or talk while the wheels run does not yield the plan;
                     # the capture still becomes a turn, and a spoken stop still halts.
                     voiced = (self.endpoint.voiced if self.endpoint.frames else 0.) + frame.ended_at - frame.started_at
-                    self.session.note_speech(frame.ended_at, sustained=voiced >= YIELD_VOICED_SECONDS)
+                    if self.endpoint.voiced < YIELD_VOICED_SECONDS <= voiced:
+                        preview = self._preview_onset(frame)
+                    if preview is None:
+                        self.session.note_speech(frame.ended_at, sustained=voiced >= YIELD_VOICED_SECONDS)
+                    elif frame.ended_at > preview.at:
+                        self.session.note_speech(frame.ended_at, preview=preview)
                     self.voice_over_music()
                     if self.robot and direction and not reflexed and voiced >= REFLEX_VOICED_SECONDS:
                         began = self.endpoint.frames[0].started_at if self.endpoint.frames else frame.started_at
@@ -1370,6 +1435,8 @@ class VoiceRuntime:
                     # Said over his own line as he rolls: the conversation rejects it as echo,
                     # so only the stop check hears it.
                     self._stop_peek(capture, self.session.revision)
+                if capture or not self.endpoint.frames:
+                    preview = None
                 if not self.endpoint.frames:
                     reflexed = False
                     peeked = False
@@ -1393,6 +1460,8 @@ class VoiceRuntime:
                         vad_voiced_seconds=sum(b-a for a,b in capture.voiced_intervals),
                         robot_microphone_hold=capture.robot_microphone_hold,
                         **({'channel': 1, 'beam_gain': round(self.beam_gain.gain, 2)} if capture.channel else {}))
+                    if not capture.echo_risk:
+                        self._last_capture_end = capture.ended_at
                     self.enqueue(self.captures, (capture, self.session.revision), "captures")
         except KeyboardInterrupt:
             pass
@@ -1430,9 +1499,9 @@ class VoiceRuntime:
         # exits without it (the hardware still parks first).
         deadline = time.monotonic() + SHUTDOWN_WORKER_SECONDS
         workers = list(self.workers)
-        social = getattr(self, '_social_thread', None)
-        if social is not None:
-            workers.append(social)
+        for worker in (getattr(self, '_preview_worker', None), getattr(self, '_social_thread', None)):
+            if worker is not None:
+                workers.append(worker)
         for worker in workers:
             worker.join(max(0, deadline - time.monotonic()))
         stuck = [w.name for w in workers if w.is_alive()]

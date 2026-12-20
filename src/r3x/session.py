@@ -62,7 +62,7 @@ def change_beat(news):
     """His next beat for what the room evidence owner just noticed (places.change_to_mention)."""
     return ' '.join(beat.format(things=', '.join(things)) for beat, things in
                     ((NEW_THING_BEAT, news['new']), (GONE_THING_BEAT, news['gone'])) if things)
-from .speakers import VoiceObservation
+from .speakers import VoiceObservation, VoicePreview, distinct_voice
 from .history import TurnHistory
 from .gaze import ReplyFocus
 from .output import Delivery, OutputOwner, Phrases, put_phrase
@@ -206,7 +206,8 @@ LOOK_STEPS = frozenset(('look_left', 'look_right', 'look_up', 'look_down', 'look
 LOOK_ANSWER_SECONDS = 60.
 REQUESTED_LOOK_SECONDS = 600.   # "Look there again" (last_look) is offered this long after a requested look.
 LOOK_QUESTION = 'They asked: "{}". What do you see there that matters for what they asked?'
-# A yielded, unanswered piece of speech and the next piece that starts within this long are one utterance.
+# Protect an answer from other voices this long. Join unanswered pieces within the same
+# window unless the completed recordings point to different voices.
 FRAGMENT_JOIN_SECONDS = 5.
 # Back-to-back captures share an edge, but the stored times round apart: November 22 (93d1accd), "You do live
 # with me." began 0.08 microseconds before "Well." ended and was never joined, then a motor "Yeah." began 0.25
@@ -405,6 +406,11 @@ class Session:
             state.conversation_intent.clear("new_session")
         self._latest_speech = float("-inf")
         self._resumed_speech = float("-inf")  # Latest sustained speech; only this yields.
+        self._uncompared_speech = float("-inf")
+        self._previews: list[VoicePreview] = []
+        self._reply_voice: VoiceObservation | None = None
+        self._kept_through = float("-inf")
+        self._yielded = False
         self._owed_reply = False  # A trusted human turn was yielded before Rex spoke.
         self._capture_end = float("inf")
         self.proactive_hold_until = float("-inf")
@@ -1209,6 +1215,7 @@ class Session:
             try:
                 self.proactive_hold_until = self.trace.clock()+120
                 self._reply_focus = None
+                self._previews.clear()
                 self.revision += 1
                 self._planning_cancel.event.set()
                 if self._cancel:
@@ -1660,12 +1667,51 @@ class Session:
         focus = self._reply_focus
         return focus if focus and focus.active(now) else None
 
-    def note_speech(self, ended_at: float, sustained: bool = True) -> None:
+    def finish_preview(self, preview: VoicePreview, voice: VoiceObservation | None):
+        with self._lock:
+            if not preview.pending:
+                return
+            preview.voice, preview.pending = voice, False
+            if preview in self._previews:
+                self._check_continuation()
+
+    def _check_continuation(self):
+        """Called under the session lock, including when ASR arrives after the next onset."""
+        cancel = self._cancel
+        if not cancel or cancel.event.is_set() or cancel.is_committed():
+            return
+        end = self._capture_end
+        if self._resumed_speech <= end:
+            return
+        if (self._reply_voice and self._uncompared_speech <= end
+                and self._resumed_speech <= end + FRAGMENT_JOIN_SECONDS):
+            # Check each onset once against the original request. A new voice
+            # doesn't take over the reply or extend the five-second window.
+            for sample in self._previews:
+                if sample.at <= self._kept_through:
+                    continue
+                if sample.pending:
+                    cancel.checking_voice.set()
+                    return
+                if not distinct_voice(self._reply_voice, sample.voice):
+                    break
+                self._kept_through = sample.at
+                self.trace.emit('reply_kept', reason='different_voice', source_end=end, onset=sample.at)
+            else:
+                if self._kept_through > end:
+                    cancel.checking_voice.clear()
+                    return
+        self._yielded = True
+        cancel.event.set()
+        self.trace.emit("reply_yielded", reason="user_resumed_speaking")
+
+    def note_speech(self, ended_at: float, sustained: bool = True, *, preview: VoicePreview | None = None) -> None:
         """Yield an unheard reply to resumed, non-echo microphone speech.
 
         This is not an explicit stop: keep revision, pending questions, and the
         original user history so the continuation can be understood normally.
-        Only sustained speech yields. September 28: single noise frames that ASR
+        Only sustained speech yields, except for a distinctly different voice
+        during the reply window. September 28: single noise frames that ASR
         heard as "Oh." cancelled five unheard replies in a row; the noise still
         becomes its own turn, it just no longer silences the answer before it.
         """
@@ -1677,10 +1723,12 @@ class Session:
                 self.state.initiative.cancel_schedule("human_speech")
             self._reply_focus = None
             self._resumed_speech = max(self._resumed_speech, ended_at)
-            audible = self._cancel is not None and self._cancel.is_committed()
-            if self._cancel and ended_at > self._capture_end and not self._cancel.event.is_set() and not audible:
-                self._cancel.event.set()
-                self.trace.emit("reply_yielded", reason="user_resumed_speaking")
+            if preview is None:
+                self._uncompared_speech = max(self._uncompared_speech, ended_at)
+            elif not self._previews or self._previews[-1] is not preview:
+                self._previews.append(preview)
+            self._previews = [p for p in self._previews if ended_at - p.at <= FRAGMENT_JOIN_SECONDS]
+            self._check_continuation()
 
     def check_opportunity(self):
         cancel_output = False
@@ -1972,6 +2020,9 @@ class Session:
                 self._opportunity_guard = still_valid if opportunity else None
                 self._proactive_delivery = delivery if opportunity else None
                 self._audience_bound_output = False
+                self._yielded = False
+                self._kept_through = source_end
+                self._reply_voice = None
                 self._capture_end = opportunity.speech_marker if opportunity else float("inf")
                 if opportunity and not sentry_kind and self.state and self.state.initiative.floor_held(self.trace.clock()):
                     cancel.check()
@@ -2211,6 +2262,7 @@ class Session:
                                     noise=transcript.text)
                 # Only the exchange just before this one, with nothing Rex said in it or since.
                 elif (fragment and transcript.trusted and -CAPTURE_EDGE_SLACK <= capture.started_at - fragment['end'] <= FRAGMENT_JOIN_SECONDS
+                        and not (fragment['voice'] and distinct_voice(fragment['voice'], observation))
                         and len(turns) >= 2 and turns[-2] is fragment['exchange']
                         and all(m.get('role') in {'user', 'developer'} for m in fragment['exchange'])):
                     # October 23 (1e626e07): "Look to your left and notice there is a." then "Duckling
@@ -2228,7 +2280,11 @@ class Session:
             # the queue. Retain its source/history, but do not answer it belatedly.
             with self._lock:
                 self._capture_end = opportunity.speech_marker if opportunity else source_end
-                if self._resumed_speech > self._capture_end:
+                if (not opportunity and not game_on and transcript.trusted and not noise_after
+                        and not capture.overlap and not capture.self_noise_risk):
+                    self._reply_voice = observation
+                self._check_continuation()
+                if self._yielded:
                     cancel_reason[0] = cancel_reason[0] or 'newer_speech_arrived'
                     cancel.event.set()
                 cancel.check()
@@ -4268,7 +4324,7 @@ class Session:
                 delivery.status = "interrupted"
             if not opportunity:
                 self.trace.emit('reply_cancelled', turn_id=turn_id, reason=cancel_reason[0] or (
-                    'newer_speech_arrived' if self._resumed_speech > self._capture_end else
+                    'newer_speech_arrived' if self._yielded else
                     'stopped' if self.revision != submitted_revision or self.closed else 'cancelled'),
                     audible=delivery.first_audio_at is not None)
         except Exception as exc:
@@ -4380,10 +4436,10 @@ class Session:
                     self._owed_reply = False
                 elif transcript.trusted and delivery.status == "interrupted" and delivery.first_audio_at is None:
                     self._owed_reply = True
-            if not opportunity and delivery.status == "interrupted" and delivery.first_audio_at is None and self._resumed_speech > source_end:
+            if not opportunity and delivery.status == "interrupted" and delivery.first_audio_at is None and self._yielded:
                 if transcript.trusted and self.history.turns and self._utterance is not None:
                     self._fragment = {'text': self._utterance, 'end': source_end, 'turn_id': turn_id,
-                                      'exchange': self.history.turns[-1],
+                                      'voice': self._reply_voice, 'exchange': self.history.turns[-1],
                                       'current': self.state.current if self.state else None}
                 self.history.append({"role":"developer","content":
                     "Rex yielded without speaking because microphone speech resumed after source turn " + turn_id +
@@ -4487,6 +4543,7 @@ class Session:
                         self.trace.emit('action_finished',turn_id=turn_id,**outcome)
             with self._lock:
                 self._cancel = None
+                self._reply_voice = None
                 self._delivery = None
                 self._opportunity_guard = None
                 self._proactive_delivery = None
