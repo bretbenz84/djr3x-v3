@@ -53,6 +53,8 @@ def room_stop(step: dict) -> str | None:
     if step.get('action') == 'go_to' and step.get('status') == 'completed':
         if step.get('reason') == 'already_here':
             return 'did not roll for this step because the map already put you there'
+        if step.get('unconfirmed_waypoint'):
+            return 'passed an unconfirmed waypoint'
         if step.get('ask_if_this_is'):
             return 'stopped without confirmation of the room'
     return None

@@ -3790,7 +3790,9 @@ class DriveBase:
 
     def _fills_count(self):
         """A thing filling the view is reached; a room fills it from its doorway, so only once he is in."""
-        return self._room_goal is None or (self._room_travel() >= ROOM_FILLS_AFTER_M and not self._in_passage())
+        return self._room_goal is None or (
+            (self._room_goal.get('at_threshold') or self._room_travel() >= ROOM_FILLS_AFTER_M)
+            and not self._in_passage())
 
     def _look_around(self, plan, cancel, until_placed=False):
         """A full turn in eight looks, a photo at each (requested, or to find himself on a trip someone asked
@@ -3867,7 +3869,7 @@ class DriveBase:
         self._step_trace(out)
         return out
 
-    def _go_to(self, step, plan, cancel, budget_m):
+    def _go_to(self, step, plan, cancel, budget_m, *, waypoint=False, from_waypoint=False):
         """Go to a room: by the map when it knows the way, else by sight (find it and go in through its
         opening). After turns or moves a person dictated, their directions decide: by sight, toward the side
         they named, never the map's way. With neither a way nor a sighting he says so, so he can ask."""
@@ -3931,7 +3933,8 @@ class DriveBase:
             if nav is not None:
                 nav.trip_started(room_id, how)
             dictated = math.dist(self._at, self._plan_from) if step.directed else 0.
-            out = self._enter_by_sight(step, plan, cancel, budget_m, dictated=dictated)
+            out = self._enter_by_sight(step, plan, cancel, budget_m, dictated=dictated,
+                                       after_turn=from_waypoint and step.directed and not step.via_hall)
             ok = out['status'] == 'completed'
             out = {**row, **out, 'how': how, 'turned_deg': round(turned + out.get('turned_deg', 0.), 1)}
             if ok:
@@ -3940,9 +3943,11 @@ class DriveBase:
         finally:
             self._room_looks = None
             if nav is not None:
-                nav.trip_ended(ok)
+                # Only the destination can label the stop. The wheels do
+                # not settle to make a new spot between legs of a plan.
+                nav.trip_ended(ok and not waypoint)
 
-    def _enter_by_sight(self, step, plan, cancel, budget_m, dictated=0.):
+    def _enter_by_sight(self, step, plan, cancel, budget_m, dictated=0., after_turn=False):
         """Find the room and go in through its opening. dictated: metres he has just rolled on a person's
         directions toward it.
 
@@ -3954,12 +3959,19 @@ class DriveBase:
         target = ('the far opening of the hallway leading toward ' + step.description
                   if step.via_hall else step.description)
         followed = dictated >= ROOM_ENTER_M and not step.via_hall
-        if followed:
+        at_threshold = False
+        if followed or after_turn:
             self._weak = None
             found, why = self._locate(step.description, cancel)
             if found is None:
+                if not followed:
+                    return {'status': 'route_unknown', 'reason': 'room_not_seen_after_turn', 'note': why,
+                            'looks': 1, 'turned_deg': 0., 'travelled_m': 0.}
                 return {'status': 'completed', 'reason': 'directions_followed', 'note': why, 'looks': 1,
                         'turned_deg': 0., 'travelled_m': 0.}
+            # A wide match after the requested turn and another on
+            # approach start one entry leg, as in the living room run.
+            at_threshold = after_turn and found['box_width'] >= FILLS_VIEW
             seek = {'turned_deg': 0., 'note': found['note']}
             if abs(found['bearing_deg']) > 8:
                 turn = self._turn(max(-90., min(90., found['bearing_deg'])), plan, cancel)
@@ -3972,8 +3984,10 @@ class DriveBase:
                 return {'status': status, 'reason': 'not_in_view_and_no_way_known' if status == 'route_unknown' else seek.get('reason'),
                         'turned_deg': seek.get('turned_deg', 0.), 'looks': seek.get('looks'), 'notes': seek.get('notes'),
                         'travelled_m': 0.}
+
         def approach_target(description, remaining, start):
             self._room_goal = {'room_id': step.target, 'name': step.description, 'start': start,
+                               'at_threshold': at_threshold,
                                'squeezed': self._doorway(self.space()), 'entered_at': None}
             try:
                 return self._approach_sought(DriveStep('approach', target='sought', description=description,
@@ -4212,7 +4226,8 @@ class DriveBase:
             self._origin = plan.origin
             self._view_since = self.clock()
             budget = LIMITS[plan.origin]['total_m']
-            for step in plan.steps:
+            from_waypoint = False
+            for index, step in enumerate(plan.steps):
                 self._check_stop(cancel)
                 current, step_odom = step, (self.link.snapshot()[0] or {}).get('odom') or {}
                 step_heading, step_started = self._heading(self.link.snapshot()[0] or {}), self.clock()
@@ -4240,7 +4255,16 @@ class DriveBase:
                 elif step.action == 'seek':
                     row = self._seek(step, plan, cancel)
                 elif step.action == 'go_to':
-                    row = self._go_to(step, plan, cancel, max(0., budget - receipt.travelled_m))
+                    waypoint = any(s.action == 'go_to' for s in plan.steps[index + 1:])
+                    row = self._go_to(step, plan, cancel, max(0., budget - receipt.travelled_m),
+                                      waypoint=waypoint, from_waypoint=from_waypoint)
+                    from_waypoint = waypoint
+                    # The previous room's travel does not count as dictated
+                    # distance into the next room (b6047a91, foyer then right).
+                    self._plan_from = tuple(self._at)
+                    if waypoint and row.get('ask_if_this_is'):
+                        row.pop('ask_if_this_is')
+                        row['unconfirmed_waypoint'] = True
                 elif step.action == 'look_around':
                     row = self._look_around(plan, cancel)
                 else:
@@ -4346,7 +4370,7 @@ class DriveBase:
                                  'steps_run': [f"{r['action']}:{r['status']}" for r in receipt.steps],
                                  'status': receipt.status, 'reason': receipt.reason,
                                  'travelled_m': receipt.travelled_m, 'turned_deg': receipt.turned_deg,
-                                 'finished_at': receipt.finished_at})
+                                 'started_at': receipt.started_at, 'finished_at': receipt.finished_at})
             if self.trace:
                 self.trace.emit('drive_receipt', **asdict(receipt), origin=plan.origin, purpose=plan.purpose)
             self._lock.release()
@@ -4479,12 +4503,14 @@ class DriveBase:
                     self._front_extension.columns(front, THROTTLE_EXTEND_CLEAR_M),
                     self._rear_extension.columns(rear, POKER_KEEP_CLEAR_M))
             reasons, faults = stationary_arm_blocks(telemetry, space, remembered, grid, camera, self._left_baseline)
-            if not faults:
+            if 'hero' not in reasons.get('sensor_unavailable', ()):
                 side = float(telemetry['tof_mm']['lf']) / 1000.
                 self._left_baseline = max(self._left_baseline or 0., side)
             blocked = frozenset().union(*reasons.values())
             details = dict(blocks={k: sorted(v) for k, v in reasons.items()}, unavailable=faults,
-                           left_m=space['left_m'], right_m=space['right_m'], front_left_m=space['front_left_m'])
+                           left_m=space['left_m'], right_m=space['right_m'], front_left_m=space['front_left_m'],
+                           fault_readings_mm={k: telemetry['tof_mm'][k] for k in faults
+                                              if k in ((telemetry or {}).get('tof_mm') or {})})
         else:
             space = self.space(now)
             blocked = arms_blocked(space)

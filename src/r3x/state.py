@@ -532,7 +532,8 @@ class CoreState:
                 if action == 'go_to':
                     if named is not None and named not in rooms:
                         raise ValueError('UnknownRoom')
-                    dictated = [s for s in steps if s.action in {'turn', 'move'}]
+                    previous = next((i for i in range(len(steps) - 1, -1, -1) if steps[i].action == 'go_to'), -1)
+                    dictated = [s for s in steps[previous + 1:] if s.action in {'turn', 'move'}]
                     turns = [s for s in dictated if s.action == 'turn']
                     prefer = raw['direction'] or (('left' if turns[-1].degrees > 0 else 'right') if turns else None)
                     steps.append(DriveStep('go_to', target=named, description=raw['description'].strip()[:120],

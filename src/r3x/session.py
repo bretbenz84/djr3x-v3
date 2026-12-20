@@ -71,7 +71,7 @@ from .servos import LOOK_HOLD_SECONDS
 
 # Syntax-only emergency controls; the only way to cut off audible speech.
 STOP_COMMANDS = frozenset({"stop","cancel","halt","whoa","freeze","shut up","stop talking","be quiet","quiet","hush",
-                           "hold it","don't move","dont move"})
+                           "hold it","don't move","dont move","direct stop"})
 # Strict fast path: the whole utterance is a stop phrase, optionally wrapped in a few
 # exclamations or Rex's name and repeated ("Oh, stop!", "Stop, stop, stop!", "Whoa, Rex, stop").
 # September 27: "Oh, stop!" missed the exact-match list while he drove toward an obstacle.
@@ -2397,6 +2397,10 @@ class Session:
                 context['drive'] = self.output.drive.context('self_initiated' if opportunity else 'requested',
                     speaker_direction=None if opportunity else (context.get('speaker') or {}).get('direction'),
                     speaker_person=None if opportunity else (context.get('speaker') or {}).get('speaker_id'))
+                if not opportunity:
+                    recent = context['drive'].get('recent_motion') or ()
+                    if recent and capture.ended_at <= (recent[-1].get('started_at') or 0):
+                        context['drive']['heard_before_last_drive'] = True
             elif self.state and not self.state.frozen and getattr(self.output,'drive_unavailable',None):
                 from .drive import LIMITS, unavailable_meaning
                 origin = 'self_initiated' if opportunity else 'requested'

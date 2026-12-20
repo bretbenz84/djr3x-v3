@@ -22,12 +22,12 @@ from tests.test_voice_core import Brain, Trace
 
 class StopPhraseTests(unittest.TestCase):
     def test_halts_said_while_he_moves_are_stops(self):
-        for text in ('Rex, stop moving.', 'Stop right there!', 'Stop it!', "Don't move!", 'Hold it.',
+        for text in ('Direct stop.', 'Rex, stop moving.', 'Stop right there!', 'Stop it!', "Don't move!", 'Hold it.',
                      'Whoa, stop driving.', 'Stop that, Rex.', 'Stop, stop, stop!'):
             self.assertTrue(is_stop_command(text), text)
 
     def test_ordinary_sentences_with_those_words_are_not(self):
-        for text in ('Moving on.', 'Is that right?', 'Right there.', 'It.', 'Wait.', 'Stop by the store later.',
+        for text in ('Direct stop at the next intersection.', 'Moving on.', 'Is that right?', 'Right there.', 'It.', 'Wait.', 'Stop by the store later.',
                      "No, don't stop.", 'Keep moving.', 'Hold on to that thought.'):
             self.assertFalse(is_stop_command(text), text)
 
@@ -201,6 +201,11 @@ class StopPeekTests(unittest.TestCase):
         self.assertLess(burst.ended_at - burst.speech_ended_at, .3)   # Checked after a 0.2 s pause, not 0.7 s.
         # The full capture of the same words starts before the stop, so it is not obeyed twice.
         self.assertFalse(any(r['event'] == 'stop_acknowledged' and not r.get('heard', True) for r in rows))
+
+    def test_direct_stop_transcript_halts_the_wheels(self):
+        rows, _, halted = self.run_audio(15, text='Direct stop.')
+        self.assertTrue(halted)
+        self.assertEqual(next(r for r in rows if r['event'] == 'stop_peek')['status'], 'halted')
 
     def test_ordinary_words_while_rolling_wait_for_the_normal_turn(self):
         rows, bursts, halted = self.run_audio(15, text='Look at the cat.')

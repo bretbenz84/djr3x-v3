@@ -153,7 +153,7 @@ wheel control and stop zones. No firmware change is needed.
   0.60 m right/front for the throttle and 0.85 m left/front for the hero.
   Both sides under 0.80 m count as a hallway. A turn needs 1 m around Rex
   to leave the hero out. These estimates need physical calibration.
-- The eight independent radials must read, including the four `*_radial`
+- During travel all eight independent radials must read, including the four `*_radial`
   fields before grid fusion. Stale telemetry, a missing front grid or a stale
   previously seen rear grid also calls for all arms in. A rear grid never seen
   is treated as absent. The firmware holds some transient failures before
@@ -179,6 +179,10 @@ wheel control and stop zones. No firmware change is needed.
   agreement as steering, or for a thin branch require the same cell within
   0.10 m of its last distance on consecutive distinct samples. Rear columns
   5–7 face Rex's left. Never apply this extra check to the initial wake.
+- At rest a fault confined to the rear grid, rear range, rear radials or
+  right-back beam holds the poker. Front arms still need their own clearance.
+  With right-back missing and the left side inside 0.50 m, a narrow passage
+  cannot be ruled out, so all stay in. Other sensing faults still hold all arms.
 - The stationary check runs about every 200 ms. Nearby returns request a tuck
   without centring the head. Recent range points stay in consideration for up
   to eight seconds. Each tucked arm needs two clear seconds. A new obstruction
@@ -192,6 +196,21 @@ steady left-side reading around 0.36 m held the high hero arm. No ToF fault
 or camera veto was logged. Replaying the 25 logged changes with simulated
 cells and servo pulses released both arms after 2.03 s and left the hero
 at its awake pose. Raw grid frames were not logged. Live verification is pending.
+
+December 20, run `b6047a91`. The battery menu logged eight consecutive errors
+on right-back, rear-right and rear-left over 178 ms at 01:12:18. Charger detection
+followed at 01:12:19. Similar clusters preceded charger detection December 15
+and 19. The rear-left answered again at 03:53:52 and failed again a second
+later. Neither the sensor rail nor the bus signals were recorded. The charger
+flag uses sustained evidence and the error count spans multiple samples, so
+this timing cannot identify the electrical cause. The ring firmware retries
+reads but only initializes continuous ranging at boot. The rear grid can still
+report open floor when the poker's independent beam is unavailable.
+
+In simulation the three faults together allow a clear front pair to return
+after a turn while the poker stays in until readings recover. A narrow passage
+or stale telemetry still holds all three. Check these results under supervision
+and compare the actual arm positions with the logged pulses.
 
 The low ring and forward camera do not measure the entire space swept by an
 arm. Thin legs, branches, projecting edges and objects behind Rex can still

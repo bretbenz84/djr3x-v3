@@ -898,7 +898,8 @@ class OpenAIBrain(HTTPProvider):
             notes.append('\nRobot motion: You can physically move all fourteen servos using set_robot_pose or set_robot_joints. '
                 'Your head can also cock to one side (tilt_left/tilt_right): use it for curiosity, puzzlement, a playful or sympathetic moment, and straighten it (tilt_straight or look_level) when the moment passes. '
                 '"Look left/right/up/down" moves the head with set_robot_pose, chaining steps as the request needs, never the wheels; '
-                '"turn left/right" or "turn around" drives the base. To look somewhere and say what is there, use one set_robot_pose '
+                '"turn left/right", "turn slight left" and "turn around" drive the base with drive_base turn. '
+                'Only turn the head for an explicit head turn or look. To look somewhere and say what is there, use one set_robot_pose '
                 'with look_after instead of describing the old view; a look tool\'s direction does the same. '
                 'robot_pose_state.held_parts reports controller holds that persist across turns and speech. '
                 'robot_pose_state.arms_tucked_for_clearance names arms with limited reach until clear. '
@@ -923,6 +924,9 @@ class OpenAIBrain(HTTPProvider):
                 'that you did not stop, when this turn needs a different tool, or when you are '
                 'in the middle of something that honestly interests you more; then just answer.')
         last_drive = (drive_context.get('recent_motion') or [None])[-1]
+        if drive_context.get('heard_before_last_drive') and not snapshot.continuation:
+            notes.append('\nThese words ended before your latest drive started. If they finish the direction '
+                         'you already carried out, do not repeat the move. Use the receipt to answer.')
         if (last_drive and last_drive.get('reason') == 'stop_requested' and drive_context.get('available')
                 and not snapshot.continuation):
             # October 19 (b4ce6464): after the owner stopped an approach, "I told you to stop" and

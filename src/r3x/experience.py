@@ -153,7 +153,7 @@ def trip(conn, *, session_id, request_id, receipt, why=None, asked=None, own=Fal
         subject = _clean(sought.get('description'), 80)
         kind, title = 'search', 'looking for ' + (subject or 'something')
     elif went:
-        subject = _clean(went[0].get('room') or went[0].get('description'), 80)
+        subject = _clean(went[-1].get('room') or went[-1].get('description'), 80)
         kind, title = 'trip', 'going to ' + (subject or 'another room')
     else:
         subject = None

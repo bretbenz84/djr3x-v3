@@ -968,10 +968,18 @@ def arm_sensor_faults(telemetry, space):
 def stationary_arm_blocks(telemetry, space, remembered, grid, camera, left_baseline):
     """Reasons for holding each arm at rest. Use its reach, not the space needed to spin."""
     faults = arm_sensor_faults(telemetry, space)
-    if faults:
+    # At rest the rear channels cannot establish front clearance. Keep the
+    # poker tucked on a rear fault. During motion proximity_arms still needs
+    # every beam. Never infer an open passage from a missing side reading.
+    rear_faults = {'rb', 'rl_radial', 'rr_radial', 'rear_m', 'rear_depth_matrix_unavailable'}
+    if set(faults) - rear_faults:
         return {'sensor_unavailable': ALL_ARMS}, faults
     tof = telemetry['tof_mm']
     reasons = {'reach': arms_blocked(space), 'camera': camera, 'grid': grid}
+    if faults:
+        reasons['sensor_unavailable'] = {'poker'}
+        if 'rb' in faults and space['left_m'] < .50:
+            reasons['passage_clearance_unknown'] = ALL_ARMS
     # A genuinely tight passage still needs all three tucked.
     if max(space['left_m'], space['right_m']) < .50:
         reasons['narrow_passage'] = ALL_ARMS

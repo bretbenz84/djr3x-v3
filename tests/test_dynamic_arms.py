@@ -102,8 +102,33 @@ class DynamicArms(ArmFixture, unittest.TestCase):
     def test_failed_beam_even_with_grid_and_clear_fused_reading(self):
         self.room(rl_radial=-1)
         self.drive.tick_arm_clearance()
+        self.assertEqual(self.robot.kept_arms, {'poker'})
+        self.assertEqual(self.pose(dict(POKER_DRIVE)), dict(POKER_DRIVE))
+        self.assertEqual(self.drive._near_arms(self.clock()), ALL_ARMS)
+
+    def test_rear_dropout_after_turn_only_releases_clear_front_arms(self):
+        self.room(rb=-1, rl_radial=-1, rr_radial=-1)
+        self.run_trip(DriveStep('turn', degrees=15.))
         self.assertEqual(self.robot.kept_arms, ALL_ARMS)
-        self.assertEqual(self.pose(dict(DRIVE_ARMS + POKER_DRIVE + PARK)), dict(DRIVE_ARMS + POKER_DRIVE + PARK))
+        self.drive.tick_arm_clearance()
+        self.clock.wait(2.1)
+        settle()
+        self.assertEqual(self.drive.tick_arm_clearance(), {'hero', 'throttle'})
+        self.robot._arm_return.join(3.)
+        self.assertEqual(self.robot.kept_arms, {'poker'})
+        self.assertEqual(self.pose(dict(POKER_DRIVE)), dict(POKER_DRIVE))
+        self.room(rb=900)
+        self.drive.tick_arm_clearance()
+        self.clock.wait(2.1)
+        settle()
+        self.assertEqual(self.drive.tick_arm_clearance(), {'poker'})
+        self.robot._arm_return.join(3.)
+        self.assertFalse(self.robot.kept_arms)
+
+    def test_a_missing_right_back_cannot_rule_out_a_tight_passage(self):
+        self.room(rb=-1, lf=360, lb=450)
+        self.drive.tick_arm_clearance()
+        self.assertEqual(self.robot.kept_arms, ALL_ARMS)
 
     def test_hallway_keeps_every_arm_in_through_a_brief_clear_gap(self):
         self.room(lf=550, rf=540)
@@ -282,15 +307,15 @@ class StartupClearance(ArmFixture, unittest.TestCase):
     def test_missing_beam_is_identified_and_recovery_allows_the_wake_to_finish(self):
         from tests.test_voice_core import Trace
         self.drive.trace = Trace()
-        self.fake.tof.update(rr_radial=-1)
+        self.fake.tof.update(fr_radial=-1)
         settle()
         for _ in range(2):
             self.drive.tick_arm_clearance()
         self.assertEqual(self.robot.kept_arms, ALL_ARMS)
         blocked = [r for r in self.drive.trace.rows if r['event'] == 'arm_clearance' and r['status'] == 'kept_blocked']
-        self.assertEqual(blocked[-1]['unavailable'], ['rr_radial'])
+        self.assertEqual(blocked[-1]['unavailable'], ['front_right_radial_unavailable', 'fr_radial'])
         self.assertEqual(set(blocked[-1]['blocks']['sensor_unavailable']), ALL_ARMS)
-        self.fake.tof.update(rr_radial=1900)
+        self.fake.tof.update(fr_radial=1900)
         settle()
         self.assertIsNone(self.drive.tick_arm_clearance())
         self.clock.wait(2.1)

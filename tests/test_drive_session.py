@@ -252,6 +252,17 @@ class DriveSessionTests(MemoryFixture):
         notes = [m['content'] for m in self.session.history.messages() if m.get('role') == 'developer']
         self.assertTrue(any(n.startswith('Drive controller receipt') and '"completed"' in n for n in notes))
 
+    def test_a_delayed_direction_is_marked_as_heard_before_the_last_turn(self):
+        self.setup_drive(drive_call(step('turn', degrees=15.), text='Turning.'))
+        self.turn('I need you to turn.')
+        self.brain.call = 'I made that turn.'
+        self.turn('Slight left.')
+        self.assertTrue(self.brain.snapshots[-1].context['drive']['heard_before_last_drive'])
+        now = self.clock()
+        self.session.process_turn(Capture(uuid4().hex, 'session', bytes(1024), now+.1, now+.4, now+.5),
+                                  Transcript('A little more.', -.01, True), self.session.revision)
+        self.assertNotIn('heard_before_last_drive', self.brain.snapshots[-1].context['drive'])
+
     def test_repeated_drive_acknowledgment_varies_without_another_call(self):
         self.setup_drive(drive_call(step('move', meters=.25), text='On it.'))
         first = self.turn()

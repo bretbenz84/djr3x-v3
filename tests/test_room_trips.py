@@ -253,6 +253,30 @@ class RoomTripTests(unittest.TestCase):
         self.assertEqual(head['moves'][-1], 0.)
         self.assertEqual((step['status'], step['turned_deg'], step['travelled_m']), ('route_unknown', 0., 0.))
 
+    def test_foyer_then_right_to_living_room_checks_only_the_last_room(self):
+        clock, fake, drive, world = self.start([('room', 'foyer', 12., 0.), ('room', 'living room', 3., -9.)])
+        nav = drive.navigator = FakeMap(fake)
+        receipt = self.run_plan(clock, drive, DriveStep('go_to', target='f', description='foyer'),
+                                DriveStep('turn', degrees=-90.),
+                                DriveStep('go_to', target='lr', description='living room', directed=True, prefer='right'))
+        self.assertEqual(receipt.status, 'completed', receipt)
+        first, turn, last = receipt.steps
+        self.assertNotIn('ask_if_this_is', first)
+        self.assertTrue(first['unconfirmed_waypoint'])
+        self.assertEqual(last['ask_if_this_is'], 'living room')
+        self.assertAlmostEqual(last['travelled_m'], 1.5, delta=.1)
+        self.assertEqual(nav.ended, [False, True])
+
+    def test_waypoint_distance_does_not_complete_the_room_after_the_turn(self):
+        clock, fake, drive, world = self.start([('room', 'foyer', 12., 0.)])
+        nav = drive.navigator = FakeMap(fake)
+        receipt = self.run_plan(clock, drive, DriveStep('go_to', target='f', description='foyer'),
+                                DriveStep('turn', degrees=-90.),
+                                DriveStep('go_to', target='lr', description='living room', directed=True, prefer='right'))
+        self.assertEqual(receipt.status, 'partial', receipt)
+        self.assertEqual(receipt.steps[-1]['status'], 'route_unknown')
+        self.assertEqual(nav.ended, [False, False])
+
     def test_after_dictated_turns_the_person_is_trusted_over_the_map(self):
         clock, fake, drive, world = self.start([('room', 'the living room', -.3, -6.)])   # Behind-right after the turn
         route = {'kind': 'passages', 'goal': 'B', 'room_id': 'lr',

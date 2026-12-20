@@ -745,6 +745,23 @@ Pending supervised checks include whether the model selects the hallway route,
 whether it distinguishes these adjacent rooms from the opening, and whether the
 side sensors detect the end of this hall. The log alone cannot isolate lens effects.
 
+## December 20 — Foyer then right to the living room
+
+Run `b6047a91` rolled 2.36 m to the foyer, turned right and rolled 1.50 m
+into the living room. Rex asked about the first room. Only the destination
+now gets the arrival question and can label the stop. The earlier leg no
+longer counts as dictated distance into the next room. If he turns at the
+waypoint and cannot see that room he asks for directions. Two wide matches
+there still lead to one entry leg.
+
+The trusted transcript “Direct stop.” waited behind an approach. It now
+uses the immediate stop path. Two slight-turn requests selected head looks.
+The OpenAI instructions now specify a base turn for that phrasing and flag
+words captured before the last drive began, so a delayed direction can be
+recognized as completing that request. Synthetic checks cover the two rooms,
+a missing destination, the stop and the timing flag. Real speech recognition,
+model choices and physical turns still need supervised verification.
+
 ## Not in this plan
 
 A gamepad tour, a floor plan with every wall, lidar or a depth camera, stairs and other floors,
