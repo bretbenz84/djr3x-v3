@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .capture import BeamGain, Endpoint
 from .contracts import Cancellation, Cancelled, Capture, ProviderFailure
+from .group_turns import TurnQueue
 from .laughter import possible_laugh
 from .thermal import ThermalGauge, name as thermal_name
 from .speakers import VoicePreview
@@ -114,7 +115,7 @@ class VoiceRuntime:
         # unconfirmed sound no longer interrupts a beat; its transcript decides.
         self.words_pending = set()
         self.words_lock = threading.Lock()
-        self.turns = Queue(maxsize=3)
+        self.turns = TurnQueue(maxsize=3)
         # Transcripts waiting for room in turns. October 16 (3af18a12): the speech-recognition
         # worker blocked on a full turns queue during a two-minute drive, so every later capture,
         # "stop" included, was dropped untranscribed. It now keeps listening while these wait.
@@ -656,7 +657,7 @@ class VoiceRuntime:
                 continue
             delivery = self.session.process_turn(capture, transcript, revision,
                 observation=perceived.voice if perceived else None, faces=perceived.faces if perceived else (),
-                latest_faces=self.camera.latest if self.camera else None)
+                latest_faces=self.camera.latest if self.camera else None, queued_turns=self.turns.snapshot)
             if self.sentry is not None:
                 self.sentry.after_reply(delivery)
         if self.session.closed:

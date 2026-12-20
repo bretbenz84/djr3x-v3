@@ -14,6 +14,15 @@ December 20. Pending supervised acceptance.
    comparisons separately. Compare `voice_preview` timing, time to first sound
    and playback underruns. Label overlap and mid-capture speaker changes
    separately from speech starting after a completed capture.
+4. Ask “Rex, when do we leave?” Have someone else ask “Should I bring a coat?”
+   without saying Rex. Try the same timing with “Dad, where’s the remote?”
+   Expect two relevant replies in the first trial and only the departure answer
+   in the second. Check that both transcripts survive and no answer repeats.
+5. Add a clarification before dispatch, then repeat after generation begins.
+   Check `group_exchange` counts, actual delivery and any later correction.
+   Keep other voices going past five seconds. Check that the original request
+   still gets one primary generation and reaches playback. Compare one-on-one
+   timing and call counts under the same provider and playback conditions.
 
 ### Companion and follow-through
 

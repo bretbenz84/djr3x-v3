@@ -12,14 +12,32 @@ The two latest sessions showed 15 and 49 unheard cancellations for newer speech.
 The longer run also had seven credit failures. The logs cannot tell which
 cancellations were different speakers.
 
-For five seconds after a trusted request ends, Rex can keep answering it through
-other voices. At half a second of new speech the existing CAM++ encoder compares
+If another voice starts within five seconds of a trusted request, Rex can keep
+answering the first person even as the chatter continues beyond those five
+seconds. At half a second of new speech the existing CAM++ encoder compares
 the new sound with the request, even while its transcript is pending. Generation
 can continue while first audio waits for the comparison. A similar voice, unclear
 evidence or a check taking over 400 ms leaves the speaker room to continue. Each
 new burst is compared with the original voice. A stop still wins. Separate full
 voice evidence can also prevent joining different speakers' words after a yield.
 These previews never assign names or feed learning.
+
+The ordinary reply model judges whether people are taking turns with Rex or
+talking among themselves. At dispatch it gets one snapshot. For a distinct
+voice, `group_exchange` points to earlier turns still in history (up to three
+from the last 15 seconds) and quotes short, trusted contributions already in
+the queue (up to three within five seconds, at most 240 characters each).
+The model can use a clarification now, leave a separate request for its own
+turn, or choose silence on side talk. Each queued utterance still has its own
+source and decision. Later transcripts never restart generation. There is no
+new classifier, extra model call or wait for more words.
+
+105 focused offline checks passed, including a scripted reply through ten
+voice changes. In 5,000 synthetic iterations per case, building this snapshot
+with 192-dimensional vectors took 0.022 ms median and 0.024 ms p95 for one
+voice, 0.075 and 0.087 ms with three queued contributions. This measures only
+the local comparison and queue read. Live response latency and the model's
+judgment of side talk remain unverified.
 
 Blocked-I/O tests with synthetic voices cover queued speech, generation, first
 audio, returning speakers, stop and missing evidence. The similarity cutoff

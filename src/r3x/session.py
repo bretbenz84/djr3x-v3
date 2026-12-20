@@ -64,6 +64,7 @@ def change_beat(news):
                     ((NEW_THING_BEAT, news['new']), (GONE_THING_BEAT, news['gone'])) if things)
 from .speakers import VoiceObservation, VoicePreview, distinct_voice
 from .history import TurnHistory
+from .group_turns import GroupTurns
 from .gaze import ReplyFocus
 from .output import Delivery, OutputOwner, Phrases, put_phrase
 from .servos import LOOK_HOLD_SECONDS
@@ -408,6 +409,7 @@ class Session:
         self._resumed_speech = float("-inf")  # Latest sustained speech; only this yields.
         self._uncompared_speech = float("-inf")
         self._previews: list[VoicePreview] = []
+        self._group_turns = GroupTurns()
         self._reply_voice: VoiceObservation | None = None
         self._kept_through = float("-inf")
         self._yielded = False
@@ -1216,6 +1218,7 @@ class Session:
                 self.proactive_hold_until = self.trace.clock()+120
                 self._reply_focus = None
                 self._previews.clear()
+                self._group_turns.recent.clear()
                 self.revision += 1
                 self._planning_cancel.event.set()
                 if self._cancel:
@@ -1684,9 +1687,11 @@ class Session:
         if self._resumed_speech <= end:
             return
         if (self._reply_voice and self._uncompared_speech <= end
-                and self._resumed_speech <= end + FRAGMENT_JOIN_SECONDS):
-            # Check each onset once against the original request. A new voice
-            # doesn't take over the reply or extend the five-second window.
+                and (self._resumed_speech <= end + FRAGMENT_JOIN_SECONDS
+                     or self._kept_through > end)):
+            # The first switch must arrive within five seconds. Once protected,
+            # check every later onset against the original voice, even during
+            # a long generation. Chatter alone must not time out the reply.
             for sample in self._previews:
                 if sample.at <= self._kept_through:
                     continue
@@ -1878,14 +1883,15 @@ class Session:
                 if data.get('engine')=='elevenlabs' else '')})
         return bool(performed)
 
-    def process_turn(self, capture: Capture, transcript: Transcript, submitted_revision: int, observation=None, faces=(), *, latest_faces=None) -> Delivery:
-        return self._process(capture,transcript,submitted_revision,observation,faces,latest_faces=latest_faces)
+    def process_turn(self, capture: Capture, transcript: Transcript, submitted_revision: int, observation=None, faces=(), *, latest_faces=None, queued_turns=None) -> Delivery:
+        return self._process(capture,transcript,submitted_revision,observation,faces,
+                             latest_faces=latest_faces, queued_turns=queued_turns)
 
     def process_opportunity(self, event, submitted_revision, still_valid, *, planning_only=False):
         return self._process(None,None,submitted_revision,faces=event.faces,opportunity=event,still_valid=still_valid,
                              planning_only=planning_only)
 
-    def _process(self, capture, transcript, submitted_revision, observation=None, faces=(), opportunity=None, still_valid=None, latest_faces=None, planning_only=False):
+    def _process(self, capture, transcript, submitted_revision, observation=None, faces=(), opportunity=None, still_valid=None, latest_faces=None, planning_only=False, queued_turns=None):
         if not self._processing.acquire(blocking=False):
             raise RuntimeError("Only one conversation owner may process turns")
         worker = None
@@ -2809,6 +2815,20 @@ class Session:
                     messages = tuple(sentry_reply['messages'])
                     shown = {'sentry': context['sentry'], 'trigger': context.get('trigger'),
                              'state_revision': context.get('state_revision')}
+            if (not opportunity and not game_on and not sentry_reply and not context.get('sentry')
+                    and not noise_after and not capture.self_noise_risk and observation):
+                # Freeze at dispatch. Arrivals during streaming get their own normal turn;
+                # they never trigger a second read, a classifier, or a restarted response.
+                queued = queued_turns() if queued_turns else ()
+                with self._lock:
+                    if cancel.event.is_set():
+                        raise Cancelled()
+                    group = self._group_turns.view(turn_id, capture, transcript, observation,
+                        self.history, queued, submitted_revision, FRAGMENT_JOIN_SECONDS)
+                if group:
+                    shown = {**shown, 'group_exchange': group}
+                    self.trace.emit('group_exchange', turn_id=turn_id,
+                                    earlier=len(group['earlier_other_voice']), later=len(group['later_other_voice']))
             snapshot = Snapshot(self.session_id, turn_id, self.revision, messages,
                                 context.get("speaker",{}).get("person_id") or "unresolved",
                                 shown, self.state is not None, images=scene_images,

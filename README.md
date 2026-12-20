@@ -84,6 +84,9 @@ running.
   interest during a lull. Ask about either and he still has his usual view and photo tools.
   [Household learning](docs/IMPLEMENTATION_STATUS.md#household-learning--december-17)
   uses existing detections and a small local history. Live checks are pending.
+- When people take turns talking to Rex, he can keep answering the first person through
+  other voices. His reply model uses nearby turns to judge which comments are for him.
+  [Group listening checks](docs/INITIAL_TEST_PROGRAM.md#replies-in-a-group) are pending.
 - A pause can mean someone is still thinking. Rex can leave room for them. With object detection
   running, his OpenAI planner can also wait for something to come into view. He might glance over,
   say something if it fits, or keep it to himself. [Live listening checks](docs/INITIAL_TEST_PROGRAM.md#december-15-companion-checks)
