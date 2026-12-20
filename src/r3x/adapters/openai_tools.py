@@ -58,13 +58,15 @@ For an actual pose, lights or wheels request use its own tool.""",
     'set_robot_pose': """Ordered head, visor, arm and light steps. For a request, a planned pose, or
 visor_normal when visor_over_eyes.yours_to_raise. Chain all requested steps. Any trip or wheel turn
 with poses belongs in drive_base. Look left/right keeps pitch, up/down keeps neck angle, level resets
-pitch, center recenters, neck_up/down extends/retracts the pole. Use look_at_people (follows the nearest face)
+pitch, center recenters only the head. "Turn to face me" needs drive_base face, never look_center.
+neck_up/down extends/retracts the pole. Use look_at_people (follows the nearest face)
 to resume tracking. End a search on the requested look. look_after asks a visual question there, null
 unless looking or asked to see. A look may get a fresh answer even with null. Never assume what is there.
 visor_up/down holds fully open/closed, visor_normal restores ordinary talking. poker_out straight,
 poker_up 45 degrees, poker_down low. throttle_high_five raises the other hand, throttle_offer extends,
 throttle_down lowers, throttle_rest folds. Arms up uses both up steps. wave uses hero and returns.
-No held hero extension. finger_wiggle uses both hands. hold_arms alone freezes arms until release_poses
+No held hero extension. finger_wiggle moves both hands together. For independent tempos explain the limit before offering that substitute.
+hold_arms alone freezes arms until release_poses
 (releases held poses including visor, never drops an object). blink three times, lights_* briefly.
 dance alone starts a full dance alongside conversation, stop_dancing alone ends dancing including to a song.
 arm_dance is a short arms-only bit. Other expressive steps use respond_with_gesture meanings.
@@ -76,7 +78,8 @@ For a request give a short say_before unless silence or hand_take. It streams be
 text is optional after successful steps, before any visual answer. No premature success or sight claims.
 For your own step give its reason in purpose.""",
     'drive_base': """Wheeled movement, never for commands addressed elsewhere. A head look uses set_robot_pose.
-Turn, rotate, spin, face or approach use wheels. Compose requested steps in order. First incomplete ends trip.
+Turn, rotate, spin, face or approach use wheels. Compose requested steps in order.
+For "move then shut down" set shut_down_after true here. First incomplete ends trip.
 Combine poses_before/after with travel here. Normal pace for requests unless asked otherwise, easy/slow for
 a stroll or careful movement. Respect drive.limits. Never move backward autonomously. No voluntary room
 trips or look_around. Move on your own only for a genuine purpose. Never assert movement, arrival or
@@ -116,7 +119,7 @@ def catalog(laughter: bool):
     for original in reply_tools({'shared_laughter': laughter}):
         params = original['parameters']
         fields = {name: ({**spec, 'description': _SHORT_FIELDS[name]}
-                         if name in _SHORT_FIELDS and 'description' in spec else spec)
+                         if name in _SHORT_FIELDS and 'description' in spec and 'enum' not in spec else spec)
                   for name, spec in params['properties'].items()}
         tools.append({**original, 'description': _DESCRIPTIONS.get(original['name'], original['description']),
                       'parameters': {**params, 'properties': fields}})

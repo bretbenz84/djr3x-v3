@@ -432,6 +432,9 @@ request before carrying it out.
 - `shift_attention`: glance somewhere on his own, silently.
 - `animate_lights`: play a light animation (sparkle, blink, or a mood colour).
 - `drive_base`: drive the wheels: turn, move, face or approach a person or thing, or go find something.
+  “Back up three feet and then shut down” can end the trip with a normal shutdown.
+  Rex stays on if the trip is refused, interrupted or only partly completed. A shorter
+  move that the controller completes within available clearance counts as completed.
 
 **Information and the house**
 - `weather`: look up current weather and the forecast.

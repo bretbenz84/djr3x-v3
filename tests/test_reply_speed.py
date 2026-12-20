@@ -301,6 +301,6 @@ class FailedLookTests(MemoryFixture):
         self.enroll('Sam')
         cap = Capture('cap', 's', bytes(96000), 96, 99, 100, voiced_intervals=((0., 3.),))
         result = session.process_turn(cap, Transcript('Is anything in front of you?', 0, True), 0, observation(), ())
-        self.assertEqual(result.completed_text, ['Let me look.', 'I could not look just now.'])
+        self.assertEqual(result.completed_text, ['Hmm.', 'I could not look just now.'])
         notes = [m['content'] for m in brain.snapshots[-1].messages if m.get('role') == 'developer']
         self.assertIn(LOOK_FAILED, notes)

@@ -1,5 +1,21 @@
 # Initial test program and acceptance plan
 
+### Companion and follow-through
+
+December 19. Pending supervised acceptance.
+
+1. With drive disabled, describe a project and explain a constraint. Listen for
+   a connection or an opinion that uses the detail. Count questions already
+   answered, repeated praise and uninvited changes of subject.
+2. Ask “What are you looking at?” Listen for a short sound, then a direct
+   answer grounded in the fresh image. Check that a quiet comparison stays quiet.
+   Ask about last night's dreams. Check for one answer without a backstory lookup.
+3. In supervised open space, ask Rex to face you. Check for a base face request
+   and compare the result with his words. Ask him to reverse and then power off,
+   both together and with a brief pause. Check the joined words, the drive flag,
+   completed receipt, final delivery and a single normal shutdown in that order.
+   In a separate trial stop the trip during motion. He should stay on.
+
 ### Directional arm protection
 
 December 18. Pending supervised hardware acceptance. Check the

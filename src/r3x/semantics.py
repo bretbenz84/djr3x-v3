@@ -255,7 +255,7 @@ TOOLS = (
            {"text":TEXT,"addressee_id":NULL_TEXT}),
     schema("settle_question", "Mark a delivered pending question answered, declined, or superseded based on the meaning of this turn. Does not store a personal fact or confirm identity.",
            {"status":{"type":"string","enum":["answered","declined","superseded"]}}),
-    schema('shut_down', 'End the program now: Rex powers down and stops listening until he is woken again with "wake up rex". Use it when the person explicitly asks you to shut down, power off, power down, turn off or exit, in any wording ("I need you to shut down", "go ahead and power down now", "time to turn yourself off"). This is the real shutdown: never lower the visor, release poses or say you cannot turn yourself off instead. Not for "stop", "be quiet", a closed topic ("shut that idea down") or a joke; if you are unsure they mean it, ask. Your name is often misheard ("Red, shut down", "Wrecks, shut down"): that is still you being told to shut down. text is a short goodbye spoken before powering down, or null.',
+    schema('shut_down', 'For movement followed by shutdown use drive_base with shut_down_after true instead. End the program now: Rex powers down and stops listening until he is woken again with "wake up rex". Use it when the person explicitly asks you to shut down, power off, power down, turn off or exit, in any wording ("I need you to shut down", "go ahead and power down now", "time to turn yourself off"). This is the real shutdown: never lower the visor, release poses or say you cannot turn yourself off instead. Not for "stop", "be quiet", a closed topic ("shut that idea down") or a joke; if you are unsure they mean it, ask. Your name is often misheard ("Red, shut down", "Wrecks, shut down"): that is still you being told to shut down. text is a short goodbye spoken before powering down, or null.',
            {'text':NULL_TEXT}),
     # Owner request, October 22: the model reads the request; code checks the numbers and keeps the clock.
     schema('sentry_mode', 'Put yourself on guard: sentry mode, when someone asks for it ("activate sentry mode", "sentry mode", "go into sentry mode", "guard the room while I\'m out"). You then guard the room alone: red lights, arms still, your neck sweeping slowly, wheels locked. A face held in view or a full sentence from someone you do not recognize trips an intruder alarm: you record video, roast them for about two minutes and the owner gets a phone alert; someone you know by face or voice stands you down. Read the whole request. countdown_seconds is the activation countdown they asked for ("with 60 second activation" 60), null for the usual 30. The end: duration_minutes for a length ("for an hour" 60, "good for 9 hours" 540), or until for a clock time as 24-hour local HH:MM ("until 7pm" "19:00", "till midnight" "00:00", "until 6:30 tomorrow morning" "06:30"); never both; both null when they gave no end (you then guard until someone you know comes back). audio_alerts false when they ask for silent, quiet, no audio alerts or no talking; otherwise true. Only for a person\'s explicit request in this turn, never as a joke or on your own; if unsure they mean it, ask. You say nothing yourself here: your countdown states the settings aloud.',
@@ -331,6 +331,7 @@ TOOLS = (
             'required':['action','direction','degrees','meters','target','stop_at_m','description','pace']}},
          'purpose':{'type':'string','description':WHY_TEXT},'look_after':NULL_TEXT,
          'say_while':{'type':['string','null'],'description':'Spoken as the wheels start, while you roll; never if they do not. One short sentence (14 words at most; a longer one is said before you move): never claims arrival or what you will find, and never uses a stop word (stop, whoa, halt, freeze, hold it), so a person saying one is still heard. null for none.'},
+         'shut_down_after':{'type':'boolean','description':'True only when this person explicitly asked to power down after moving ("back up and then shut down"). One call does both. Leave look_after null. False for ordinary trips, stops, farewells and your own plans.'},
          'say_after':{'type':['string','null'],'description':'Spoken only after every step completed: an arrival remark such as "Here I am". Never a departure line. null for none.'},
          'poses_before':DRIVE_POSES_FIELD('Moves that belong to leaving, made just before the wheels start: a wave goodbye as he sets off, a skeptical look before he creeps up on something. The arms are tucked for the trip right after, so nothing meant for when he gets there goes here.'),
          'poses_after':DRIVE_POSES_FIELD('Moves for when he gets there, made once every step completed: the high five or held-out hand for the person he came to, a head tilt at the thing he rolled over to. Never made if the trip stopped short.')}),
@@ -564,9 +565,15 @@ LEAD_IN = {'type': 'string', 'description': 'A few words said aloud right away w
            '("Hmm.", "Ooh, hang on.", "One sec.", "Squinting..."). Not "Let me" again '
            'if one of your recent lines began that way (October 18: 22 of 73 lines opened "Let me check/compare/get"; '
            'October 20: an example, "Flight log", opened every story).'}
+VISUAL_CUE = 'Hmm.'
+VISUAL_CHECKS = frozenset({'inspect_view', 'inspect_visual_memory', 'look_back'})
 for _definition in TOOLS:
     if _definition['name'] in LEAD_IN_TOOLS:
         _definition['parameters']['properties'] = {'say_first': dict(LEAD_IN), **_definition['parameters']['properties']}
+        if _definition['name'] in VISUAL_CHECKS:
+            _definition['parameters']['properties']['say_first'] = {
+                'type': 'string', 'enum': [VISUAL_CUE, ''],
+                'description': 'Hmm. while you look for them. Empty for a quiet check. Answer plainly from the picture.'}
         _definition['parameters']['required'] = list(_definition['parameters']['properties'])
 # October 16: a save or a correction needed a second model call before Rex said
 # anything (about 1-1.5 s more). These tools carry the spoken reply; it is said only after the
@@ -1028,7 +1035,7 @@ def validate(name, args):
     if name == 'inspect_view':
         optional = optional | {'seen_earlier'}   # Added December 13; left out it is a look at what is in front of him.
     if name == 'drive_base':
-        optional = optional | {'say_while', 'poses_before', 'poses_after'}   # say_while October 24; poses November 28.
+        optional = optional | {'say_while', 'poses_before', 'poses_after', 'shut_down_after'}   # say_while October 24; poses November 28.
     if name == 'set_robot_pose':
         optional = optional | {'purpose'}   # Added November 28; scripted poses (the toast) carry none.
     if name == 'name_room':
@@ -1049,7 +1056,7 @@ def validate(name, args):
         if key == 'intent_update':
             validate_update(args.get(key))
             continue
-        if key in optional and key not in args and key in {'direction', 'subject', 'requested', 'where'}:
+        if key in optional and key not in args and key in {'direction', 'subject', 'requested', 'where', 'shut_down_after'}:
             continue   # Left out by a scripted caller: the old meaning (current view, any subject, asked for).
         value = args.get(key) if key in optional else args[key]
         # An optional lead-in is a required string on the wire. A quiet comparison
@@ -1071,6 +1078,8 @@ def validate(name, args):
         elif name=='set_robot_joints' and key=='positions':
             from .servo_poses import joint_targets
             joint_targets(value)
+        elif name=='drive_base' and key=='shut_down_after':
+            if type(value) is not bool:raise ValueError('InvalidShutdownRequest')
         elif name=='drive_base' and key=='steps':
             if not isinstance(value,list) or not 1<=len(value)<=6:
                 raise ValueError('InvalidDriveSteps')

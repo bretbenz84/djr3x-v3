@@ -1,10 +1,25 @@
 # Current implementation status
 
-Updated December 18, 2026. This is the consolidated
+Updated December 19, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Conversation and follow-through — December 19
+
+In the evening run, the joined utterance included shutdown. The model promised it
+in speech but could only submit the drive. The controller completed 0.76 m of a
+0.91 m reverse after limiting travel for clearance. Only a later correction
+requested shutdown from the runtime.
+
+`drive_base.shut_down_after` now carries that intent on a direct, trusted request.
+It uses the normal exit callback after a completed receipt and output cleanup.
+No shutdown on a partial trip, stop, rejection, autonomous plan or retry.
+Visual checks allow one “Hmm.” or silence before answering, including when
+the provider streams the opening in fragments. Simulated session tests cover
+these paths. Hosted selection, voice quality and physical behavior still need
+[supervised checks](INITIAL_TEST_PROGRAM.md#companion-and-follow-through).
 
 ## Directional arm protection — December 18
 

@@ -2764,6 +2764,7 @@ class Session:
                             context_chars=context_sizes(context),
                             reasoning_effort=getattr(self.brain,"reasoning_effort",None))
             went_silent, withheld = [False], [False]
+            from .semantics import VISUAL_CHECKS, VISUAL_CUE, blank_text_to_null
             def generate(request, *, already_queued=""):
                 nonlocal first_token_at, first_output_at, generated
                 opening = ""
@@ -2781,6 +2782,11 @@ class Session:
                             # recent replies went through a tool and had no model timing at all.
                             first_output_at = self.trace.clock()
                         if isinstance(delta, ToolText):
+                            # The first fragment can play before the full tool is validated.
+                            if delta.name in VISUAL_CHECKS:
+                                if delta.call_id in streamed or not delta.text.strip():
+                                    continue
+                                delta = ToolText(delta.call_id, delta.name, VISUAL_CUE, True)
                             if request.stream_tool_text and not request.continuation:
                                 # A completed empty field is a stream event, with no words to finish.
                                 if delta.call_id not in streamed and not delta.text.strip():
@@ -2808,8 +2814,11 @@ class Session:
                                     raise ProviderFailure('InvalidCompanyLine')
                             if aside and delta.name not in CONVERSATIONAL:
                                 raise ProviderFailure('ToolNotOffered')
-                            from .semantics import blank_text_to_null
                             from dataclasses import replace as replace_call
+                            if delta.name in VISUAL_CHECKS:
+                                cue = delta.arguments.get('say_first')
+                                if isinstance(cue, str) and cue.strip():
+                                    delta = replace_call(delta, arguments={**delta.arguments, 'say_first': VISUAL_CUE})
                             delta = replace_call(delta, arguments=blank_text_to_null(delta.name, delta.arguments))
                             from .semantics import as_existing_tool
                             if delta.name == 'tell_fortune':
@@ -3470,6 +3479,9 @@ class Session:
                                 'Answer the look question in one short sentence about what matters for the request. '
                                 'Describe the scene in detail only if the person asked what you see.'
                                 + ('' if images else ' ' + LOOK_FAILED)})
+                        if call.arguments.get('shut_down_after') and status != 'completed':
+                            messages = (*messages, {'role':'developer','content':
+                                'The shutdown was cancelled because the trip did not complete. Tell them you are staying on.'})
                         if reached is not None:
                             check = next((s.get('ask_if_this_is') for s in ((output.get('drive') or {}).get('steps') or ())
                                           if isinstance(output, dict) and s.get('action') == 'go_to' and s.get('ask_if_this_is')), None)
@@ -3524,7 +3536,7 @@ class Session:
                         return followup, generate(followup)
                     def run_drive(call, drive_plan, result, depth):
                         # depth 1 is the single follow-up plan chosen after looking.
-                        nonlocal drive_action, drive_noted, visual_selected, visual_proposed_text, spoke
+                        nonlocal drive_action, drive_noted, visual_selected, visual_proposed_text, spoke, shutdown_requested
                         args = call.arguments
                         receipt = None
                         heard_early = bool(streamed.get(call.call_id, '').strip())
@@ -3649,7 +3661,7 @@ class Session:
                                     raise ProviderFailure('ToolContinuationLimit')
                             elif args['say_after']:
                                 speak(args['say_after'])
-                            elif not opportunity and not spoke and not generated.strip():
+                            elif not opportunity and not spoke and not generated.strip() and not args.get('shut_down_after'):
                                 if drive_followup(call,{'drive':receipt},wordless=True)[1]:
                                     raise ProviderFailure('ToolContinuationLimit')
                             elif opportunity and not spoke and not generated.strip() and any(
@@ -3659,6 +3671,9 @@ class Session:
                                 # A silent approach is fine; arriving beside someone in silence is not.
                                 if drive_followup(call,{'drive':receipt},arrived=True)[1]:
                                     raise ProviderFailure('ToolContinuationLimit')
+                            if args.get('shut_down_after'):
+                                cancel.check()
+                                shutdown_requested = True
                         elif not opportunity:
                             # Refused, rejected or incomplete: the model explains from the receipt, or
                             # once tries another way that still does what was asked.
@@ -3671,10 +3686,10 @@ class Session:
                                 # November 19 (run a5963bfa): "...RouteOutsideClearance" was read as the room's
                                 # clearance; Rex said he was boxed in by something 40 cm away and asked to be cleared.
                                 output['meaning'] = ARM_PARK_MEANING
-                            followup, retry_calls = drive_followup(call,output,retry=depth==0)
+                            followup, retry_calls = drive_followup(call,output,retry=depth==0 and not args.get('shut_down_after'))
                             if retry_calls:
                                 chosen = retry_calls[0]
-                                if depth or len(retry_calls)!=1 or chosen.name!='drive_base' or generated.strip():
+                                if depth or args.get('shut_down_after') or len(retry_calls)!=1 or chosen.name!='drive_base' or generated.strip():
                                     raise ProviderFailure('ToolContinuationLimit')
                                 from .contracts import ToolResult
                                 self.trace.emit('drive_replanned',turn_id=turn_id,after=(receipt or {}).get('status') or result.reason,

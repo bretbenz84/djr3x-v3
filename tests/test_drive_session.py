@@ -154,6 +154,63 @@ class DriveSessionTests(MemoryFixture):
         self.state.actions.clear()
         self.assertEqual(len(self.store.rows('SELECT id FROM rex_experiences')), 1)   # Clearing his moves leaves it.
 
+    def test_trip_then_shutdown_waits_for_receipt_and_delivery(self):
+        call = drive_call(step('move', meters=-.9144), text="I'll back up first, then shut down.")
+        call.arguments['shut_down_after'] = True
+        self.setup_drive(call)
+        # Rear clearance limited the real request to 76 cm. The controller completed that move.
+        self.fake.rear_grid = [4000] * 64
+        for row in (3, 4, 5):
+            self.fake.rear_grid[row * 8 + 2] = 1060
+        settle()
+        exits = []
+        self.session.on_shutdown = lambda turn: exits.append(
+            (turn, self.rows('drive_result')[-1]['status'], self.rows('delivery')[-1]['completed_text']))
+        self.turn('Can you back up like three feet? And then shut down.')
+        self.assertEqual(exits, [(self.rows('turn')[0]['turn_id'], 'completed', call.arguments['say_before'])])
+        self.assertAlmostEqual(self.fake.x, -.76, places=2)
+        self.assertEqual(self.rows('drive_result')[0]['steps'][0]['reason'], 'shortened_by_clearance')
+        self.assertEqual(len(self.brain.snapshots), 1)
+
+    def test_interrupted_trip_does_not_power_off_or_offer_another_move(self):
+        call = drive_call(step('move', meters=1.), text='Goodnight!', speak='after_motion')
+        call.arguments['shut_down_after'] = True
+        self.setup_drive(call, followup='I got blocked. Staying on.')
+        self.fake.block_after = .2
+        exits = []
+        self.session.on_shutdown = exits.append
+        result = self.turn('Move forward three feet and power off.')
+        self.assertEqual(result.completed_text, ['I got blocked. Staying on.'])
+        self.assertFalse(self.brain.snapshots[-1].tools_enabled)
+        self.assertEqual(exits, [])
+
+    def test_overlapping_speech_cannot_authorize_drive_then_shutdown(self):
+        call = drive_call(step('move', meters=.3))
+        call.arguments['shut_down_after'] = True
+        self.setup_drive(call)
+        exits = []
+        self.session.on_shutdown = exits.append
+        self.session.process_turn(Capture(uuid4().hex, 'session', bytes(1024), 98, 99, 99.6, overlap=True),
+                                  Transcript('Move forward then power off.', -.01, True), self.session.revision)
+        self.assertFalse(self.rows('drive_result'))
+        self.assertEqual(exits, [])
+        self.assertIn('UntrustedSource', str(self.brain.snapshots[-1].continuation))
+
+    def test_proactive_drive_cannot_request_shutdown(self):
+        call = drive_call(step('move', meters=.3))
+        call.arguments['shut_down_after'] = True
+        self.setup_drive(call)
+        self.begin('Hello again.')
+        self.session._latest_speech = 50.
+        now = self.clock()
+        event = Opportunity(uuid4().hex, 'session', now, 'face', None, (face(now),), 50., False)
+        exits = []
+        self.session.on_shutdown = exits.append
+        delivery = self.session.process_opportunity(event, self.session.revision, lambda: True)
+        self.assertEqual(delivery.error, 'ShutdownRequiresDirectTrip')
+        self.assertEqual(exits, [])
+        self.assertFalse(self.rows('drive_result'))
+
     def test_requested_move_speaks_first_then_drives_and_records_the_receipt(self):
         self.setup_drive(drive_call(step('move', meters=.5), text='Rolling forward!'))
         delivery = self.turn()
@@ -363,9 +420,13 @@ class DriveSessionTests(MemoryFixture):
         self.assertEqual(results[-1]['status'], 'completed')
 
     def test_stop_during_driving_halts_the_wheels(self):
-        self.setup_drive(drive_call(step('move', meters=1.5)))
+        call = drive_call(step('move', meters=1.5))
+        call.arguments['shut_down_after'] = True
+        self.setup_drive(call)
+        exits = []
+        self.session.on_shutdown = exits.append
         result = {}
-        worker = threading.Thread(target=lambda: result.update(d=self.turn('Drive forward.')))
+        worker = threading.Thread(target=lambda: result.update(d=self.turn('Drive forward then shut down.')))
         worker.start()
         deadline = time.monotonic() + 3
         while not any(c['cmd'] == 'move' for c in self.fake.commands) and time.monotonic() < deadline:
@@ -376,6 +437,7 @@ class DriveSessionTests(MemoryFixture):
         after = self.fake.commands[[c['cmd'] for c in self.fake.commands].index('move'):]
         self.assertIn('stop', [c['cmd'] for c in after])
         self.assertLess(self.fake.x, 1.4)
+        self.assertEqual(exits, [])
         notes = [m['content'] for m in self.session.history.messages() if m.get('role') == 'developer']
         self.assertTrue(any('cancelled' in n for n in notes if 'Drive controller receipt' in n))
 

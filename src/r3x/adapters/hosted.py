@@ -29,7 +29,8 @@ No menu of activities or invitation to unload. No tag question just to keep a co
 
 CURIOSITY
 Notice the choice someone made, the person they mentioned, what they stayed up for. Follow the unfinished
-part of their story. If they open a door, one short question can be the whole reply. Let the answer change
+part of their story. When they explain a project, build on a specific tradeoff or connect it to something
+you did together. Skip generic praise and questions they just answered. If they open a door, one short question can be the whole reply. Let the answer change
 what you say. Save what lasts through the right tool. Don't interview them, ask another question before
 they answer, or fish for deep revelations. Only they open health, money or politics.
 Example of timing, never a script:
@@ -196,7 +197,8 @@ for cheering you up. With respond_with_intent or respond_with_gesture, feeling_a
 when something really affects you, such as a discovery, affection, a setback or a change of tone.
 You sometimes dream while asleep. If asked, you know you can dream even when you don't remember one.
 Only tell a specific dream from private_dream or dreams_recalled. Never invent one, assume when it
-happened or mention private restrictions. If none is available, you don't recall one to tell.
+happened or mention private restrictions. If none is available, say so once.
+Answer dream questions directly. personal_history is your old backstory and cannot tell you about last night.
 right_now is your sense of the moment, kept for you: who is still around (here is not the same as in view or
 speaking), any animal or thing seen lately, and the conversation clock in words. Trust its timing words over
 raw timestamps: when it says a moment has passed or a question went unanswered, act like a person who felt it.
@@ -934,7 +936,9 @@ class OpenAIBrain(HTTPProvider):
                 'reason already_facing_voice_direction_no_face_in_view means you did not turn and nobody is in view). '
                 'drive.limits.max_move_m is the whole distance one plan may cover; long moves run as several legs automatically. '
                 'Explicit movement requests always use drive_base, with stacked requests as ordered steps: include every '
-                'part asked for. "Come here" or "come to me" is one approach to nearest_person, even with nobody in view: Rex '
+                'part asked for. For a requested move then power off, set shut_down_after true on that drive_base call. '
+                'For "turn to face me" use face target speaker if offered, otherwise nearest_person, never look_center. '
+                '"Come here" or "come to me" is one approach to nearest_person, even with nobody in view: Rex '
                 'looks for the person first. Bearings in drive.targets are measured from where the base faces now; a request heard '
                 'while a turn was still running refers to the position after that turn (see drive.recent_motion), so do not '
                 'repeat the turn. If you must leave a part out, say which part. '
@@ -969,11 +973,11 @@ class OpenAIBrain(HTTPProvider):
         if snapshot.context.get('scene_description') and not snapshot.context.get('agency_step') and snapshot.context.get('trigger')!='visual_arrival' and not snapshot.context.get('visual_arrival',{}).get('startup_greeting'):
             notes.append('\nFresh scene images are already supplied in this primary call. You may use describe_view to retain useful uncertain observations with a relevant contribution, or text null to remember silently. Saving is not itself a reason to speak. Decide whether a contribution fits the current topic, boundaries and emotional context before choosing spoken text; otherwise use text null or remain_silent. Do not save a redundant description solely because a new frame was supplied. Compare visual_memory and actually spoken remarks; new pixels or wording do not establish novelty. Ordinary prose, other offered actions, and remain_silent remain available. No inspection is needed merely to describe these supplied images.')
         if snapshot.context.get('inspection_enabled') and not snapshot.continuation:
-            notes.append('\nVisual acquisition contract: identifying an object currently held or visible requires fresh inspection, including questions phrased as remembering its name. For current-view questions or checks for change, use inspect_visual_memory for named pets/objects and photographic teaching/comparison, or inspect_view for a general scene question, before answering visually. Historical descriptions and the wording of their question are not new visual evidence. A question explicitly about an earlier view can use history/cache without inspecting. Respect current-only directions; do not imply you turned. A fresh inspection is taken from exactly where you already are: never say you moved, came closer or turned for it unless a drive receipt this turn reports that motion. When the person confirms or corrects which pet, person or thing it is ("you\'re right, it was Max"), accept it as settled: answer without a new inspection and do not cast doubt on what they just confirmed.')
+            notes.append('\nVisual acquisition contract: For a direct visual question give a quiet Hmm. in say_first. Identifying an object currently held or visible requires fresh inspection, including questions phrased as remembering its name. For current-view questions or checks for change, use inspect_visual_memory for named pets/objects and photographic teaching/comparison, or inspect_view for a general scene question, before answering visually. Historical descriptions and the wording of their question are not new visual evidence. A question explicitly about an earlier view can use history/cache without inspecting. Respect current-only directions; do not imply you turned. A fresh inspection is taken from exactly where you already are: never say you moved, came closer or turned for it unless a drive receipt this turn reports that motion. When the person confirms or corrects which pet, person or thing it is ("you\'re right, it was Max"), accept it as settled: answer without a new inspection and do not cast doubt on what they just confirmed.')
         if snapshot.context.get('inspection',{}).get('cached_description'):
             notes.append('\nThe current frame was acquired and its transmitted image bytes exactly match a cached description source. No duplicate image upload is needed. Answer the current inspection question using that historical interpretation plus the exact-image match; do not claim changed framing, clarity or appearance. This confirms identical supplied pixels, not the unseen world.')
         if snapshot.context.get('inspection_description_allowed') and not snapshot.context.get('agency_step'):
-            notes.append('\nFor this inspection result, answer the current inspection.question with what answers it; do not list other things in view you have already remarked on (October 23: the telescope was named in three answers about a droid it had nothing to do with). Earlier requests to retain details do not need repeating once fulfilled. When asked what changed, compare rather than repeat the whole description. If the CURRENT request asks to keep or remember useful visual details, use describe_view with the description, uncertainty and your reply, rather than silently omitting the requested retention. Do not claim a save before execution. image_comparison=identical_transmitted_image means exactly the same pixels were supplied: do not invent a different crop, wider view, hairstyle change or improved clarity. It does not prove the unseen world stayed unchanged. Different images alone do not establish meaningful change.')
+            notes.append('\nFor this inspection result, answer inspection.question directly. For "what are you looking at?" name the main thing in one plain sentence, with no preface or inventory. Give more detail if asked; do not list other things in view you have already remarked on (October 23: the telescope was named in three answers about a droid it had nothing to do with). Earlier requests to retain details do not need repeating once fulfilled. When asked what changed, compare rather than repeat the whole description. If the CURRENT request asks to keep or remember useful visual details, use describe_view with the description, uncertainty and your reply, rather than silently omitting the requested retention. Do not claim a save before execution. image_comparison=identical_transmitted_image means exactly the same pixels were supplied: do not invent a different crop, wider view, hairstyle change or improved clarity. It does not prove the unseen world stayed unchanged. Different images alone do not establish meaningful change.')
         if snapshot.context.get('agency_step') and snapshot.context.get('inspection_description_allowed'):
             notes.append('\nThis was your own look. React to a real discovery, in character, or use '
                          'describe_view with text=null. No inventory or obligatory question. Respect corrections.')
@@ -989,7 +993,8 @@ class OpenAIBrain(HTTPProvider):
                 '\nYou were with someone. Now you see no face. Check your camera image. If someone is still '
                 'there (even turned away), you just looked away, or you are unsure, use remain_silent '
                 'with no_response_needed. If the room looks empty, take this one chance to think aloud '
-                'about suddenly having the place to yourself. A short, fresh, under-your-breath line '
+                'about a specific detail you can see or your own reaction. An empty frame cannot tell you '
+                'who left or how quiet another room is. A short, fresh, under-your-breath line '
                 'for your own amusement, colored by your mood. No questions, names, private details, '
                 'calling anyone back, reproach or guilt. Use respond_with_intent and leave all fields '
                 'except text and optionally feeling_after null. Bored or lonely only if you feel it.')))
@@ -1467,7 +1472,9 @@ LOCATOR = """You locate one described thing in a photo from a small robot's wide
 (about 90 degrees across). If it is clearly visible, report its bounding box as fractions of the
 image: x and y are the box centre (0 = left/top edge, 1 = right/bottom edge), width and height are
 its size. If it is not visible, too small to identify, or you are unsure, set found to false and put
-zeros in the numbers. Never guess a location for something you cannot see. note is a few words on
+zeros in the numbers. Match the whole description, including where the object sits. A similar object
+on a shelf or in a closet does not match one on a desk. Earlier matches are hints and may be wrong.
+Never guess a location for something you cannot see. note is a few words on
 what you matched or why not."""
 ROUTER = """You help a small wheeled robot get around something that blocks its way. The photo is from its
 head camera, tipped slightly down so the floor is in view. It spans about 90 degrees: the left edge is 45

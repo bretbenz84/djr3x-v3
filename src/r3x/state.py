@@ -458,6 +458,13 @@ class CoreState:
         origin = drive['origin']
         limits = LIMITS[origin]
         args = call.arguments
+        if args.get('shut_down_after'):
+            if (origin != 'requested' or context.get('trigger') or context.get('agency_step')
+                    or context.get('drive_refusal_replan') or context.get('inspection') or args.get('look_after')):
+                raise ValueError('ShutdownRequiresDirectTrip')
+            if not self.current or context.get('source_turn_id') != self.current[0]:
+                raise ValueError('SourceTurnMismatch')
+            self._source_allowed(args, 'shut_down')
         if (args.get('poses_before') or args.get('poses_after')) and not context.get('robot_pose_enabled'):
             # Owner, November 28 (one act of several parts): moves with a trip need the servos, as a pose does;
             # a person's held pose blocks his own, as it does for set_robot_pose.

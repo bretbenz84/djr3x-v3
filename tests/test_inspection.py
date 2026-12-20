@@ -40,6 +40,25 @@ class InspectionTests(MemoryFixture):
         return self.session.process_turn(Capture('c','session',bytes(1024),98,99,99.6),
             Transcript('Look behind you and tell me what you see.',-.01,True),self.session.revision)
 
+    def test_current_view_streams_one_sound_then_answers_from_the_picture(self):
+        from r3x.contracts import ToolText
+        self.setup_session()
+        def reply(snapshot, cancel):
+            if snapshot.continuation:
+                self.assertTrue(snapshot.images)
+                self.assertNotIn("I'll check", str(snapshot.messages))
+                yield 'The open doorway.'
+                return
+            yield ToolText('look', 'inspect_view', "I'll check ")
+            yield ToolText('look', 'inspect_view', 'what is ahead.', True)
+            yield ToolCall('look', 'inspect_view', {'direction': 'current', 'question': 'What is ahead?',
+                                                    'say_first': "I'll check what is ahead."})
+        self.brain.reply = reply
+        result = self.session.process_turn(Capture('c', 'session', bytes(1024), 98, 99, 99.6),
+            Transcript('What are you looking at?', -.01, True), self.session.revision)
+        self.assertEqual(result.completed_text, ['Hmm.', 'The open doorway.'])
+        self.assertTrue(any(r.get('streamed_from') == 'inspect_view' for r in self.state.trace.rows))
+
     def test_ordered_inspection_returns_image_only_after_settling(self):
         self.setup_session();result=self.turn()
         self.assertEqual(result.status,'completed')
