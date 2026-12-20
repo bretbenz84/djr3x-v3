@@ -327,6 +327,8 @@ def drive_fell_short(receipt):
     A turn that ended under four fifths of the angle asked, or a "come here" that never rolled. The receipt
     still says completed (nothing failed), so the line written before the move would claim all of it."""
     for step in receipt.get('steps') or ():
+        if step.get('action') == 'go_to' and step.get('reason') == 'already_here':
+            return "you did not roll for this room step. The map already places you there. Say you stayed put."
         asked, turned = step.get('requested_deg'), step.get('turned_deg')
         if step.get('action') == 'turn' and asked and turned is not None and abs(asked) >= 30 and abs(turned) < .8*abs(asked):
             return (f"asked to turn {abs(round(asked))} degrees, you turned about {abs(round(turned))} and stopped "
@@ -3572,14 +3574,16 @@ class Session:
                         if reached is not None:
                             check = next((s.get('ask_if_this_is') for s in ((output.get('drive') or {}).get('steps') or ())
                                           if isinstance(output, dict) and s.get('action') == 'go_to' and s.get('ask_if_this_is')), None)
-                            messages = (*messages, {'role':'developer','content':
-                                'You have arrived: the receipt shows the approach completed and you are there now, not '
-                                'on your way. Say one short line that fits being there ("Here I am.", or a word about '
-                                'the place). What you meant to say on arrival: ' + json.dumps(reached, ensure_ascii=False) +
-                                '. Do not repeat what you said before setting off.'
-                                + (' You found this room by sight or by their directions, not by your map: in the same '
-                                   'short line, ask them whether this is ' + (check if isinstance(check, str) else 'the room')
-                                   + ', so you know it next time.' if check else '')})
+                            if check:
+                                note = ('The stop is unconfirmed. Do not claim arrival or guess whether you went too far. '
+                                        'In one short question ask them whether this is '
+                                        + (check if isinstance(check, str) else 'the room') + '.')
+                            else:
+                                note = ('You have arrived: the receipt shows the approach completed and you are there now, not '
+                                        'on your way. Say one short line that fits being there ("Here I am.", or a word about '
+                                        'the place). What you meant to say on arrival: ' + json.dumps(reached, ensure_ascii=False) +
+                                        '. Do not repeat what you said before setting off.')
+                            messages = (*messages, {'role':'developer','content':note})
                         elif short is not None:
                             messages = (*messages, {'role':'developer','content':
                                 'The move finished short of what was asked: ' + short + ' The line you wrote before moving '
@@ -3740,7 +3744,7 @@ class Session:
                                 # degrees, moved him nowhere and he said "Here I am."
                                 if drive_followup(call,{'drive':receipt},short=short)[1]:
                                     raise ProviderFailure('ToolContinuationLimit')
-                            elif (args['say_after'] or check) and reached:
+                            elif check or (args['say_after'] and reached):
                                 # October 16 (03bc4e1f): the line written before the trip, "I'm heading
                                 # toward the doorway.", played on arrival. It is now written there. A room found by
                                 # sight or directions also asks whether it is the one (November 22).
@@ -3777,10 +3781,15 @@ class Session:
                                 # November 19 (run a5963bfa): "...RouteOutsideClearance" was read as the room's
                                 # clearance; Rex said he was boxed in by something 40 cm away and asked to be cleared.
                                 output['meaning'] = ARM_PARK_MEANING
-                            followup, retry_calls = drive_followup(call,output,retry=depth==0 and not args.get('shut_down_after'))
+                            unknown_way = any(s.get('status') == 'route_unknown' for s in (receipt or {}).get('steps', ()))
+                            if unknown_way:
+                                output['meaning'] = ('The way is unclear. Say where you stopped if you moved and ask which '
+                                                     'way to go. Do not claim arrival or try another direction.')
+                            retry = depth == 0 and not unknown_way and not args.get('shut_down_after')
+                            followup, retry_calls = drive_followup(call, output, retry=retry)
                             if retry_calls:
                                 chosen = retry_calls[0]
-                                if depth or args.get('shut_down_after') or len(retry_calls)!=1 or chosen.name!='drive_base' or generated.strip():
+                                if not retry or len(retry_calls)!=1 or chosen.name!='drive_base' or generated.strip():
                                     raise ProviderFailure('ToolContinuationLimit')
                                 from .contracts import ToolResult
                                 self.trace.emit('drive_replanned',turn_id=turn_id,after=(receipt or {}).get('status') or result.reason,

@@ -92,6 +92,9 @@ find_person searches without approaching. Come here = approach nearest_person, n
 requested. Leave stop_at_m null unless specified (people 1.2m, objects 0.6m). The robot handles detours
 even for blocked_early. With drive.vision_seek, seek a described unlisted thing, then approach sought if
 asked to go to it. go_to for a requested room trip, follow given directions, ask the way on route_unknown.
+For down the hall to a room use go_to with direction via_hall and the destination room as target.
+An ask_if_this_is stop is unconfirmed. Ask without claiming arrival. On a location correction use
+name_room for the stated room or correct_room for a denial, even if they also want to keep going.
 look_around surveys a full circle on request. look_after is the question for a requested check or a decision
 needing vision, otherwise null. say_before streams before motion, say_while while rolling, say_after only
 on completion (intent for an approach). Keep them distinct or null. purpose records why for later.""",

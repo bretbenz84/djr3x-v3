@@ -201,7 +201,7 @@ class RecordTests(MemoryFixture):
             {'action': 'go_to', 'target': 'room_3fa2', 'description': None},
             {'action': 'face', 'target': 'radar:-145', 'description': None},
             {'action': 'seek', 'target': None, 'description': 'the red ball'}]})
-        self.assertEqual(words, 'rolled over to the person there, then went to another room, then turned to face '
+        self.assertEqual(words, 'rolled over to the person there, then tried to get to another room, then turned to face '
                                 'someone out of view, then went looking for the red ball')
         self.assertEqual(act_words('shift_attention', {'target': 'people'}), 'looked back at the people')
 

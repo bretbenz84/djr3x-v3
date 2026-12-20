@@ -1384,9 +1384,10 @@ class Places:
             if spot is None:
                 return {'kind': 'none', 'reason': 'not_on_a_known_spot'}
             here = self.spots.get(spot) or {}
-            if here.get('room_id') == room_id:
+            if here.get('room_id') == room_id and here.get('room_source') == 'told':
                 return {'kind': 'here', 'spot': spot}
-            goals = {k for k, s in self.spots.items() if s.get('room_id') == room_id}
+            # A trip guess or a nearby named spot cannot prove arrival, even on a retry.
+            goals = {k for k, s in self.spots.items() if s.get('room_id') == room_id and s.get('room_source') == 'told'}
             path = self.map.route(self.building_id, spot, goals) if goals else None
             if path:
                 legs, at = [], spot
@@ -1409,7 +1410,7 @@ class Places:
     def mapped(self, room_id):
         """Whether the map has anything that leads to this room: a spot in it or a direction to it."""
         with self.lock:
-            if any(s.get('room_id') == room_id for s in self.spots.values()):
+            if any(s.get('room_id') == room_id and s.get('room_source') == 'told' for s in self.spots.values()):
                 return True
             return bool(self.store.rows('SELECT 1 FROM room_bearings b JOIN spots s ON s.id=b.spot_id '
                                         'WHERE b.room_id=? AND s.building_id=? LIMIT 1', (room_id, self.building_id)))
@@ -1959,7 +1960,7 @@ class Places:
                         this_way.append({'room': self.rooms[room_id], 'room_id': room_id,
                                          'where': relative_words(bearing - facing)})
             reach = self.map.reachable(self.building_id, spot) if spot else set()
-            rooms_on_route = {s['room_id'] for k, s in self.spots.items() if k in reach and s.get('room_id')}
+            rooms_on_route = {s['room_id'] for k, s in self.spots.items() if k in reach and s.get('room_source') == 'told'}
             bearing_rooms = set(self.map.bearings(spot)) if spot else set()
             known = [{'room_id': k, 'name': v, 'way_known': k in rooms_on_route or k in bearing_rooms}
                      for k, v in sorted(self.rooms.items(), key=lambda kv: kv[1])][:24]

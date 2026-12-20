@@ -400,6 +400,9 @@ class SpotTests(PlaceFixture):
         self.assertEqual(context['just_arrived'], {'room': 'living room', 'room_id': 'lr', 'ask_if_this_is_it': True})
         self.assertEqual(context['room']['name'], 'living room')
         self.assertFalse(context['room']['sure'])            # A trip's guess, not a person's word.
+        self.assertEqual(self.places.route_to('lr')['kind'], 'none')
+        self.assertFalse(self.places.mapped('lr'))
+        self.assertFalse(next(r['way_known'] for r in context['known_rooms'] if r['room_id'] == 'lr'))
         self.begin('No, this is the dining room.')
         rejected = self.call('correct_room', dict(action='not_this_room', room_id='lr', new_name=None,
                                                   source_turn_id=self.state.current[0]))
@@ -1004,6 +1007,7 @@ class FromAnyDirectionTests(PlaceFixture):
         self.assertEqual(room['name'], 'kitchen')
         self.assertFalse(room['sure'])                  # A guess: never claimed, and still not "in" it for a trip.
         self.assertFalse(self.places.in_room(kitchen))
+        self.assertEqual(self.places.route_to(kitchen)['kind'], 'passages')
         # A person's word outranks it.
         hall = self.name_here('hallway')
         self.assertEqual(self.store.rows('SELECT room_id FROM spots WHERE id=?', (self.places.here,))[0]['room_id'], hall)

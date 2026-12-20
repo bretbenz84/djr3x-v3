@@ -35,7 +35,7 @@ def how_it_went(row: dict) -> str:
     executor = row.get('motion') or row.get('executor') or {}
     status = executor.get('status') or executor.get('outcome')
     if status in DONE:
-        return 'done'
+        return executor.get('room_stop') or 'done'
     reason = str(executor.get('reason') or '')
     why = next((words for starts, words in WHY_NOT if reason.startswith(starts)), None)
     because = f': {why}' if why else ''
@@ -47,6 +47,15 @@ def how_it_went(row: dict) -> str:
     if row.get('disposition') == 'abandoned' or status == 'cancelled':
         return 'stopped before it finished'
     return "it didn't happen" + because
+
+
+def room_stop(step: dict) -> str | None:
+    if step.get('action') == 'go_to' and step.get('status') == 'completed':
+        if step.get('reason') == 'already_here':
+            return 'did not roll for this step because the map already put you there'
+        if step.get('ask_if_this_is'):
+            return 'stopped without confirmation of the room'
+    return None
 
 
 def target_words(step: dict) -> str:
@@ -77,7 +86,7 @@ def act_words(name: str, args: dict) -> str | None:
                           'face': f'turned to face {target or "someone"}',
                           'approach': f'rolled over to {target or "someone"}',
                           'find_person': 'turned looking for someone', 'seek': f'went looking for {target or "something"}',
-                          'go_to': f"went to {(step.get('description') or '').strip() or 'another room'}",
+                          'go_to': f"tried to get to {(step.get('description') or '').strip() or 'another room'}",
                           'look_around': 'turned to look around the room'}.get(action, str(action)).replace('  ', ' '))
         before = [p.replace('_', ' ') for p in args.get('poses_before') or ()]
         after = [p.replace('_', ' ') for p in args.get('poses_after') or ()]
@@ -147,6 +156,10 @@ class Actions:
     def drive_observed(self, receipt: dict) -> None:
         self.motion_observed({'status': receipt['status'], 'stage': 'complete', 'reason': receipt['reason'],
                               'medium': receipt['medium'], 'motion_status': receipt['status']})
+        if self.active is not None:
+            stops = [note for step in receipt.get('steps', ()) if (note := room_stop(step))]
+            if stops:
+                self.active['motion']['room_stop'] = stops[-1]
         # What a search saw, and trips worth remembering, are kept by the state owner in his record of what
         # happened (experience.trip), which outlives the ten minutes and the restart this list does not.
 

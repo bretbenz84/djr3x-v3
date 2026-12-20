@@ -506,6 +506,7 @@ class DriveStep:
     prefer: str | None = None        # seek, go_to: sweep left or right first.
     pace: str | None = None          # slow, easy or normal (None): scales this step's speed and turn rate.
     directed: bool = False           # go_to after turns or moves a person dictated: their way, not the map's.
+    via_hall: bool = False           # A requested hallway is an intermediate landmark.
 
 
 @dataclass(frozen=True)
@@ -3221,6 +3222,21 @@ class DriveBase:
             if found is None and self._vision_calls < self._vision_budget():
                 found, why = self._locate(description, cancel, self._sought)
             return found, why, turned
+        found, why = self._scan_with_head(description, cancel, self._sought, expected, shifted)
+        if (found is None and not turned and expected is not None and abs(expected) > LOOK_NECK_MAX + 20.
+                and self._vision_calls < self._vision_budget()):
+            # A thing predicted well to the side can sit just past what the turned head sees (October 23).
+            # The body turns toward it for one more look.
+            turn = self._turn(max(-120., min(120., expected)), plan, cancel, escape=False)
+            turned += turn.get('turned_deg', 0.)
+            self._sought['slack'] = 90.
+            found, why = self._locate(description, cancel, self._sought)
+        return found, why, turned
+
+    def _scan_with_head(self, description, cancel, sought=None, expected=None, shifted=0):
+        """Look ahead and to either side without choosing a wheel direction on a miss."""
+        if self.servos is None or not hasattr(self.servos, 'execute_pose'):
+            return self._locate(description, cancel, sought)
         centre = max(-LOOK_NECK_MAX, min(LOOK_NECK_MAX, expected or 0.))
         first = -shifted or (-1 if centre > 0 else 1)   # After moving left, look right of the old heading first.
         angles = []
@@ -3234,22 +3250,14 @@ class DriveBase:
                 break
             if abs(angle - self._neck()) > 2.:
                 moved = self._look(angle, cancel) or moved
-            if index or shifted:
-                self._sought['slack'] = 90.   # Anywhere in this view: the note says which one it is.
-            found, why = self._locate(description, cancel, self._sought)
+            if sought is not None and (index or shifted):
+                sought['slack'] = 90.   # Anywhere in this view: the note says which one it is.
+            found, why = self._locate(description, cancel, sought)
             if found is not None:
                 break
         if moved:
             self._look(0., cancel)   # Level and centred again: bearings below are base-relative.
-        if (found is None and not turned and expected is not None and abs(expected) > LOOK_NECK_MAX + 20.
-                and self._vision_calls < self._vision_budget()):
-            # A thing predicted well to the side can sit just past what the turned head sees (October 23).
-            # The body turns toward it for one more look.
-            turn = self._turn(max(-120., min(120., expected)), plan, cancel, escape=False)
-            turned += turn.get('turned_deg', 0.)
-            self._sought['slack'] = 90.
-            found, why = self._locate(description, cancel, self._sought)
-        return found, why, turned
+        return found, why
 
     def _expected_sought(self):
         """Base-relative bearing where the remembered thing should be now.
@@ -3320,7 +3328,7 @@ class DriveBase:
         recent = self._sought if (self._sought and self._sought.get('description') == step.description
                                   and self.clock() - self._sought.get('seen_at', float('-inf')) <= SEEN_RECENTLY_S) else None
         expected = self._expected_sought() if recent is not None else None
-        if step.prefer is None and expected is not None:
+        if not step.via_hall and step.prefer is None and expected is not None:
             # Owner, November 24 (run d085dc5f): seen straight ahead through the hall's far door 40 s before, the
             # workshop was searched for by turning away from it ("Whoa! You turned the wrong way"). A search for
             # something seen moments ago starts facing where it was, and sweeps that way.
@@ -3330,8 +3338,16 @@ class DriveBase:
                 turned += turn.get('turned_deg', 0.)
         while looks < SEEK_LOOKS:
             self._weak = None
-            found, why = self._locate(step.description, cancel)
-            looks += 1
+            if step.via_hall:
+                before = self._vision_calls
+                found, why = self._scan_with_head(step.description, cancel)
+                looks += self._vision_calls - before
+                if found is None:
+                    notes.append(why)
+                    break
+            else:
+                found, why = self._locate(step.description, cancel)
+                looks += 1
             if found is None and self._weak is not None and retried < WEAK_RETRY and self._vision_calls < self._vision_budget():
                 # A doubtful sighting (often a blurred frame): turn toward it, let the head settle, look again.
                 weak, retried = self._weak, retried + 1
@@ -3645,7 +3661,7 @@ class DriveBase:
             inside = self._room_inside()
             if inside:
                 return result('completed', inside)
-            if found is None and self._room_goal is not None and self._room_travel() >= ROOM_ENTER_M:
+            if found is None and self._room_goal is not None and self._room_travel() >= ROOM_ENTER_M and not self._in_passage():
                 # Gone a metre and more toward a room that is no longer "over there": it is all around him.
                 return result('completed', 'room_all_around')
             if found is None:
@@ -3699,7 +3715,7 @@ class DriveBase:
             grown = (found['box_width'] >= GROWN_NEAR * (self._sought.get('first_width') or found['box_width'])
                      and math.dist(self._sought.get('first_at') or self._at, self._at) >= GROWN_TRAVEL_M)
             if wide and (grown or (ahead is not None and ahead - stand_off < NEAR_AHEAD_M)) and (
-                    self._room_goal is None or self._room_travel() >= ROOM_ENTER_M):
+                    self._room_goal is None or (self._room_travel() >= ROOM_ENTER_M and not self._in_passage())):
                 # Blocked with the thing ahead and near: arrived. Near means either something
                 # straight ahead at the stand-off, or the thing itself has at least doubled in
                 # the picture since first seen (it sits above or behind what stops him). A
@@ -3767,9 +3783,14 @@ class DriveBase:
             return 'room_recognized'
         return None
 
+    def _in_passage(self):
+        # A wide view down a hall is still a hall. Wait for the opening and the
+        # usual distance beyond it, including when a side door flashes past.
+        return self._room_goal['squeezed'] or self._doorway(self.space())
+
     def _fills_count(self):
         """A thing filling the view is reached; a room fills it from its doorway, so only once he is in."""
-        return self._room_goal is None or self._room_travel() >= ROOM_FILLS_AFTER_M
+        return self._room_goal is None or (self._room_travel() >= ROOM_FILLS_AFTER_M and not self._in_passage())
 
     def _look_around(self, plan, cancel, until_placed=False):
         """A full turn in eight looks, a photo at each (requested, or to find himself on a trip someone asked
@@ -3883,7 +3904,7 @@ class DriveBase:
                     return {**row, 'status': 'completed', 'reason': 'already_here', 'how': 'map', 'turned_deg': turned,
                             'travelled_m': 0.}
                 if route['kind'] in {'passages', 'bearing'}:
-                    nav.trip_started(room_id, 'map')
+                    nav.trip_started(room_id, 'map' if route['kind'] == 'passages' else 'bearing')
                     out = (self._follow(route, plan, cancel, budget_m) if route['kind'] == 'passages'
                            else self._toward_bearing(route, plan, cancel, budget_m))
                     turned += out.get('turned_deg', 0.)
@@ -3903,6 +3924,8 @@ class DriveBase:
                             out['ask_if_this_is'] = step.description
                         return out
                     ok = out['status'] == 'completed'
+                    if ok and route['kind'] == 'bearing' and not nav.in_room(room_id):
+                        out['ask_if_this_is'] = step.description
                     return {**row, **out, 'how': 'map', 'turned_deg': round(turned, 1), 'travelled_m': round(travelled, 2)}
             how = 'directions' if step.directed else 'sight'
             if nav is not None:
@@ -3928,7 +3951,9 @@ class DriveBase:
         got lost": the 3.1 m did not count toward being in it, and a few unsure looks later the room was "lost".
         After rolling where a person said the room is, that distance counts, he looks ahead once instead of
         spinning to search, and he never calls it lost: he says where he is and asks whether this is it."""
-        followed = dictated >= ROOM_ENTER_M
+        target = ('the far opening of the hallway leading toward ' + step.description
+                  if step.via_hall else step.description)
+        followed = dictated >= ROOM_ENTER_M and not step.via_hall
         if followed:
             self._weak = None
             found, why = self._locate(step.description, cancel)
@@ -3941,21 +3966,46 @@ class DriveBase:
                 seek['turned_deg'] = turn.get('turned_deg', 0.)
             self._remember_sought(step.description, found)
         else:
-            seek = self._seek(DriveStep('seek', description=step.description, prefer=step.prefer, pace=step.pace), plan, cancel)
+            seek = self._seek(DriveStep('seek', description=target, prefer=step.prefer, pace=step.pace, via_hall=step.via_hall), plan, cancel)
             if seek['status'] != 'completed':
                 status = 'route_unknown' if seek['status'] == 'not_found' else seek['status']
                 return {'status': status, 'reason': 'not_in_view_and_no_way_known' if status == 'route_unknown' else seek.get('reason'),
                         'turned_deg': seek.get('turned_deg', 0.), 'looks': seek.get('looks'), 'notes': seek.get('notes'),
                         'travelled_m': 0.}
-        self._room_goal = {'room_id': step.target, 'name': step.description,
-                           'start': self._plan_from if followed else tuple(self._at),
-                           'squeezed': self._doorway(self.space()), 'entered_at': None}
-        try:
-            approach = self._approach_sought(DriveStep('approach', target='sought', description=step.description,
-                                                       pace=step.pace), plan, cancel, budget_m)
-        finally:
-            self._room_goal = None
+        def approach_target(description, remaining, start):
+            self._room_goal = {'room_id': step.target, 'name': step.description, 'start': start,
+                               'squeezed': self._doorway(self.space()), 'entered_at': None}
+            try:
+                return self._approach_sought(DriveStep('approach', target='sought', description=description,
+                                                       pace=step.pace), plan, cancel, remaining)
+            finally:
+                self._room_goal = None
+
+        approach = approach_target(target, budget_m, self._plan_from if followed else tuple(self._at))
         left = budget_m - approach.get('travelled_m', 0.)
+        if step.via_hall and approach['status'] == 'completed' and approach['reason'] != 'room_recognized':
+            # Check the actual destination from the opening. It might still be
+            # farther ahead, or around a corner we cannot see from here.
+            approach['waypoint'] = approach['reason']
+            if self._vision_calls >= self._vision_budget():
+                approach.update(status='look_limit', reason='vision_look_limit_reached')
+            else:
+                found, why = self._scan_with_head(step.description, cancel)
+                if found is None:
+                    approach.update(status='route_unknown', reason='room_not_seen_from_hall', note=why)
+                elif (approach['waypoint'] == 'entered_room' and found['box_width'] >= FILLS_VIEW
+                      and abs(found['bearing_deg']) <= AIM_DEG):
+                    approach.update(reason='room_visible_from_hall', note=found['note'])
+                elif left < .1:
+                    approach.update(status='distance_limit', reason='distance_limit_reached')
+                else:
+                    self._remember_sought(step.description, found)
+                    onward = approach_target(step.description, left, tuple(self._at))
+                    left -= onward.get('travelled_m', 0.)
+                    approach = {**approach, **onward,
+                                'travelled_m': round(budget_m - left, 2),
+                                'turned_deg': round(approach['turned_deg'] + onward['turned_deg'], 1),
+                                'continuous_runs': approach['continuous_runs'] + onward['continuous_runs']}
         if approach['status'] == 'completed' and approach.get('reason') in GO_IN_AFTER and left >= .1:
             # Owner, November 27 (run 3010103e): both trips that night stopped where the room filled the view,
             # at its threshold, and each time five more feet took him in. The room ahead is not arrival: on in.

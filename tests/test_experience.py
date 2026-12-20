@@ -107,6 +107,16 @@ class RecordTests(ExperienceFixture):
             {'action': 'seek', 'description': 'the lantern', 'status': 'failed', 'reason': 'not_seen', 'note': 'no match'}]})
         self.assertEqual(self.one(missed)['events'], [{'how': 'did', 'what': 'looked for the lantern and did not find it'}])
 
+    def test_room_guesses_and_stationary_retries_are_not_remembered_as_arrivals(self):
+        for fields, expected in [({'ask_if_this_is': 'foyer', 'travelled_m': 3.5}, 'without confirmation'),
+                                 ({'reason': 'already_here', 'travelled_m': 0.}, 'did not roll')]:
+            receipt = trip_to('foyer')
+            receipt['steps'] = [dict(action='go_to', room='foyer', status='completed', **fields)]
+            shown = self.one(self.keep(receipt))
+            self.assertEqual(shown['what'], 'going to foyer')
+            self.assertIn(expected, shown['events'][0]['what'])
+            self.assertNotIn('got to', shown['events'][0]['what'])
+
     def test_the_tenth_trip_to_the_kitchen_is_not_a_tenth_memory(self):
         first = self.keep(trip_to('kitchen'))
         for _ in range(9):

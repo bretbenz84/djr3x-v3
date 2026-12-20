@@ -139,7 +139,7 @@ def trip(conn, *, session_id, request_id, receipt, why=None, asked=None, own=Fal
     stay in his record of recent moves. picture(note) returns a saved file name for a found sighting.
 
     Returns the experience id, or None when nothing was kept."""
-    from .actions import target_words
+    from .actions import room_stop, target_words
     steps = [s for s in receipt.get('steps') or () if isinstance(s, dict)]
     found = [s for s in steps if (s.get('action'), s.get('status'), s.get('reason')) == ('seek', 'completed', 'found')
              and (s.get('note') or '').strip()]
@@ -153,7 +153,7 @@ def trip(conn, *, session_id, request_id, receipt, why=None, asked=None, own=Fal
         subject = _clean(sought.get('description'), 80)
         kind, title = 'search', 'looking for ' + (subject or 'something')
     elif went:
-        subject = _clean(went[0].get('description'), 80)
+        subject = _clean(went[0].get('room') or went[0].get('description'), 80)
         kind, title = 'trip', 'going to ' + (subject or 'another room')
     else:
         subject = None
@@ -193,9 +193,17 @@ def trip(conn, *, session_id, request_id, receipt, why=None, asked=None, own=Fal
             else:
                 _add(conn, experience_id, wall, 'did', f'looked for {subject or "it"} and did not find it', source=source)
         elif action == 'go_to':
-            place_name = _clean(step.get('description'), 80) or 'the room'
-            _add(conn, experience_id, wall, 'did', f'got to {place_name}' if status == 'completed' else
-                 f'set out for {place_name}: {_ending(status, reason)}', source=source)
+            place_name = _clean(step.get('room') or step.get('description'), 80) or 'the room'
+            stop = room_stop(step)
+            if stop:
+                event = f'destination {place_name}, {stop}'
+            elif status == 'completed':
+                event = f'got to {place_name}'
+            elif reason == 'room_not_seen_from_hall':
+                event = f'followed the hall but could not see {place_name} from there'
+            else:
+                event = f'set out for {place_name}: {_ending(status, reason)}'
+            _add(conn, experience_id, wall, 'did', event, source=source)
         elif action == 'approach':
             travelled = step.get('travelled_m')
             rolled = f'rolled {travelled:.1f} m toward {target}' if isinstance(travelled, (int, float)) and travelled > .05 \

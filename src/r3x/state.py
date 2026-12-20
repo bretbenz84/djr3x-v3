@@ -526,7 +526,8 @@ class CoreState:
                 allowed = {'description', 'target', 'direction'} if action == 'go_to' else set()
                 if not used <= allowed or (action == 'go_to' and 'description' not in used):
                     raise ValueError('DriveStepFieldsMismatch:' + action)
-                if raw['direction'] is not None and raw['direction'] not in {'left', 'right'}:
+                via_hall = action == 'go_to' and raw['direction'] == 'via_hall'
+                if not via_hall and raw['direction'] is not None and raw['direction'] not in {'left', 'right'}:
                     raise ValueError('DriveDirectionMismatch:' + action)
                 if action == 'go_to':
                     if named is not None and named not in rooms:
@@ -535,7 +536,8 @@ class CoreState:
                     turns = [s for s in dictated if s.action == 'turn']
                     prefer = raw['direction'] or (('left' if turns[-1].degrees > 0 else 'right') if turns else None)
                     steps.append(DriveStep('go_to', target=named, description=raw['description'].strip()[:120],
-                                           prefer=prefer, pace=raw.get('pace'), directed=bool(dictated)))
+                                           prefer=None if via_hall else prefer, pace=raw.get('pace'),
+                                           directed=bool(dictated) or via_hall, via_hall=via_hall))
                 else:
                     steps.append(DriveStep('look_around', pace=raw.get('pace')))
                 continue

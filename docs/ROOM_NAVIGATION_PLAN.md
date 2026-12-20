@@ -716,6 +716,35 @@ description from the rooms offered for that turn. All eight saved calls passed o
 with the kitchen entry in a test context. Synthetic checks cover directed trips, missing and unknown
 targets, extra fields and self-initiated trips. No wheels moved. Clearance checks are unchanged.
 
+## December 20, 2026 — Hallway and foyer
+
+In run `5ec7bc3c`, “down the hall to the kitchen” became a kitchen search. Three looks
+missed the kitchen and he turned left until stopped. On the foyer trip, the locator
+described an open hallway or foyer. At the turn before the final roll the two sides
+were 0.37 and 0.21 m away. A wide match plus a fixed 1.55 m roll ended the trip at
+3.5 m in the hall. The correction went to conversation recall. Twice the map took the
+trip's own guessed label as `already_here` at 0.0 m.
+
+- For “down the hall to …” the model can send `go_to` with direction `via_hall`.
+  Rex looks for the far opening first, checking either side with his head on a miss.
+  He checks for the destination from the opening and continues toward a room still
+  ahead within the same plan limits. On an unknown route he asks for directions.
+- Once both sides are close, a wide picture, a lost match or a stand-off cannot
+  finish the visual approach on its own. The usual opening and 0.8 m beyond it count.
+- Only spots a person named count as room destinations or “already here”. Guesses
+  remain available for correction and passages can still go through those spots.
+  A tentative stop prompts a question. A stationary room step gets an explanation.
+  Recent actions and newly saved experiences keep those distinctions.
+
+Synthetic checks cover an open side door, a wide view in a narrow hall, a missing
+hall, a hidden or more distant destination, map guesses, a direction without a confirmed
+arrival and stationary replies. The blocked-I/O suite ran 2,977 checks with 15 skips
+during development. The final focused run covered 220 checks with 3 skips and no failures.
+
+Pending supervised checks include whether the model selects the hallway route,
+whether it distinguishes these adjacent rooms from the opening, and whether the
+side sensors detect the end of this hall. The log alone cannot isolate lens effects.
+
 ## Not in this plan
 
 A gamepad tour, a floor plan with every wall, lidar or a depth camera, stairs and other floors,

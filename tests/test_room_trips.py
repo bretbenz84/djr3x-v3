@@ -160,6 +160,13 @@ class RoomTripTests(unittest.TestCase):
              'legs': [{'passage_id': 'p1', 'from': 'A', 'to': 'B', 'arrive': 0., 'marks': [], 'doorways': 0,
                        'segments': [{'heading': 0., 'length_m': 1.}]}]}
 
+    def test_a_direction_alone_cannot_confirm_arrival(self):
+        clock, fake, drive, world = self.start()
+        drive.navigator = FakeMap(fake, {'kind': 'bearing', 'spot': 'A', 'bearing': 0.})
+        step = self.run_plan(clock, drive, DriveStep('go_to', target='k', description='kitchen')).steps[0]
+        self.assertGreater(fake.x, .3)
+        self.assertEqual(step['ask_if_this_is'], 'kitchen')
+
     def test_the_old_room_guess_is_not_already_being_there(self):
         # Second review: the look-alike vote (the one that called the hallway the dining room) counted as being
         # there, so "go to the dining room" could answer "already here" without moving.
@@ -195,6 +202,56 @@ class RoomTripTests(unittest.TestCase):
         step = self.run_plan(clock, drive, DriveStep('go_to', description='the living room')).steps[0]
         self.assertEqual((step['status'], step['reason']), ('completed', 'entered_room'), step)
         self.assertGreater(fake.x, 2.2 + .7)                      # Past the hall's end and on into the room.
+
+    def test_wide_view_in_a_narrow_hall_needs_the_opening(self):
+        clock, fake, drive, world = self.start([('room', 'foyer', 12., 0.)])
+        fake.sensors = hall(fake, door=(2., 2.4), end=4., side=.3)
+        fake.assist_on = False
+        step = self.run_plan(clock, drive, DriveStep('go_to', description='foyer')).steps[0]
+        self.assertEqual(step['reason'], 'entered_room', step)
+        self.assertGreater(fake.x, 4.7)
+
+    def test_hallway_without_kitchen_is_progress_only(self):
+        opening = 'the far opening of the hallway leading toward kitchen'
+        clock, fake, drive, world = self.start([('room', opening, 12., 0.)])
+        fake.sensors = hall(fake, end=3.)
+        fake.assist_on = False
+        nav = drive.navigator = FakeMap(fake)
+        step = self.run_plan(clock, drive, DriveStep('go_to', target='k', description='kitchen',
+                                                     via_hall=True, directed=True)).steps[0]
+        self.assertEqual(step['status'], 'route_unknown', step)
+        self.assertGreater(fake.x, 3.7)
+        self.assertEqual(self.calls[-1], 'kitchen')
+        self.assertNotIn('ask_if_this_is', step)
+        self.assertEqual(nav.ended, [False])
+
+    def test_hall_opening_with_a_room_still_ahead_continues_to_it(self):
+        opening = 'the far opening of the hallway leading toward kitchen'
+        def narrow(seen, world):
+            def locate(description, *args, **kwargs):
+                result = seen(description, *args, **kwargs)
+                if description == 'kitchen' and fake.x < 5.:
+                    result['width'] = .25
+                return result
+            return locate
+        clock, fake, drive, world = self.start([('room', opening, 12., 0.), ('room', 'kitchen', 15., 0.)], narrow)
+        fake.sensors = hall(fake, end=3.)
+        fake.assist_on = False
+        step = self.run_plan(clock, drive, DriveStep('go_to', description='kitchen', via_hall=True, directed=True)).steps[0]
+        self.assertEqual(step['waypoint'], 'entered_room', step)
+        self.assertGreater(fake.x, 5.)
+        self.assertAlmostEqual(fake.x, step['travelled_m'], delta=.1)
+        self.assertEqual(step['ask_if_this_is'], 'kitchen')
+
+    def test_missing_hallway_asks_instead_of_sweeping_left(self):
+        clock, fake, drive, world = self.start()
+        head, _ = self.with_head(fake, drive)
+        step = self.run_plan(clock, drive, DriveStep('go_to', description='kitchen', via_hall=True,
+                                                     directed=True)).steps[0]
+        self.assertLess(min(head['moves']), 0.)
+        self.assertGreater(max(head['moves']), 0.)
+        self.assertEqual(head['moves'][-1], 0.)
+        self.assertEqual((step['status'], step['turned_deg'], step['travelled_m']), ('route_unknown', 0., 0.))
 
     def test_after_dictated_turns_the_person_is_trusted_over_the_map(self):
         clock, fake, drive, world = self.start([('room', 'the living room', -.3, -6.)])   # Behind-right after the turn
@@ -389,6 +446,8 @@ class RoomTripValidationTests(unittest.TestCase):
         last = plan.steps[-1]
         self.assertEqual((last.action, last.target, last.prefer, last.directed), ('go_to', 'lr', 'right', True))
         self.assertFalse(self.propose(go).steps[0].directed)
+        hall_step = self.propose({**go, 'direction': 'via_hall'}).steps[0]
+        self.assertTrue(hall_step.via_hall and hall_step.directed)
         with self.assertRaisesRegex(ValueError, 'RoomTripsOnlyWhenAsked'):
             self.propose(go, origin='self_initiated')
         with self.assertRaisesRegex(ValueError, 'UnknownRoom'):
@@ -447,6 +506,19 @@ class ArrivalQuestionTests(MemoryFixture):
     """Found by sight, he asks once whether this is the room, even with no arrival line planned."""
     setup_drive, turn = sessions.DriveSessionTests.setup_drive, sessions.DriveSessionTests.turn
 
+    def test_unknown_hallway_returns_to_the_person_without_a_second_plan(self):
+        go = {**sessions.step('go_to'), 'direction': 'via_hall', 'description': 'kitchen'}
+        self.setup_drive(sessions.drive_call(go), followup='Which way is the hall?')
+        self.drive.look = lambda after: type('Image', (), {'frame_id': 'f', 'detail': 'high'})()
+        self.drive.locator = lambda *a, **kw: {'found': False, 'note': 'no hallway visible'}
+        settle()
+        delivery = self.turn('Go down the hall to the kitchen.')
+        self.assertEqual(delivery.completed_text, ['Which way is the hall?'])
+        self.assertNotIn('drive_refusal_replan', self.brain.snapshots[-1].context)
+        self.assertEqual(self.fake.x, 0.)
+        self.assertEqual(self.fake.theta, 0.)
+        self.assertEqual([r['status'] for r in self.state.trace.rows if r['event'] == 'drive_result'], ['route_unknown'])
+
     def test_a_room_found_by_sight_is_checked_with_the_person(self):
         from tests.test_drive_session import step
         go = {**step('go_to'), 'description': 'the living room'}
@@ -465,6 +537,7 @@ class ArrivalQuestionTests(MemoryFixture):
         self.assertEqual(delivery.completed_text, ['On my way.', 'Living room, I think. Is this it?'])
         notes = [m['content'] for m in self.brain.snapshots[-1].messages if m.get('role') == 'developer']
         self.assertTrue(any('ask them whether this is the living room' in n for n in notes))
+        self.assertFalse(any('You have arrived' in n for n in notes))
 
 
 class ErrandTests(MemoryFixture):
@@ -625,6 +698,22 @@ class TakeInTheRoomTests(unittest.TestCase):
         self.addCleanup(self.session.close)
         settle()
         return fake, drive
+
+    def test_already_here_replaces_the_planned_arrival_line(self):
+        self.fixture.look(5)
+        self.fixture.begin('This is the foyer.')
+        self.fixture.call('name_room', dict(name='foyer', where='here', source_turn_id=self.state.current[0]))
+        fake, drive = self.start()
+        drive.navigator = self.places
+        go = {**sessions.step('go_to'), 'description': 'foyer'}
+        brain = sessions.DriveBrain(sessions.drive_call(go, text='I made it!', speak='after_motion'),
+                                    followup='I stayed put. My map says this is the foyer.')
+        self.session.brain = brain
+        delivery = self.say('Go to the foyer.')
+        self.assertEqual(delivery.completed_text, [brain.followup])
+        self.assertEqual(fake.x, 0.)
+        self.assertTrue(any('did not roll' in m['content'] for m in brain.snapshots[-1].messages))
+        self.assertIn('did not roll', self.state.actions.recent_acts(None, self.state.trace.clock())[-1]['how_it_went'])
 
     def test_named_where_he_has_few_photos_he_turns_once_and_only_once(self):
         self.fixture.look(5)
