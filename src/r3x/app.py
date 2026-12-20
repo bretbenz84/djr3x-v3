@@ -343,7 +343,7 @@ class App:
         lease.acquire()
         self.live_lease = lease  # Retain if cleanup fails while the process remains alive.
         from .hardware_ownership import ControllerHandoff, HardwareLocks
-        from .contracts import Cancellation
+        from .contracts import Cancellation, ProviderFailure
         self.hardware_handoff = ControllerHandoff(HardwareLocks(),port=self.settings.servo_port or None,
             led_ports={zone:port for zone,port in (("leds",self.settings.led_port),
                 ("drive_base",self.settings.drive_port),("radar",self.settings.radar_port)) if port})
@@ -461,6 +461,7 @@ class App:
                 if self.drive:self.drive.note_head_motion(moving)   # Each frame keeps the neck angle it was taken at.
             self.robot.owner.on_camera_motion = camera_motion
         success = False
+        starting = True
         review = None
         import signal
         import threading
@@ -519,7 +520,6 @@ class App:
                     ready = self.startup_audio.ready()   # Chosen and fetched while everything started.
                 except Exception as exc:
                     ready = None
-                    from .contracts import ProviderFailure
                     trace.emit('startup_audio', status='ready_line_failed', error_type=type(exc).__name__,
                                reason=str(exc) if isinstance(exc, ProviderFailure) else None)
                 # Everything has loaded. The startup sound's build ends and its finishing sound begins
@@ -830,8 +830,14 @@ class App:
                         camera=camera, objects=objects, places=places, robot=output.robot, leds=output.leds,
                         drive=output.drive, radar=self.radar,
                         sink=sink, log_path=str(log_path)))
+                starting = False
                 runtime.run()
                 success = True
+        except Exception as exc:
+            if starting:
+                trace.emit('startup_failed', error_type=type(exc).__name__,
+                           reason=str(exc) if isinstance(exc, ProviderFailure) else None)
+            raise
         finally:
             if runtime and (any(w.is_alive() for w in runtime.workers) or getattr(runtime.mic, 'wedged', False) or
                             (runtime.session.output_worker is not None and runtime.session.output_worker.is_alive())):

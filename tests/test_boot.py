@@ -36,6 +36,29 @@ class FakeProvider:
 
 
 class BootTests(unittest.TestCase):
+    def test_fault_after_provider_start_survives_in_session_log(self):
+        from types import SimpleNamespace
+        from r3x.contracts import ProviderFailure
+        with tempfile.TemporaryDirectory() as directory, patch('r3x.hardware_ownership.ControllerHandoff'):
+            robot = FakeProvider('robot_servos', [])
+            robot.owner = SimpleNamespace(medium='controller', state='faulted')
+            robot.awake = True
+            app = App(Settings(), Path(directory), ProviderOwner((robot,)))
+            app.robot = robot
+            app.live_components = tuple(FakeProvider(name, []) for name in
+                                        ('asr', 'vad', 'encoder', 'brain', 'tts', 'sink', 'mic'))
+            app.startup_audio = SimpleNamespace()
+            with patch.object(app, 'configure_live'), patch.object(app, 'readiness', return_value=[]):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    with self.assertRaisesRegex(ProviderFailure, 'PhysicalAttentionRequiresStartedRobot'):
+                        app.live()
+            log, = (app.paths.root / 'sessions').glob('*.jsonl')
+            rows = [json.loads(line) for line in log.read_text().splitlines()]
+            failure, = [row for row in rows if row['event'] == 'startup_failed']
+            self.assertEqual(failure['reason'], 'PhysicalAttentionRequiresStartedRobot')
+            self.assertEqual(rows[-1]['event'], 'shutdown')
+            self.assertEqual(robot.calls[-1], ('robot_servos', 'close'))
+
     def test_core_imports_without_model_or_device_modules(self):
         import pkgutil
         import r3x

@@ -16,7 +16,11 @@ class PhysicalAttention:
         self.robot, self.started = robot, False
 
     def start(self):
-        if self.robot.owner.medium != 'controller' or self.robot.owner.state != 'active':
+        # Clearance can tuck an arm between wake completion and either adapter's
+        # start. Registration sends no motion. The wake itself also uses 'moving'.
+        owner = self.robot.owner
+        state = owner.state
+        if owner.medium != 'controller' or not (state == 'active' or (state == 'moving' and self.robot.awake)):
             raise ProviderFailure('PhysicalAttentionRequiresStartedRobot')
         self.started = True
 

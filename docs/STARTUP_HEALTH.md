@@ -203,3 +203,15 @@ unchanged. Live speaker verification remains open.
 That launch also failed to synthesize the ready line. The original log recorded only
 the exception type. Future ready-line and cache failures include the safe provider
 reason when available. The original provider failure remains undiagnosed.
+
+## December 20 — arm clearance during startup
+
+After the wake finishes, attention and gestures can register while the controller
+is moving an arm to safety. Registration sends no commands. A fault still aborts
+startup. Exceptions during provider startup and subsequent setup before listening
+now leave a `startup_failed` session event with the exception type and, for
+`ProviderFailure`, the safe reason.
+
+Blocked-I/O checks cover registration during hero and poker/throttle retraction,
+rejection during the wake itself, and a fault recorded before cleanup. Live
+startup with concurrent retraction remains unverified.

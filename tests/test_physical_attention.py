@@ -27,6 +27,39 @@ def robot_fixture(clock, wait):
     return robot,port
 
 
+class PhysicalStartupTests(unittest.TestCase):
+    def test_attention_and_gestures_can_start_during_clearance_only_after_wake(self):
+        for arms in (frozenset({'hero'}), frozenset({'poker', 'throttle'})):
+            with self.subTest(arms=arms):
+                clock, port = test_servos.Clock(), test_servos.PulsePort()
+                robot = RobotServos('injected-only', open_port=lambda: port, clock=clock,
+                                    arm_guard='hero' in arms)
+                robot.owner.wait = clock.wait
+                self.addCleanup(robot.owner.close)
+                adapters = PhysicalAttention(robot), PhysicalGesture(robot)
+                attempts = []
+
+                def register_on_first_pulse():
+                    port.on_target = lambda: None
+                    attempts.append(robot.owner.state)
+                    for adapter in adapters:
+                        try:
+                            adapter.start()
+                        except ProviderFailure as exc:
+                            attempts.append(str(exc))
+
+                port.on_target = register_on_first_pulse
+                robot.start()
+                self.assertEqual(attempts, ['moving'] + ['PhysicalAttentionRequiresStartedRobot'] * 2)
+                attempts.clear()
+                port.on_target = register_on_first_pulse
+                receipt = robot.tuck_nearby(arms, Cancellation())
+                self.assertEqual(receipt.status, 'pulses_reached')
+                self.assertEqual(attempts, ['moving'])
+                self.assertTrue(all(adapter.started for adapter in adapters))
+                self.assertEqual(robot.owner.state, 'active')
+
+
 class PhysicalMotionTests(unittest.TestCase):
     def setUp(self):
         self.clock=test_servos.Clock()
