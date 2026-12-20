@@ -1,8 +1,8 @@
 """What the drive controller's diagnostics windows share: the feed, the look, and how they start.
 
 Each window is started by the battery menu, which keeps the controller's port and passes every line it
-reads down the window's stdin (operator_tools/utils/line_relay.py). A window opens no port and sends
-nothing. `--replay FILE.jsonl` plays a saved capture instead, and `--snapshot PNG` saves a picture.
+reads down the window's stdin (operator_tools/utils/line_relay.py). The ToF window can separately
+lease the radar port. `--replay FILE.jsonl` plays a saved capture instead, and `--snapshot PNG` saves a picture.
 """
 from __future__ import annotations
 

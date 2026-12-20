@@ -5,7 +5,8 @@
 
 Owner, November 20: "a GUI diagnostics tool that shows all the ToF data live, launchable from the menu
 bar helper app". The battery menu holds the drive controller's port whenever Rex is off, so it starts
-this window and passes it every line it reads; this process never opens the port and sends nothing.
+this window and passes it every line it reads. The window leases the separate radar port only during
+a live menu feed. Replay never starts a radar connection.
 While Rex runs he holds the port, and the window says so until he shuts down.
 
 It shows the eight ring sensors from above and one by one (reading, the last minute, dropouts), both
@@ -20,11 +21,13 @@ import time
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
+                               QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 
 from . import theme
 from .diagnostics_window import STYLE, bring_forward, notice_rows, panel, run, text
-from .motivator import TofMatrixWidget
+from .diagnostics_radar import configured_monitor, radar_frame
+from .motivator import RadarRingWidget, TofMatrixWidget
 from .tof_model import HISTORY_S, MATRIX_CLEAR_MM, POLL_NORMAL_MS, POLL_SLOW_MS, RANGE_STATUS, RING, TofDiagnostics
 
 STATUS_WORDS = {'waiting': 'waiting', 'reading': '', 'open': 'nothing in range', 'discarded': 'discarded',
@@ -239,22 +242,41 @@ class TofDiagnosticsWindow(QDialog):
         self._lines, self._quit_on_end = lines, quit_on_end
         self.model = TofDiagnostics()
         self._logged = 0
-        self.setWindowTitle('Rex ToF Diagnostics')
+        self._monitor = None
+        self._radar_error = None
+        self.setWindowTitle('Rex ToF Diagnostics · Radar')
         self.setWindowFlags(Qt.WindowType.Window)
-        self.setStyleSheet(STYLE)
+        self.setStyleSheet(STYLE + '''
+            QTabBar::tab { background: #14212f; border-bottom: 2px solid #304957;
+                           color: #abc3d4; padding: 7px 14px; font-weight: bold; }
+            QTabBar::tab:selected { background: #1a4055; color: #a7eeff; border-bottom-color: #69deff; }
+            QTabBar::tab:hover { background: #254858; }''')
         self.resize(1480, 900)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 12)
         root.setSpacing(10)
+        header = QHBoxLayout()
+        self._tabs = QTabBar()
+        self._tabs.addTab('  ToF sensors  ')
+        self._tabs.addTab('  Radar  ')
+        header.addWidget(self._tabs)
         self._link = QLabel('…')
         self._link.setObjectName('motivatorConn')
         self._link.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self._link)
-
-        body = QHBoxLayout()
+        header.addWidget(self._link, 1)
+        self._radar_summary = QLabel()
+        self._radar_summary.setObjectName('motivatorConn')
+        header.addWidget(self._radar_summary)
+        root.addLayout(header)
+        pages = QStackedWidget()
+        root.addWidget(pages, 1)
+        self._tabs.currentChanged.connect(pages.setCurrentIndex)
+        tof = QWidget()
+        pages.addWidget(tof)
+        body = QHBoxLayout(tof)
+        body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(12)
-        root.addLayout(body, 1)
 
         left = QVBoxLayout(); left.setSpacing(12)
         self._ring = RingView(self.model)
@@ -288,6 +310,25 @@ class TofDiagnosticsWindow(QDialog):
             right.addWidget(self._panel(title, box), 1)
         body.addLayout(right, 5)
 
+        radar = QWidget()
+        pages.addWidget(radar)
+        columns = QHBoxLayout(radar)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(12)
+        self._scope = RadarRingWidget()
+        columns.addWidget(panel('RADAR RING · 3 × LD2450', self._scope), 5)
+        detail = QVBoxLayout()
+        detail.setSpacing(12)
+        self._targets = text()
+        self._targets.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self._targets.setStyleSheet('font-size: 14px;')
+        detail.addWidget(panel('TARGETS · nearest first', self._targets), 3)
+        self._modules = text()
+        self._modules.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self._modules.setStyleSheet('font-size: 14px;')
+        detail.addWidget(panel('MODULE HEALTH', self._modules), 2)
+        columns.addLayout(detail, 6)
+
         self._log = QPlainTextEdit()
         self._log.setObjectName('tofLog')
         self._log.setReadOnly(True)
@@ -298,6 +339,8 @@ class TofDiagnosticsWindow(QDialog):
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
+        self.finished.connect(self._shutdown)
+        QApplication.instance().aboutToQuit.connect(self._shutdown)
         self._timer.start(100)
         self._tick()
 
@@ -331,6 +374,7 @@ class TofDiagnosticsWindow(QDialog):
             self._link.setProperty('ok', live)
             self._link.style().unpolish(self._link); self._link.style().polish(self._link)
         telemetry = model.telemetry or {}
+        self._show_radar(now)
         self._ring.update()
         self._strips.update()
         for name, matrix in (('front', model.front), ('rear', model.rear)):
@@ -362,6 +406,80 @@ class TofDiagnosticsWindow(QDialog):
         for _at, level, text in list(model.log)[len(model.log) - fresh:]:
             self._log.appendPlainText(f'{time.strftime("%H:%M:%S")}  {level:<5} {text}')
         self._logged = model.log_total
+
+    def _shutdown(self):
+        self._timer.stop()
+        if self._monitor:
+            self._monitor.close()
+            self._monitor = None
+
+    def _radar_source(self, now):
+        if not self._quit_on_end:
+            return self.model.radar or ('No radar data in replay', None, {})
+        feed = self.model.feed
+        if feed.get('mode') != 'live' or now - feed['at'] > 3.:
+            if self._monitor:
+                self._monitor.cancel()
+                if not self._monitor.running():
+                    self._monitor = None
+            self._radar_error = None
+            return ('Radar paused · Rex is running' if feed.get('mode') == 'dormant'
+                    else 'Waiting for battery menu'), None, {}
+        if self._monitor and not self._monitor.running():
+            self._monitor = None
+        if not self._monitor and not self._radar_error:
+            try:
+                self._monitor = configured_monitor()
+                if self._monitor:
+                    self._monitor.start()
+                else:
+                    self._radar_error = 'Radar not configured · set radar_port'
+            except (ValueError, OSError):
+                self._radar_error = 'Radar unavailable · check local/settings.toml'
+        return self._monitor.latest if self._monitor else (self._radar_error, None, {})
+
+    @staticmethod
+    def _table(headers, rows):
+        head = ''.join(f'<td style="color:{theme.TEXT_DIM}">{name}</td>' for name in headers)
+        data = ''.join('<tr>' + ''.join(f'<td>{v}</td>' for v in row) + '</tr>' for row in rows)
+        return f'<table width="100%" cellspacing="5" cellpadding="2"><tr>{head}</tr>{data}</table>'
+
+    def _show_radar(self, now):
+        status, frame, hello = self._radar_source(now)
+        summary, targets = (status, None) if status else radar_frame(frame, hello, now)
+        self._radar_summary.setText(summary)
+        healthy = targets is not None and frame['radar']['up'] == 3 and bool(frame['radar']['ok'])
+        if self._radar_summary.property('ok') != healthy:
+            self._radar_summary.setProperty('ok', healthy)
+            self._radar_summary.style().unpolish(self._radar_summary)
+            self._radar_summary.style().polish(self._radar_summary)
+        if targets is None:
+            self._scope.set_state(None, connected=frame is not None)
+            self._targets.setText(summary)
+            self._modules.setText('No current module readings.')
+            return
+        if not frame['radar']['ok'] or not frame['radar']['up']:
+            frame = {**frame, 'radar': {**frame['radar'], 'targets': []}}
+        self._scope.set_state(frame, hello=hello, connected=True)
+        rows = []
+        for distance_m, bearing, speed, confidence, mask in targets:
+            modules = ' + '.join(f'S{i}' for i in range(3) if mask & (1 << i)) or '—'
+            rows.append((f'<b>{distance_m:.2f} m</b>', f'{bearing:+.0f}°', f'{speed:+.2f} m/s',
+                         f'{confidence:.0%}', modules))
+        table = self._table(('Range', 'Bearing', 'Radial speed', 'Confidence', 'Modules'), rows)
+        empty = 'No current targets.' if frame['radar']['ok'] else summary
+        self._targets.setText((table if rows else empty) +
+            f'<p style="color:{theme.TEXT_DIM}">Positive bearing is left. Negative speed is approaching.<br>'
+            'Radar returns can include reflections.</p>')
+        mounts = hello.get('sensors') or []
+        health = []
+        for i, sensor in enumerate(frame.get('sens') or []):
+            mount = f"{float(mounts[i]['mount']):+.0f}°" if i < len(mounts) else '—'
+            ok = sensor.get('ok')
+            state = f'<span style="color:{theme.GOOD if ok else theme.BAD}">{"Online" if ok else "Offline"}</span>'
+            health.append((f'S{i}', mount, state, *(int(sensor.get(k, 0)) for k in ('frames', 'bad', 'drop'))))
+        self._modules.setText(self._table(('Module', 'Mount', 'Status', 'Frames', 'Bad frames', 'Dropped bytes'), health)
+                              if health else 'No per-module readings in this frame.')
 
     @staticmethod
     def _matrix_words(matrix, now: float) -> str:

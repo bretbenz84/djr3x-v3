@@ -142,11 +142,16 @@ class TofDiagnostics(ControllerFeed):
         self.sensors = {row[0]: Sensor(*row) for row in RING}
         self.front, self.rear = Matrix('Front 8×8'), Matrix('Rear 8×8')
         self.raw = {'fl': Raw(), 'fr': Raw()}
+        self.radar = None            # Optional radar capture for offline playback.
         self.fused = {}              # fl/fr/rl/rr as the firmware's reflex uses them: corner sensor and 8x8 together.
 
     # ------------------------------------------------------------------ input
     def _message(self, kind, line, now):
-        if kind == 'telemetry':
+        if kind == 'radar':
+            frame = line.get('telemetry')
+            if isinstance(frame, dict):
+                self.radar = ('', {**frame, 'rx_monotonic': now}, line.get('hello') or {})
+        elif kind == 'telemetry':
             self._telemetry(line, now)
         elif kind in ('tofmx', 'tofmx_rear'):
             grid = line.get('g')

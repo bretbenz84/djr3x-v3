@@ -232,10 +232,18 @@ the firmware was discarding a healthy front-right one, and nothing on screen sai
   - What stands out, in words: which sensors do not answer (with channels), one that answers but is
     discarded, a slow ring, doubtful readings, depth sensor stalls, dropouts while watching.
   - The controller's own messages.
+  - Both tabs show how many radar modules are online, the target count and the nearest return.
+    **Radar** shows a top-down scope and lists returns by range, with bearing, radial speed,
+    confidence and contributing modules. Each module shows its mount angle, status, frame count,
+    bad frames and dropped bytes. Reflections can produce targets. Readings expire after one second.
 - **Where the data comes from.** The battery menu keeps the drive controller's port and passes each
-  line it reads to the window, which opens nothing and sends nothing. The menu never waits on the
+  line it reads to the window. The menu never waits on the
   window (`operator_tools/utils/line_relay.py`): a window that stops reading loses lines, and the
   meter, the joystick and the handover of the port to Rex carry on.
+  During a live menu feed, `gui/diagnostics_radar.py` leases the separate `radar_port` from
+  `local/settings.toml`, sends only a hello and releases the port when Rex starts or the window
+  closes. Replay stays offline and accepts optional `type: radar` records containing the board's
+  `telemetry` and `hello` objects.
 - **The one thing sent to the controller:** while the window is open and the meter is live, the menu
   asks for the firmware's diagnostic stream of the two front corner sensors (`tof_debug`, 12 s,
   renewed every 8 s, switched off when the window closes). It moves nothing and the firmware stops it
@@ -248,7 +256,11 @@ the firmware was discarding a healthy front-right one, and nothing on screen sai
   Both windows share `gui/controller_feed.py` (decoding a line, the link line, the controller's
   messages) and `gui/diagnostics_window.py` (the feed from stdin, replay, snapshot, the look).
 
-**Evidence.** 20 synthetic checks in `tests/test_tof_diagnostics.py`: the model on made-up controller
+**Evidence.** Five synthetic checks in `tests/test_diagnostics_radar.py` cover replay, stale and
+invalid readings, disconnect, wrong board and port handoff. Both tabs were checked offscreen with
+simulated data. Live radar validation remains pending.
+
+20 synthetic checks in `tests/test_tof_diagnostics.py`: the model on made-up controller
 lines, the relay against a reader that stops and one that goes away, and the menu's wiring with the
 window replaced by a pipe. The 1,952 checks chosen by the change pass; the full suite was not run.
 Live and read-only on November 20 (firmware 0.2.20, nothing moved): the battery menu's own functions
