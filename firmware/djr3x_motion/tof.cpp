@@ -53,6 +53,7 @@ static inline int16_t tof_matrix_combine(int16_t radial, int16_t matrix) {
 #include "i2c_trunk.h"
 #include <Arduino.h>
 #include <Wire.h>
+#include <new>
 #include <VL53L0X.h>        // Pololu vl53l0x-arduino (short-range diagonals)
 #include <VL53L1X.h>        // Pololu vl53l1x-arduino (long-range cardinals)
 
@@ -119,6 +120,60 @@ static void tof_report_tally() {
   emit_log(up == TOF_COUNT ? "info" : "warn", buf);
 }
 
+// One setup path for boot and repair. Never configure the previous branch on mux failure.
+static bool start_sensor(int i, bool restart) {
+  if (!mux_select(mux_ch(i))) return false;
+  if (i < TOF_SHORT_COUNT) {
+    VL53L0X& sensor = s_short[i];
+    if (restart) {
+      sensor.stopContinuous();
+      new (&sensor) VL53L0X();  // reset driver state in its existing static storage
+    }
+    sensor.setTimeout(TOF_TIMEOUT_MS);
+    if (!sensor.init() || !sensor.setMeasurementTimingBudget(TOF_L0X_TIMING_BUDGET_US)) return false;
+    sensor.startContinuous();
+    return sensor.last_status == 0;
+  }
+  const int j = i - TOF_SHORT_COUNT;
+  VL53L1X& sensor = s_long[j];
+  if (restart) new (&sensor) VL53L1X();  // discard cached calibration and timeout state; init performs a soft reset
+  sensor.setTimeout(TOF_TIMEOUT_MS);
+  // Pololu init checks the model BEFORE it pulses SOFT_RESET. A wedged module can
+  // ACK 0x29 but fail that check forever. On these dedicated L1X mux branches only,
+  // pulse reset first if identification fails. init must still verify the model.
+  if (restart) {
+    const uint16_t id = sensor.readReg16Bit(VL53L1X::IDENTIFICATION__MODEL_ID);
+    if (id != 0xEACC || sensor.last_status != 0) {
+      sensor.writeReg(VL53L1X::SOFT_RESET, 0);
+      delayMicroseconds(100);
+      sensor.writeReg(VL53L1X::SOFT_RESET, 1);
+      delay(2);
+      const uint16_t after = sensor.readReg16Bit(VL53L1X::IDENTIFICATION__MODEL_ID);
+      char msg[88];
+      snprintf(msg, sizeof(msg), "tof[%d] %s: soft reset, model %04X -> %04X, rc=%u",
+               i, TOF_LABEL[i], (unsigned)id, (unsigned)after, (unsigned)sensor.last_status);
+      emit_log("warn", msg);
+    }
+  }
+  if (!sensor.init() || !sensor.setDistanceMode(VL53L1X::Long) ||
+      !sensor.setMeasurementTimingBudget(TOF_L1X_TIMING_BUDGET_US)) return false;
+  // Crosstalk compensation for a channel whose lens returns light on its own
+  // (calib.h TOF_L1X_XTALK_KCPS_PER_SPAD); written before ranging starts.
+  static const float kXtalk[TOF_LONG_COUNT] = TOF_L1X_XTALK_KCPS_PER_SPAD;
+  if (kXtalk[j] > 0.f) {
+    sensor.writeReg16Bit(VL53L1X::ALGO__CROSSTALK_COMPENSATION_PLANE_OFFSET_KCPS, tof_xtalk_plane_offset_reg(kXtalk[j]));
+    sensor.writeReg16Bit(VL53L1X::ALGO__CROSSTALK_COMPENSATION_X_PLANE_GRADIENT_KCPS, 0);
+    sensor.writeReg16Bit(VL53L1X::ALGO__CROSSTALK_COMPENSATION_Y_PLANE_GRADIENT_KCPS, 0);
+    sensor.writeReg16Bit(VL53L1X::ALGO__RANGE_IGNORE_THRESHOLD_MCPS, tof_range_ignore_reg(kXtalk[j], TOF_L1X_XTALK_RIT_MULT));
+    char xb[80];
+    snprintf(xb, sizeof(xb), "tof[%d] %s: xtalk %.0f kcps/SPAD, ignore near targets under %.0f",
+             i, TOF_LABEL[i], (double)kXtalk[j], (double)(kXtalk[j] * TOF_L1X_XTALK_RIT_MULT));
+    emit_log("info", xb);
+  }
+  sensor.startContinuous(TOF_L1X_INTERMEASUREMENT_MS);
+  return sensor.last_status == 0;
+}
+
 void hal_tof_init() {
   // Wire lifecycle, 100 kHz clock, and bounded timeout are owned centrally by
   // i2c_trunk. No client may re-begin or silently retune the shared controller.
@@ -132,52 +187,15 @@ void hal_tof_init() {
     emit_log("error", buf);
   }
 
-  // ---- Short-range VL53L0X on mux 0..3 ----
-  for (int i = 0; i < TOF_SHORT_COUNT; i++) {
-    mux_select(mux_ch(i));                       // only this sensor is on the bus now
-    s_short[i].setTimeout(TOF_TIMEOUT_MS);
-    s_ok[i] = s_short[i].init();                 // each keeps the default 0x29 behind the mux
-    if (s_ok[i]) {
-      s_short[i].setMeasurementTimingBudget(TOF_L0X_TIMING_BUDGET_US);
-      s_short[i].startContinuous();
+  for (int i = 0; i < TOF_COUNT; ++i) {
+    s_ok[i] = start_sensor(i, false);
+    if (!s_ok[i]) {
+      s_silent[i].misses = TOF_ERR_STREAK_STALE;
+      s_silent[i].retry_at = millis() + TOF_SILENT_RETRY_MS + i * 137u;
     }
     char buf[72];
-    snprintf(buf, sizeof(buf), "tof[%d] %-5s ch%u VL53L0X: %s",
-             i, TOF_LABEL[i], mux_ch(i), s_ok[i] ? "OK" : "FAIL");
-    emit_log(s_ok[i] ? "info" : "warn", buf);
-  }
-
-  // ---- Long-range VL53L1X on mux 4..7 ----
-  for (int j = 0; j < TOF_LONG_COUNT; j++) {
-    const int i = TOF_SHORT_COUNT + j;
-    // Channel 5 (front-right) was disabled 2026-10-10 for a faulty module that read
-    // a steady phantom 5-11 cm; re-enabled 2026-10-19 for the owner's replacement.
-    // Since 0.2.22 it is read exactly like the other three (its own quarantine and
-    // persistence filter, written for the faulty module, are retired).
-    mux_select(mux_ch(i));
-    s_long[j].setTimeout(TOF_TIMEOUT_MS);
-    s_ok[i] = s_long[j].init();
-    if (s_ok[i]) {
-      s_long[j].setDistanceMode(VL53L1X::Long);
-      s_long[j].setMeasurementTimingBudget(TOF_L1X_TIMING_BUDGET_US);
-      // Crosstalk compensation for a channel whose lens returns light on its own
-      // (calib.h TOF_L1X_XTALK_KCPS_PER_SPAD); written before ranging starts.
-      static const float kXtalk[TOF_LONG_COUNT] = TOF_L1X_XTALK_KCPS_PER_SPAD;
-      if (kXtalk[j] > 0.f) {
-        s_long[j].writeReg16Bit(VL53L1X::ALGO__CROSSTALK_COMPENSATION_PLANE_OFFSET_KCPS, tof_xtalk_plane_offset_reg(kXtalk[j]));
-        s_long[j].writeReg16Bit(VL53L1X::ALGO__CROSSTALK_COMPENSATION_X_PLANE_GRADIENT_KCPS, 0);
-        s_long[j].writeReg16Bit(VL53L1X::ALGO__CROSSTALK_COMPENSATION_Y_PLANE_GRADIENT_KCPS, 0);
-        s_long[j].writeReg16Bit(VL53L1X::ALGO__RANGE_IGNORE_THRESHOLD_MCPS, tof_range_ignore_reg(kXtalk[j], TOF_L1X_XTALK_RIT_MULT));
-        char xb[80];
-        snprintf(xb, sizeof(xb), "tof[%d] %s: xtalk %.0f kcps/SPAD, ignore near targets under %.0f",
-                 i, TOF_LABEL[i], (double)kXtalk[j], (double)(kXtalk[j] * TOF_L1X_XTALK_RIT_MULT));
-        emit_log("info", xb);
-      }
-      s_long[j].startContinuous(TOF_L1X_INTERMEASUREMENT_MS);
-    }
-    char buf[72];
-    snprintf(buf, sizeof(buf), "tof[%d] %-5s ch%u VL53L1X: %s",
-             i, TOF_LABEL[i], mux_ch(i), s_ok[i] ? "OK" : "FAIL");
+    snprintf(buf, sizeof(buf), "tof[%d] %-5s ch%u %s: %s", i, TOF_LABEL[i], mux_ch(i),
+             i < TOF_SHORT_COUNT ? "VL53L0X" : "VL53L1X", s_ok[i] ? "OK" : "FAIL");
     emit_log(s_ok[i] ? "info" : "warn", buf);
   }
 
@@ -209,7 +227,7 @@ static int read_mm(int i) {
 
   if (i < TOF_SHORT_COUNT) {                       // VL53L0X
     const int mm = s_short[i].readRangeContinuousMillimeters();
-    if (s_short[i].timeoutOccurred()) return -1;
+    if (s_short[i].timeoutOccurred() || s_short[i].last_status != 0) return -1;
     s_answered = true;
     if (mm >= TOF_L0X_OUT_OF_RANGE_MM) return TOF_L0X_OUT_OF_RANGE_MM;
     return mm;
@@ -217,6 +235,7 @@ static int read_mm(int i) {
 
   VL53L1X& s = s_long[i - TOF_SHORT_COUNT];        // VL53L1X
   const int mm = (int)s.read();                    // blocking read of the continuous result
+  if (s.timeoutOccurred() || s.last_status != 0) return -1;
   if (d >= 0) {
     s_diag[d].raw_mm = mm; s_diag[d].status = (int)s.ranging_data.range_status;
     s_diag[d].sig = s.ranging_data.peak_signal_count_rate_MCPS;
@@ -224,7 +243,6 @@ static int read_mm(int i) {
     if (tof_debug_active())   // one extra register read, diagnostic only (8.8 fixed point)
       s_diag[d].spads = s.readReg16Bit(VL53L1X::RESULT__DSS_ACTUAL_EFFECTIVE_SPADS_SD0) / 256.f;
   }
-  if (s.timeoutOccurred()) return -1;
   s_answered = true;
   // Accept only plain valid + min-range-clipped. RangeValidNoWrapCheckFail is
   // REJECTED (treated as out-of-range): field data 2026-07-21 showed it is the
@@ -242,11 +260,26 @@ static int read_mm(int i) {
   return mm;
 }
 
+// Only after a failed retry or missed boot. Spread costly setup calls across the shared
+// sensor task. Unsigned elapsed time remains valid across millis() rollover.
+static void restart_sensor(int i) {
+  static uint32_t last[TOF_COUNT] = {};
+  static bool attempted[TOF_COUNT] = {};
+  static uint32_t last_any = 0;
+  const uint32_t now = millis();
+  if (now - last_any < 1000u || (attempted[i] && now - last[i] < 30000u)) return;
+  if (!tof_restart_allowed()) return;
+  s_ok[i] = start_sensor(i, true);
+  attempted[i] = true;
+  last[i] = last_any = millis();
+  // Keep -1 until a sample arrives on the existing staggered retry schedule.
+  char buf[80];
+  snprintf(buf, sizeof(buf), "tof[%d] %s: reinit %s", i, TOF_LABEL[i],
+           s_ok[i] ? "started, waiting for data" : "failed");
+  emit_log(s_ok[i] ? "info" : "warn", buf);
+}
+
 static void poll_one(int i) {
-  if (!s_ok[i]) {
-    s_dist[i] = -1;                               // not present -> honest error/no-data
-    return;
-  }
   // A sensor that stopped answering already publishes -1. It is tried again only every
   // TOF_SILENT_RETRY_MS, and only waited on if it is on the bus (tof_silent.h): asking it
   // every round held up the seven that do answer.
@@ -258,7 +291,13 @@ static void poll_one(int i) {
     if (diag_slot(i) >= 0) s_diag[diag_slot(i)] = TofRawDiag();   // nothing was read: no stale raw sample
     return;
   }
+  if (!s_ok[i]) {
+    restart_sensor(i);
+    return;
+  }
+  const bool retry = tof_silent(s_silent[i]);
   const int mm = read_mm(i);
+  if (retry && !s_answered && tof_on_bus(i)) restart_sensor(i);
   if (tof_silent_note(s_silent[i], s_answered, now, offset)) {
     tof_filter_reset(s_filt[i]);                  // its last range is from before it went quiet
     char buf[48];

@@ -47,6 +47,7 @@
 
 void hal_init();
 void hal_tof_init();                             // bring up the ToF subsystem (no-op in the stub)
+bool tof_restart_allowed();  // stationary snapshot before a slow sensor reinitialization
 void hal_read_tof(TofMm& out);                   // latest ToF distances (mm; -1 = error)
 
 #if MOTION_HW_PRESENT

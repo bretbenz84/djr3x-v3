@@ -2351,3 +2351,37 @@ both matrices and all eight radial sensors reporting. The heartbeat watchdog rep
 commanded. The battery agent resumed with charging true. Physical removal timing,
 loaded behavior and long-term false cue frequency remain unverified. Sustained
 discharge while tethered can still clear the lock and reset the cord angle.
+
+### December 20, 2026 — automatic ring sensor recovery (0.2.33-tof-reinit)
+
+The drive ESP32 now retries setup for a ring sensor that failed at boot. For a sensor that
+stops answering in service, eight consecutive missed reads still publish −1. If a staggered
+retry also fails and the sensor acknowledges its I²C address, the firmware can restart that
+channel. A doubtful range or an open view alone never triggers setup.
+
+Before setup the controller checks for idle or stopped watchdog state, no finite command,
+zero setpoint, wheel duty and measured wheel speeds. Setup runs on the sensor task with the
+state lock released. Starts are spaced by at least one second across the ring and 30 seconds
+per channel. Setup restores the timing, range mode and applicable crosstalk settings.
+The menu's controller log distinguishes `reinit started, waiting for data` from `answering again`.
+Only the latter clears the old filter and restores readings. The two 8×8 boards keep their
+own recovery path. The mux selects data lines and cannot power-cycle an unresponsive module.
+
+The first upload (0.2.32) verified all four hashes. Before flashing, right-back and both rear
+corners were silent. After reboot right-back and rear-right reported throughout 181 late frames.
+Rear-left acknowledged its address but failed setup at boot and during automatic retries at
+4 and 65 seconds of uptime. The Pololu VL53L1X driver checks the model ID before resetting.
+On a dedicated long-range branch with an address response but failed identification, 0.2.33
+pulses the software reset register and logs both IDs. Normal initialization still checks the ID.
+
+All 177 native tests passed, including simulated stalls on both chip types, late attachment,
+failed identification, movement deferral and staggered retries. Full Bluepad32 build with
+motors, gamepad and both ToF systems used 820,973 bytes of program storage and 91,604 bytes
+of globals. Upload verified four hashes on the first attempt. Hello confirmed 0.2.33-tof-reinit.
+
+Live stationary check without a power cycle: rear-left failed at boot again. At 4.11 s uptime
+the automatic reset changed its model ID from EAAA to EACC. It answered again at 6.11 s.
+All eight ring channels reported in all 256 subsequent telemetry frames. Rear-left stayed at
+the 4000 mm open-range cap, so its response to a close target remains unverified. Both 8×8
+boards streamed. Wheel speeds and duty were zero throughout all 297 frames. No motion was
+commanded. The cause of the original fault and long-term recurrence remain unknown.

@@ -54,6 +54,17 @@ static void serialTask(void*) {
   }
 }
 
+// Never hold the state lock across I2C. A stopped watchdog state also permits repair.
+bool tof_restart_allowed() {
+  LOCK_STATE();
+  const WheelDiag& w = g_ctx.wheels;
+  const bool still = (g_ctx.state == ST_IDLE || g_ctx.state == ST_COMMS_LOST) &&
+      g_ctx.finite.kind == CMD_NONE && !g_ctx.setpoint.lin && !g_ctx.setpoint.ang &&
+      !w.dl && !w.dr && !w.vl && !w.vr;
+  UNLOCK_STATE();
+  return still;
+}
+
 static void sensorTask(void*) {
   TickType_t last = xTaskGetTickCount();
   uint8_t batt_div = 0;

@@ -28,6 +28,8 @@ ARDUINO = r'''
 #include <cstring>
 #include <cstdlib>
 extern uint32_t clock_ms;
+inline void delayMicroseconds(unsigned) {}
+inline void delay(unsigned ms) { clock_ms += ms; }
 inline uint32_t millis() { return clock_ms; }
 typedef void* SemaphoreHandle_t;
 '''
@@ -48,14 +50,18 @@ SENSORS = r'''
 #include <Arduino.h>
 // Scripted sensors: every object talks to whichever one the fake multiplexer has selected.
 bool fake_init();
+bool fake_identified();
+void fake_reset(uint8_t value);
 int fake_read(int* status);          // mm; *status -1 when the sensor did not answer (the wait is charged)
 bool fake_timed_out();
 
 class VL53L0X {
  public:
+  uint8_t last_status = 0;
   void setTimeout(uint16_t) {}
   bool init() { return fake_init(); }
   bool setMeasurementTimingBudget(uint32_t) { return true; }
+  void stopContinuous() {}
   void startContinuous(uint32_t = 0) {}
   uint16_t readRangeContinuousMillimeters() { int status; return (uint16_t)fake_read(&status); }
   bool timeoutOccurred() { return fake_timed_out(); }
@@ -69,19 +75,21 @@ class VL53L1X {
                                OutOfBoundsFail = 4, HardwareFail = 5, RangeValidNoWrapCheckFail = 6,
                                WrapTargetFail = 7, XtalkSignalFail = 9, SynchronizationInt = 10,
                                MinRangeFail = 13, None = 255 };
-  enum regAddr : uint16_t { ALGO__CROSSTALK_COMPENSATION_PLANE_OFFSET_KCPS = 0x16,
+  enum regAddr : uint16_t { SOFT_RESET = 0, IDENTIFICATION__MODEL_ID = 0x10F, ALGO__CROSSTALK_COMPENSATION_PLANE_OFFSET_KCPS = 0x16,
                             ALGO__CROSSTALK_COMPENSATION_X_PLANE_GRADIENT_KCPS = 0x18,
                             ALGO__CROSSTALK_COMPENSATION_Y_PLANE_GRADIENT_KCPS = 0x1A,
                             ALGO__RANGE_IGNORE_THRESHOLD_MCPS = 0x3A,
                             RESULT__DSS_ACTUAL_EFFECTIVE_SPADS_SD0 = 0x8C };
   struct RangingData { uint16_t range_mm; RangeStatus range_status;
                        float peak_signal_count_rate_MCPS; float ambient_count_rate_MCPS; } ranging_data{};
+  uint8_t last_status = 0;
   void setTimeout(uint16_t) {}
-  bool init(bool = true) { return fake_init(); }
+  bool init(bool = true) { return fake_identified() && fake_init(); }
   bool setDistanceMode(DistanceMode) { return true; }
   bool setMeasurementTimingBudget(uint32_t) { return true; }
   void writeReg16Bit(uint16_t, uint16_t) {}
-  uint16_t readReg16Bit(uint16_t) { return 0; }
+  void writeReg(uint16_t reg, uint8_t value) { if (reg == SOFT_RESET) fake_reset(value); }
+  uint16_t readReg16Bit(uint16_t reg) { return reg == IDENTIFICATION__MODEL_ID && fake_identified() ? 0xEACC : 0; }
   void startContinuous(uint32_t) {}
   uint16_t read(bool = true) {
     int status; const int mm = fake_read(&status);
@@ -114,7 +122,8 @@ HARNESS = r'''
 uint32_t clock_ms = 5000;
 struct Script { bool starts = true, on_bus = true, timed_out = false; std::vector<std::pair<int, int>> rows; size_t next = 0; };
 static Script sensors[8];
-static bool mux_present = true;
+static bool mux_present = true, still = true, hung[8] = {};
+bool tof_restart_allowed() { return still; }
 static int channel = 0, tx_address = 0, tx_value = 0, reads[8] = {0};
 
 FakeWire Wire;
@@ -128,12 +137,22 @@ uint8_t FakeWire::endTransmission() {
   }
   return sensors[channel].on_bus ? 0 : 2;          // an address probe behind the selected channel
 }
-bool fake_init() { return mux_present && sensors[channel].starts && sensors[channel].on_bus; }
+static bool wedged[8] = {}, reset_low[8] = {};
+bool fake_identified() { return !wedged[channel]; }
+void fake_reset(uint8_t value) {
+  if (value && reset_low[channel]) wedged[channel] = false;
+  reset_low[channel] = !value;
+}
+bool fake_init() {
+  if (!mux_present || !sensors[channel].starts || !sensors[channel].on_bus) return false;
+  hung[channel] = false;
+  return true;
+}
 int fake_read(int* status) {
   Script& s = sensors[channel];
   reads[channel]++;
   std::pair<int, int> row = s.rows.empty() ? std::make_pair(0, -1) : s.rows[s.next++ % s.rows.size()];
-  if (!s.on_bus) row.second = -1;
+  if (!s.on_bus || hung[channel]) row.second = -1;
   *status = row.second;
   if (row.second < 0) { clock_ms += TOF_TIMEOUT_MS; s.timed_out = true; return 0; }   // the blocking wait
   return row.first;
@@ -148,6 +167,9 @@ int main() {
   std::string word;
   while (std::cin >> word) {
     if (word == "mux") std::cin >> mux_present;
+    else if (word == "still") std::cin >> still;
+    else if (word == "wedge") { int c; std::cin >> c; wedged[c] = true; }
+    else if (word == "hang") { int c; std::cin >> c; hung[c] = true; }
     else if (word == "starts") { int c; std::cin >> c; std::cin >> sensors[c].starts; }
     else if (word == "bus") { int c; std::cin >> c; std::cin >> sensors[c].on_bus; }
     else if (word == "set") {                      // set <channel> <n> then n pairs: mm status
@@ -298,7 +320,40 @@ class RingDriverTests(unittest.TestCase):
         self.assertIn("info tof[6] rl: answering again", [text for _, text in logs])
         self.assertEqual(rows[-1][1]["rl"], 960)
 
-    def test_a_sensor_that_fails_at_start_is_never_read_and_never_waited_on(self):
+    def test_stalled_short_and_long_sensors_need_init_and_wait_for_stationary(self):
+        script = self.quiet_room() + "boot\nrun 40\nstill 0\nhang 1\nhang 6\nrun 400\nstill 1\nrun 450\n"
+        rows, logs = self.drive(script)
+        for name in ("lb", "rl"):
+            self.assertEqual(rows[439][1][name], -1)
+            repairs = [i for i, msg in logs if name + ": reinit started" in msg]
+            self.assertEqual(len(repairs), 1)
+            self.assertGreaterEqual(repairs[0], 440)
+            self.assertEqual(rows[repairs[0]][1][name], -1)
+            self.assertEqual(rows[-1][1][name], 900 + 10 * NAMES.index(name))
+        self.assertEqual(rows[-1][1]["fr"], 950)
+
+    def test_absent_at_boot_returns_and_persistent_failure_is_rate_limited(self):
+        rows, logs = self.drive(self.quiet_room() + "bus 7 0\nstarts 4 0\nboot\nrun 300\nbus 7 1\nrun 1600\n")
+        self.assertEqual(rows[299][1]["rr"], -1)
+        self.assertEqual(rows[-1][1]["rr"], 970)
+        self.assertEqual(rows[-1][2]["fl"], 0)
+        failed = [rows[i][0] for i, msg in logs if "fl: reinit failed" in msg]
+        self.assertEqual(len(failed), 2)
+        self.assertGreaterEqual(failed[1] - failed[0], 30000)
+        self.assertFalse(any(i < 300 and "rr: reinit" in msg for i, msg in logs))
+
+    def test_rear_left_acknowledges_but_cannot_identify_until_reset(self):
+        rows, logs = self.drive(self.quiet_room() + "wedge 6\nboot\nrun 350\n")
+        self.assertEqual(rows[80][1]["rl"], -1)
+        self.assertEqual([msg for _, msg in logs if "soft reset" in msg],
+                         ["warn tof[6] rl: soft reset, model 0000 -> EACC, rc=0"])
+        self.assertEqual(rows[-1][1]["rl"], 960)
+
+    def test_doubtful_ranges_do_not_restart_ranging(self):
+        _, logs = self.drive(self.quiet_room() + self.stream(5, [(0, WRAP)]) + "boot\nrun 500\n")
+        self.assertFalse(any("reinit" in msg for _, msg in logs))
+
+    def test_failed_boot_defers_repair_without_blocking_healthy_sensors(self):
         rows, logs = self.drive(self.quiet_room() + "starts 6 0\nstarts 7 0\nboot\nrun 100\n")
         texts = [text for _, text in logs]
         self.assertIn("warn tof: 6/8 sensors up", texts)
