@@ -114,6 +114,21 @@ class ConversationMemoryTests(MemoryFixture):
         self.assertEqual(cm.context(self.store,group,'new',self.clock)['recent_exchanges'],[])
         with self.assertRaises(ValueError):cm.recall(self.store,None,'new')
 
+    def test_visible_host_is_only_the_audience_for_an_unmatched_guest(self):
+        from tests.test_memory_core import A
+        self.setup_memory()
+        session = self.session('old')
+        for words in ('Hi there Rex.', 'Tell me about the stars.'):
+            self.turn(session, words, voice=observation(A))
+        self.turn(session, 'I sold my truck.', faces=[face(100, self.person)],
+                  voice=observation((.32, .9474, 0.)))
+        rows = cm.recall(self.store, self.person, 'new')['exchanges']
+        saved = next(row for row in rows if row['human_text'] == 'I sold my truck.')
+        self.assertEqual(saved['audience_person_id'], self.person)
+        speaker = cm.public_exchange(saved)['speaker']
+        self.assertEqual((speaker['state'], speaker['display_name'], speaker['person_id']),
+                         ('unresolved', None, None))
+
     def test_uncertain_voice_is_saved_with_audience_without_certifying_speaker(self):
         from r3x.speakers import VoiceObservation
         self.setup_memory()

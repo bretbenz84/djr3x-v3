@@ -379,7 +379,7 @@ class AudioSink:
                 # -50; October 26-27, Jeopardy: after the think music and after "Hey Rex" cut his line,
                 # the input went silent, its restart hung and Rex froze, servos and all).
                 raise self.sd.CallbackStop
-            if visualize and started_at is None and cancel.checking_voice.is_set():
+            if visualize and started_at is None and cancel.checking_voice.is_set() and not cancel.is_committed():
                 return  # Keep the queued prefix intact until the voice check settles.
             if status.output_underflow:
                 underruns += 1

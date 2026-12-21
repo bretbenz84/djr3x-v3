@@ -211,6 +211,58 @@ class RoomTripTests(unittest.TestCase):
         self.assertEqual(step['reason'], 'entered_room', step)
         self.assertGreater(fake.x, 4.7)
 
+    def test_furnished_room_stop_is_tentative_without_an_extra_roll(self):
+        for width in (.55, .70):
+            with self.subTest(width=width):
+                clock, fake, drive, world = self.start([('room', 'foyer', 12., 0.)])
+                fake.sensors = hall(fake, door=(0., 0.), end=2., room=width)
+                fake.assist_on = False
+                step = self.run_plan(clock, drive, DriveStep('go_to', description='foyer')).steps[0]
+                self.assertEqual(step['status'], 'completed', step)
+                self.assertEqual(step['ask_if_this_is'], 'foyer')
+                self.assertNotIn('went_in_m', step)
+                self.assertGreater(fake.x, 2.7)
+                self.assertLess(fake.x, 5.)
+
+    def test_brief_widening_between_hall_walls_is_not_a_room(self):
+        clock, fake, drive, world = self.start([('room', 'foyer', 12., 0.)])
+        narrow = hall(fake, end=4., side=.3)
+        gap = hall(fake, end=0., room=.7)
+        fake.sensors = lambda: gap() if 1.8 < fake.x < 2.4 else narrow()
+        fake.assist_on = False
+        step = self.run_plan(clock, drive, DriveStep('go_to', description='foyer')).steps[0]
+        self.assertEqual(step['reason'], 'entered_room', step)
+        self.assertGreater(fake.x, 4.7)
+
+    def test_doubtful_side_opening_rechecked_with_head_only(self):
+        clock, fake, drive, world = self.start()
+        head, _ = self.with_head(fake, drive)
+        def locate(*args, **kwargs):
+            self.calls.append(head['neck'])
+            return dict(found=len(self.calls)==1, confidence='low', x=.25, width=.5, note='maybe')
+        drive.locator = locate
+        step = self.run_plan(clock, drive, DriveStep('go_to', description='kitchen', via_hall=True,
+                                                     directed=True)).steps[0]
+        self.assertEqual((step['status'], step['turned_deg'], step['travelled_m']), ('route_unknown', 0., 0.))
+        self.assertEqual(len(self.calls), 4)
+        self.assertGreater(self.calls[-1], 8.)
+        self.assertEqual(head['moves'][-1], 0.)
+
+    def test_weak_hallway_gets_one_stationary_recheck(self):
+        for confirmed in (True, False):
+            with self.subTest(confirmed=confirmed):
+                clock, fake, drive, world = self.start()
+                def locate(*args, **kwargs):
+                    self.calls.append(fake.theta)
+                    return dict(found=True, confidence='high' if confirmed and len(self.calls)==2 else 'low',
+                                x=.5, width=.62, note='possible opening')
+                drive.locator = locate
+                plan = DrivePlan('p', (), 'requested', 'hall', {}, clock()+120)
+                result = drive._seek(DriveStep('seek', description='hall', via_hall=True), plan, Cancellation())
+                self.assertEqual(self.calls, [0., 0.])
+                self.assertEqual(result['status'], 'completed' if confirmed else 'not_found')
+                self.assertEqual(result['turned_deg'], 0.)
+
     def test_hallway_without_kitchen_is_progress_only(self):
         opening = 'the far opening of the hallway leading toward kitchen'
         clock, fake, drive, world = self.start([('room', opening, 12., 0.)])

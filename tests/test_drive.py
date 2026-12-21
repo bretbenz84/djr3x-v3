@@ -775,6 +775,24 @@ class DriveOwnerTests(unittest.TestCase):
         self.assertAlmostEqual(self.fake.theta, 20., delta=6.)
         self.assertEqual(receipt.steps[0]['faces_visible_after'], 1)
 
+    def test_introduction_ignores_a_tiny_picture_but_stops_for_a_second_person(self):
+        from r3x.portrait import closer_target
+        from tests.test_group_identity import guest
+        self.start()
+        self.world.people.extend([('face-a', None, 2.6, 0.), ('wall', None, 3., .4)])
+        width = 21
+        self.drive.faces = lambda now: [dict(f, face_width_px=width if f['track_id']=='wall' else 81)
+                                        for f in self.world.faces(now)]
+        context = dict(faces=[guest(), dict(guest(), track_id='wall', face_width_px=21)],
+                       drive=self.drive.context('requested'))
+        target = closer_target(context)
+        self.assertIsNotNone(target)
+        trip = plan(DriveStep('approach', target='face-a', pace='slow', stop_at_m=1.2),
+                    targets={'face-a':dict(target, require_same_track=True)}, origin='self_initiated')
+        self.assertIsNotNone(self.drive._resolve('face-a', trip, self.clock()))
+        width = 90
+        self.assertIsNone(self.drive._resolve('face-a', trip, self.clock()))
+
     def test_introduction_approach_stops_when_a_different_face_replaces_the_target(self):
         self.start()
         self.world.people.append(('face-1', None, 2.6, 0.))

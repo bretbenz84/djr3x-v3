@@ -84,6 +84,7 @@ def distinct_voice(source: VoiceObservation, other: VoiceObservation | None) -> 
                for v in (source.embedding, *(w[2] for w in source.windows)))
 
 
+OTHER_VOICE_SECONDS = 1.5  # Sustained speech counts against being alone even after its track expires.
 # Owner ruling, September 27: motion lowers confidence rather than discarding evidence.
 MOTION_THRESHOLD_BONUS = .05
 MOTION_MARGIN_BONUS = .03
@@ -146,10 +147,22 @@ class SpeakerTracker:
         # (November 10, 968a2b65: four "tentative_continuity" clips left no number to calibrate by).
         self.last_track_scores: tuple[dict, ...] = ()
 
+        # Only direct acoustic matches can anchor a weak continuation. Ordinary track
+        # references can already contain this very clip, or earlier unnamed speech.
+        self._confirmed: dict[str, deque[tuple[float, tuple[float, ...]]]] = {}
+        self.last_supported: dict[str, float] = {}
+        self._expired: dict[str, tuple[float, str | None]] = {}
+
     def reset(self):
         self.tracks.clear()
+        self._confirmed.clear()
+        self.last_supported.clear()
+        self._expired.clear()
 
     def forget(self, person_id: str):
+        self._confirmed.pop(person_id, None)
+        self.last_supported.pop(person_id, None)
+        self._expired = {k: v for k, v in self._expired.items() if v[1] != person_id}
         for track_id in list(self.tracks):
             if self.tracks[track_id].person_id == person_id:
                 del self.tracks[track_id]
@@ -185,11 +198,64 @@ class SpeakerTracker:
             return None
         return b.track_id if b.person_id and not a.person_id else a.track_id
 
-    def other_voices(self, person_id, profiles, since, min_seconds=1.5):
+    def same_voice(self, first: VoiceObservation | None, second: VoiceObservation | None) -> bool:
+        """Positive continuity for joining speech, never permission to name a speaker."""
+        if not first or not second or first.namespace != self.namespace or second.namespace != self.namespace:
+            return False
+        for voice, other in ((first, second), (second, first)):
+            if (not voice.embedding or not other.embedding or voice.mixed or voice.direction_conflict
+                    or voice.voiced_seconds < .5 or
+                    voice.consistency is not None and voice.consistency < self.policy.window_threshold or
+                    any(cosine(w[2], other.embedding) < self.policy.window_identity_floor for w in voice.windows)):
+                return False
+        return cosine(first.embedding, second.embedding) >= self.policy.track_threshold
+
+    def note_visit(self, attribution: Attribution, observation: VoiceObservation, at: float, since: float) -> None:
+        """Expire visit evidence independently of active acoustic tracks."""
+        self._expired = {k: v for k, v in self._expired.items() if v[0] >= since}
+        self.last_supported = {k: v for k, v in self.last_supported.items() if v >= since}
+        for who, rows in list(self._confirmed.items()):
+            while rows and rows[0][0] < since:
+                rows.popleft()
+            if not rows:
+                del self._confirmed[who]
+        if attribution.state == 'supported' and attribution.person_id and observation.embedding:
+            self.last_supported[attribution.person_id] = at
+            if observation.motion:
+                return
+            rows = self._confirmed.setdefault(attribution.person_id, deque(maxlen=5))
+            rows.append((at, observation.embedding))
+
+    def continues_confirmed(self, who: str, observation: VoiceObservation) -> bool:
+        """Compare against earlier direct matches only, including competing people."""
+        if not observation.embedding or observation.voiced_seconds < .5 or observation.mixed:
+            return False
+        return self._agrees(who, observation.embedding, observation.windows)
+
+    def _agrees(self, who, embedding, windows=()):
+        refs = {key: [vector for _, vector in rows] for key, rows in self._confirmed.items()}
+        for i, vector in enumerate((embedding, *(w[2] for w in windows))):
+            ranked = self.rank(vector, refs)
+            minimum = self.policy.window_identity_floor if i else self.policy.track_threshold
+            if (not ranked or ranked[0][0] != who or ranked[0][1] < minimum or
+                    len(ranked) > 1 and ranked[0][1] - ranked[1][1] < self.policy.margin):
+                return False
+        return True
+
+    def other_voices(self, person_id, profiles, since):
         """Session voices heard since `since`, with real speech, that do not sound like this person."""
-        return [key for key, track in self.tracks.items()
-                if track.last_at >= since and track.voiced_seconds >= min_seconds
-                and self.voice_of(track, profiles) != person_id]
+        # Once there is a confirmed reference, a weak resemblance to a saved
+        # profile cannot explain away a separate, sustained anonymous voice.
+        def same(track):
+            if track.person_id or person_id not in self.last_supported:
+                return self.voice_of(track, profiles) == person_id
+            pooled = centroid(list(track.references)) if track.references else None
+            return pooled is not None and self._agrees(person_id, pooled)
+
+        recent = [key for key, (at, who) in self._expired.items() if at >= since and who != person_id]
+        return recent + [key for key, track in self.tracks.items()
+                         if track.last_at >= since and track.voiced_seconds >= OTHER_VOICE_SECONDS
+                         and not same(track)]
 
     def rank(self, vector, profiles):
         scores = []
@@ -275,7 +341,11 @@ class SpeakerTracker:
                 trusted: bool = True, echo: bool = False, truncated: bool = False) -> Attribution:
         p = self.policy
         self.last_track_scores = ()
-        self.tracks = {key: t for key, t in self.tracks.items() if t.retained or at - t.last_at <= p.track_expiry_seconds}
+        for key, track in list(self.tracks.items()):
+            if not track.retained and at - track.last_at > p.track_expiry_seconds:
+                if track.voiced_seconds >= OTHER_VOICE_SECONDS:
+                    self._expired[key] = (track.last_at, track.person_id)
+                del self.tracks[key]
         matched = self._profile_match(observation, profiles, trusted, echo, truncated)
         if isinstance(matched, Attribution):
             return matched

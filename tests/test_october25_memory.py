@@ -12,7 +12,7 @@ from r3x.present import Present
 from r3x.scenario import SyntheticSink, SyntheticTTS
 from tests import test_proactive_core
 from tests.test_memory_core import MemoryFixture, A, C, observation
-from tests.test_speaker_presence import clip, face, vec
+from tests.test_speaker_presence import clip, face, vec, LIVE
 
 MASKED = vec(.30, .954, 0)     # .30 to A: his voice under Rex's own motor noise.
 TOO_FAR = vec(.15, .989, 0)    # .15 to A: how other voices and the television scored.
@@ -53,7 +53,7 @@ class UnconfirmedVoiceFactTests(MemoryFixture):
         super().setUp()
         self.person = self.enroll('Bret')
 
-    def speak(self, text, vector=A, faces=(), seconds=2., motion=False):
+    def speak(self, text, vector=LIVE, faces=(), seconds=2., motion=False):
         self.at += 10
         capture = Capture(uuid4().hex, 'session', uuid4().bytes*int(2000*seconds), self.at, self.at+seconds,
                           self.at+seconds, voiced_intervals=((0., seconds),), motion_risk=motion)

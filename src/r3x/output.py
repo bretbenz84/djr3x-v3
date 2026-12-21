@@ -935,7 +935,7 @@ class OutputOwner:
                         for chunk in stream:
                             cancel.check()  # Speech may have resumed during the TTS request.
                             if first_pcm_at is None:
-                                while cancel.checking_voice.is_set():
+                                while cancel.checking_voice.is_set() and not cancel.is_committed():
                                     cancel.event.wait(.01)
                                     cancel.check()
                                 first_pcm_at = self.trace.clock()

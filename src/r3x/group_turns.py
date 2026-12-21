@@ -27,6 +27,7 @@ class RecentTurn:
     end: float
     voice: VoiceObservation
     exchange: ref[Exchange]
+    person_id: str | None
 
 
 class GroupTurns:
@@ -35,7 +36,7 @@ class GroupTurns:
         self.recent: deque[RecentTurn] = deque(maxlen=3)
 
     def view(self, turn_id: str, capture: Capture, transcript: Transcript, voice: VoiceObservation,
-             history: TurnHistory, queued: tuple, revision: int, window: float) -> dict:
+             history: TurnHistory, queued: tuple, revision: int, window: float, person_id: str | None = None) -> dict:
         if not clear_source(capture, transcript) or not voice or not voice.embedding:
             return {}
         earlier, later = [], []
@@ -45,9 +46,10 @@ class GroupTurns:
                 continue
             exchange = prior.exchange()
             if (exchange and not exchange.private_to and any(t is exchange for t in history.turns)
-                    and distinct_voice(prior.voice, voice)):
+                    and (prior.person_id != person_id if prior.person_id and person_id
+                         else distinct_voice(prior.voice, voice))):
                 earlier.append({'turn_id': prior.turn_id, 'seconds_ago': round(age, 1)})
-        self.recent.append(RecentTurn(turn_id, capture.speech_ended_at, voice, ref(history.turns[-1])))
+        self.recent.append(RecentTurn(turn_id, capture.speech_ended_at, voice, ref(history.turns[-1]), person_id))
         # Only completed, already queued speech. Each capture still goes through
         # its own speaker attribution and normal conversation turn.
         for part, words, rev, perceived in queued:

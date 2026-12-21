@@ -86,7 +86,8 @@ def closer_target(context):
     if len(faces) != 1 or not stranger(faces[0]) or not faces[0].get('sole_face_throughout'):
         return None
     face = faces[0]
-    targets = [t for t in drive.get('targets', ()) if t.get('kind') == 'face' and t.get('target_id') != 'speaker']
+    targets = [t for t in drive.get('targets', ()) if t.get('kind') == 'face'
+               and t.get('target_id') != 'speaker' and t.get('counts_as_person', True)]
     if len(targets) != 1 or targets[0]['target_id'] != face['track_id']:
         return None
     target = targets[0]

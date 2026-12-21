@@ -22,6 +22,7 @@ from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, RING, camera_arm_hazards,
                           front_room, front_surface, image_bearing, move_allowance, out_of_view, radar_bodies,
                           seen_points, steer, wall_angle, wrap, AXLE_AFT, BODY_HALF_WIDTH, CORNER_SLOW_M, FRONT_MARGIN, NECK_TRAVEL_DEG,
                           MIN_TURN, PATH_MARGIN, PERSON_MARGIN, RING_RADIUS, SWING_MARGIN, SCRAPE_M, STEER_MAX, SURFACE_HOLD_M, WALL_HOLD_M)
+from .faces import counts_as_person, people_in_view
 from .field_guide import GUIDE
 from .local_map import LocalMap
 from .providers import Capability
@@ -1350,16 +1351,23 @@ class DriveBase:
             return []
         return [f for f in self.faces(now) if 0 <= now - f['at'] <= VISIBLE_FACE_MAX_AGE and f.get('box')]
 
+    def plan_availability(self, origin, now=None):
+        """Shared preflight for the offer, spoken introduction and execution."""
+        now = self.clock() if now is None else now
+        ok, reason = self.availability(now, turns_on_charger=origin == 'requested')
+        if origin == 'self_initiated':
+            if self._pose_held():
+                return False, 'human_pose_held'
+            if ok and now < self._errand_until:
+                return False, 'errand_unfinished'
+        return ok, reason
+
     def context(self, origin, speaker_direction=None, speaker_person=None):
         """Robot-relative targets and clearance for the conversation model. speaker_person is
         who the state owner identified as speaking (acoustic or inferred), for the face fallback."""
         now = self.clock()
         # On the charger only a person's request turns him (December 6); his own plans wait for unplugging.
-        ok, reason = self.availability(now, turns_on_charger=origin == 'requested')
-        if origin=='self_initiated' and self._pose_held():
-            ok, reason = False, 'human_pose_held'
-        if ok and origin=='self_initiated' and now < self._errand_until:
-            ok, reason = False, 'errand_unfinished'
+        ok, reason = self.plan_availability(origin, now)
         recovering = not ok and origin == 'requested' and self.recovering(reason, now)
         if reason != self._offered_reason and self.trace:
             # November 14: the log never said why the wheels were locked out all run.
@@ -1384,6 +1392,7 @@ class DriveBase:
                 continue   # Seen mid-move: where it is now is not known until the next settled frame.
             rng = face_range(face['box'])
             targets.append({'target_id': face['track_id'], 'kind': 'face', 'person_id': face.get('identity'),
+                            **({} if counts_as_person(face) else {'counts_as_person': False}),
                             'bearing_deg': round(bearing), 'where': describe_bearing(bearing),
                             'approx_range_m': round(rng, 1) if rng else None, 'path': path(bearing, rng)})
         # Offered even with nobody in view: "turn around and come to me" resolves it after the
@@ -2543,6 +2552,8 @@ class DriveBase:
             return min(close, key=lambda c: abs(wrap(c[0] - predicted)), default=(None, None))[1]
         if kind in {'face', 'nearest_person'}:
             faces = [f for f in self._fresh_faces(now) if f['at'] >= since]
+            if offered.get('require_same_track'):
+                faces = people_in_view(faces)
             if kind == 'nearest_person':
                 match = max(faces, key=lambda f: f['box'][2]*f['box'][3], default=None)
             else:
@@ -3191,6 +3202,7 @@ class DriveBase:
             raise ProviderFailure('PlanVisionBudgetReached')
         if settle:
             self._sleep(.4, cancel)   # Let the head camera settle after motion.
+        observed_from = tuple(self._at)
         image = self.look(max(self._view_since, self.clock() - .5))
         if image is None:
             return None, 'no_fresh_camera_frame'
@@ -3229,7 +3241,7 @@ class DriveBase:
         self._track()
         return {'bearing_deg': bearing, 'box_width': float(result['width']), 'note': result.get('note'),
                 'heading': wrap(heading + bearing) if heading is not None else None,
-                'from': tuple(self._at)}, None
+                'from': tuple(self._at), 'observed_from': observed_from}, None
 
     def _find_again(self, plan, cancel, shifted=0):
         """Look for the remembered thing: where it should be first, then to either side,
@@ -3374,6 +3386,16 @@ class DriveBase:
             if step.via_hall:
                 before = self._vision_calls
                 found, why = self._scan_with_head(step.description, cancel)
+                if found is None and self._weak and self._vision_calls < self._vision_budget():
+                    # Recheck a doubtful opening once with the head. Only a confirmed
+                    # landmark may choose a wheel direction on this leg.
+                    bearing = self._weak['bearing']
+                    moved = abs(bearing) > 2 and self._look(bearing, cancel)
+                    try:
+                        found, why = self._locate(step.description, cancel)
+                    finally:
+                        if moved:
+                            self._look(0., cancel)
                 looks += self._vision_calls - before
                 if found is None:
                     notes.append(why)
@@ -3538,8 +3560,8 @@ class DriveBase:
                     else:
                         misses, latest = 0, found
                         self._remember_sought(description, found)
-                        if found['box_width'] >= FILLS_VIEW and self._fills_count():
-                            outcome = ('arrived', 'target_fills_the_view')
+                        if stop := self._wide_target_stop(found):
+                            outcome = ('arrived', stop)
                             break
                 odom = telemetry.get('odom') or {}
                 travelled = math.hypot(float(odom.get('x', 0)) - float(start.get('x', 0)),
@@ -3710,8 +3732,8 @@ class DriveBase:
                 continue
             shifted = 0
             self._remember_sought(self._sought['description'], found)
-            if found['box_width'] >= FILLS_VIEW and self._fills_count():
-                return result('completed', 'target_fills_the_view')
+            if stop := self._wide_target_stop(found):
+                return result('completed', stop)
             if budget_m - travelled < .1:
                 return result('distance_limit', 'distance_limit_reached')
             bearing = found['bearing_deg']
@@ -3796,6 +3818,11 @@ class DriveBase:
                 goal['entered_at'] = None
             return
         left, right = space.get('left_m'), space.get('right_m')
+        if (goal['squeezed'] and left is not None and right is not None
+                and DOOR_SIDE_M < min(left, right) and max(left, right) < DOOR_OPEN_M):
+            goal.setdefault('widened_at', tuple(self._at))
+        else:
+            goal.pop('widened_at', None)
         if self._doorway(space):
             goal['squeezed'] = True
         elif goal['squeezed'] and ((left or 0.) >= DOOR_OPEN_M or (right or 0.) >= DOOR_OPEN_M):
@@ -3820,6 +3847,21 @@ class DriveBase:
         # A wide view down a hall is still a hall. Wait for the opening and the
         # usual distance beyond it, including when a side door flashes past.
         return self._room_goal['squeezed'] or self._doorway(self.space())
+
+    def _wide_target_stop(self, found):
+        if found['box_width'] < FILLS_VIEW:
+            return None
+        if self._fills_count():
+            return 'target_fills_the_view'
+        # Both sides opened, but furniture may still be alongside. Require a
+        # new, centred sighting from beyond the opening. Ask here without the
+        # extra threshold roll, and leave lost-target and stand-off gates alone.
+        start = self._room_goal.get('widened_at')
+        if (start is not None and found.get('observed_from') is not None and abs(found['bearing_deg']) <= AIM_DEG
+                and math.dist(start, found['observed_from']) >= ENTER_ON_M
+                and self._room_travel() >= ROOM_FILLS_AFTER_M):
+            return 'possible_room_after_passage'
+        return None
 
     def _fills_count(self):
         """A thing filling the view is reached; a room fills it from its doorway, so only once he is in."""
@@ -4233,15 +4275,13 @@ class DriveBase:
         step_started = self.clock()
         try:
             self._halt.clear()
-            ok, reason = self.availability(turns_on_charger=plan.origin == 'requested')
+            ok, reason = self.plan_availability(plan.origin)
             if ok and self.charger_turns() and any(step.action not in CHARGER_STEPS for step in plan.steps):
                 ok, reason = False, 'charging'   # On the charger he turns in place, nothing more.
-            if plan.origin=='self_initiated' and self._pose_held():
-                ok, reason = False, 'human_pose_held'
-            if ok and plan.origin=='self_initiated' and self.clock() < self._errand_until:
-                ok, reason = False, 'errand_unfinished'
             if not ok and self.recovering(reason):
                 ok, reason = self._await_sensors(reason, cancel, plan.expires_at)
+                if ok and plan.origin == 'self_initiated':
+                    ok, reason = self.plan_availability(plan.origin)
             if not ok or self.clock() >= plan.expires_at:
                 receipt.status, receipt.reason = 'refused', reason or 'StaleDrivePlan'
                 return receipt

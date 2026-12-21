@@ -65,12 +65,12 @@ class GroupReplies(unittest.TestCase):
             self.setup_core()
             seen = []
             def analyze(capture, cancel):
-                seen.append(len(capture.pcm))
+                seen.append((len(capture.pcm), capture.motion_risk))
                 return voice
             runtime = VoiceRuntime(None, None, None, self.session, self.trace,
                                    perception=SimpleNamespace(encoder=SimpleNamespace(analyze=analyze)))
             runtime._last_capture_end = self.capture.ended_at
-            frames = [Frame(bytes(1024), 100+i*.032, 100+(i+1)*.032) for i in range(16)]
+            frames = [Frame(bytes(1024), 100+i*.032, 100+(i+1)*.032, motion_risk=i==3) for i in range(16)]
             for frame in frames[:-1]:
                 runtime.endpoint.push(frame, True)
             def reply(snapshot, cancel):
@@ -79,8 +79,24 @@ class GroupReplies(unittest.TestCase):
             self.brain.reply = reply
             result = self.ask()
             runtime._preview_worker.join(1)
-            self.assertEqual(seen, [16384])
+            self.assertEqual(seen, [(16384, True)])
             self.assertEqual(result.status, 'completed' if voice is OTHER else 'interrupted')
+
+    def test_commit_during_voice_check_releases_the_next_phrase(self):
+        self.setup_core()
+        def reply(snapshot, cancel):
+            sample = VoicePreview(100.3)
+            set_pending = cancel.checking_voice.set
+            def race():
+                cancel.playback_started.set()
+                set_pending()
+            cancel.checking_voice.set = race
+            self.session.note_speech(sample.at, preview=sample)
+            self.session.finish_preview(sample, FIRST)
+            self.assertFalse(cancel.checking_voice.is_set())
+            yield 'It is noon.'
+        self.brain.reply = reply
+        self.assertEqual(self.ask().completed_text, ['It is noon.'])
 
     def test_first_pcm_waits_for_voice_even_when_synthesis_has_finished(self):
         import threading

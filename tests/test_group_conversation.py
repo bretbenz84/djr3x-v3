@@ -26,6 +26,51 @@ class GroupConversation(CuriosityFixture):
         capture, words, revision, perceived = item
         return self.session.process_turn(capture, words, revision, perceived.voice, queued_turns=self.turns.snapshot)
 
+    def test_unresolved_similar_voices_keep_both_sources(self):
+        self.start(say('At noon.'))
+        self.session.note_speech(200.6)
+        first = self.deliver(self.words('Rex, when do we leave?', 200, memory.A))
+        self.assertEqual(first.status, 'interrupted')
+        self.deliver(self.words('Dad, where is my coat?', 202, (.3, .953939, 0.)))
+        snapshot, = self.brain.snapshots
+        self.assertEqual([m['content'] for m in snapshot.messages if m['role']=='user'],
+                         ['Rex, when do we leave?', 'Dad, where is my coat?'])
+
+    def test_similar_enrolled_voices_are_separate_in_group_context(self):
+        other = (.3, .953939, 0.)
+        self.enroll('Morgan')
+        self.enroll('Jo', other)
+        self.start(say('At noon.'), say('At the gate.'))
+        self.deliver(self.words('When?', 200, memory.A))
+        self.deliver(self.words('Where?', 202, other))
+        first, second = self.brain.snapshots
+        self.assertEqual(second.context['group_exchange']['earlier_other_voice'],
+                         [{'turn_id': first.turn_id, 'seconds_ago': 2}])
+
+    def separated_after_yield(self, enrolled):
+        other = (.3, .953939, 0.)
+        self.enroll('Morgan')
+        if enrolled:
+            self.enroll('Jo', other)
+        self.start()
+        self.session.note_speech(200.6)
+        self.assertEqual(self.deliver(self.words('Rex, when do we leave?', 200, memory.A)).status, 'interrupted')
+        self.brain.lines.append(say('At noon.'))
+        result = self.deliver(self.words('My wife loves camping.', 202, other))
+        snapshot, = self.brain.snapshots
+        self.assertEqual([m['content'] for m in snapshot.messages if m['role']=='user'],
+                         ['Rex, when do we leave?', 'My wife loves camping.'])
+        self.assertEqual(snapshot.context['current_utterance'], 'My wife loves camping.')
+        self.assertTrue(any('unanswered' in m.get('content', '') for m in snapshot.messages
+                            if m.get('role') == 'developer'))
+        self.assertEqual(result.completed_text, ['At noon.'])
+
+    def test_different_identified_speakers_do_not_merge_after_yield(self):
+        self.separated_after_yield(True)
+
+    def test_unknown_second_voice_is_not_a_continuation_by_default(self):
+        self.separated_after_yield(False)
+
     def test_alternating_questions_side_talk_and_rejoining_without_faces(self):
         self.start(say('At noon.'), say('Yes, bring a coat.'), silent('other_addressee'), say('At the gate.'))
         for at, voice, line, expected in [

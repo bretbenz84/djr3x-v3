@@ -180,6 +180,18 @@ class NewcomerTests(MemoryFixture):
         self.state = CoreState(self.store, SpeakerTracker(NS), self.state.trace)
         return host
 
+    def test_guest_after_two_host_matches_can_still_enroll(self):
+        host = self.tonight()
+        self.turn('Hello Rex.', HOST)
+        self.turn('Meet my friend.', HOST)
+        guest = vec(.28, .96, 0)
+        self.turn('Good morning to you, Rex.', guest)
+        self.turn('I play the piano.', guest)
+        self.turn('This is Casey.', HOST)
+        casey = self.introduce_other().data['person_id']
+        self.turn('I like your music.', guest)
+        self.assertEqual(set(self.store.profiles(NS)), {host, casey})
+
     def test_a_guest_who_sounds_somewhat_like_the_host_is_still_learned(self):
         host = self.tonight()
         self.turn("Why was he rolling up on me? He doesn't even know me.", JEREMY)   # Before the introduction.

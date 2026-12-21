@@ -1196,7 +1196,7 @@ class VoiceRuntime:
         if frame.ended_at - start > 2. or any(f.echo_risk for f in frames):
             return None
         capture = Capture(uuid4().hex, self.session.session_id, b''.join(f.pcm for f in frames),
-                          start, frame.ended_at, frame.ended_at,
+                          start, frame.ended_at, frame.ended_at, motion_risk=any(f.motion_risk for f in frames),
                           voiced_intervals=tuple((a-start, b-start) for a,b in self.endpoint.intervals)
                           + ((frame.started_at-start, frame.ended_at-start),))
         preview = VoicePreview(frame.ended_at)
@@ -1209,6 +1209,8 @@ class VoiceRuntime:
             voice = None
             try:
                 voice = encoder.analyze(capture, cancel)
+                if voice and capture.motion_risk:
+                    voice = replace(voice, motion=True)
             except Cancelled:
                 pass
             except Exception as exc:
@@ -1217,7 +1219,7 @@ class VoiceRuntime:
                 elapsed = time.monotonic() - began
                 usable = not cancel.event.is_set() and elapsed <= VOICE_PREVIEW_TIMEOUT
                 self.session.finish_preview(preview, voice if usable else None)
-                self.trace.emit('voice_preview', seconds=elapsed, onset=preview.at,
+                self.trace.emit('voice_preview', seconds=elapsed, onset=preview.at, motion=capture.motion_risk,
                                 available=bool(usable and voice and voice.embedding))
 
         self._preview_worker = threading.Thread(target=run, name='r3x-voice-preview', daemon=True)

@@ -85,6 +85,12 @@ class FinishedPlanTests(MemoryFixture):
             self.assertNotEqual(self.update(old).outcome, 'ok', flags)
         self.assertEqual(self.status(old), 'accepted')
 
+    def test_guest_cannot_supersede_the_hosts_plan(self):
+        old = self.plan()
+        self.speak('I finished it.', (.32, -.9474, 0.))
+        self.assertEqual(self.update(old).outcome, 'rejected')
+        self.assertEqual(self.status(old), 'accepted')
+
     def test_his_masked_news_replaces_the_saved_plan_as_a_candidate(self):
         old = self.plan()
         self.company()

@@ -1,5 +1,28 @@
 # Initial test program and acceptance plan
 
+### Group speech and navigation repairs
+
+December 21. Pending supervised acceptance.
+
+1. On the robot microphone, independently label held-out exchanges from
+   the host and several guests. After two clear host turns, switch to an
+   off-camera guest with the host visible, then out of view. Repeat with
+   head motion and after five and ten minutes. Count wrong names, unnamed
+   turns, missed host continuations, wrong saves and corrections, and
+   whether the guest can enroll after an introduction. Check recall after
+   restart. Keep enrollment and calibration clips out of the evaluation.
+2. Repeat the group trials below with similar voices. Compare the two
+   source turns, the unanswered request, actual delivery and time to first
+   sound. Separate motion from quiet previews. No second preview is enabled.
+3. Test an introduction during a held pose and after an unfinished trip,
+   then with a distant wall picture and a real second person. Check the
+   offer, announcement and actual movement separately.
+4. In supervised clear space compare a narrow hall, a brief widening, a
+   wide hall and a room with furniture along both sides. Check the head
+   retry on a doubtful opening, wheel heading, side readings, stop location
+   and spoken question. A tentative stop must not produce an extra drive
+   into the room or a claim that the destination was confirmed.
+
 ### Group identity and a closer picture
 
 December 20. Pending supervised acceptance. Use an enrolled host and a guest

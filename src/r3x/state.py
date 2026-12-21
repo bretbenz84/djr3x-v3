@@ -6,7 +6,7 @@ import json
 import time
 from collections import deque
 from .faces import FACE_VIEWS_PER_PERSON, people_in_view
-from .speakers import Track, centroid, cosine, unit
+from .speakers import OTHER_VOICE_SECONDS, Track, centroid, cosine, unit
 from uuid import uuid4
 
 from .contracts import ToolResult
@@ -51,8 +51,8 @@ NAME_SPELLING_RATIO = .7
 REQUESTED_POSITION_SECONDS = 120.
 CARRY_CONFIRMATIONS = 2      # Clear acoustic matches in this conversation before the carry starts.
 CARRY_GAP_SECONDS = 300.      # Nobody speaking this long ends the conversation (the track expiry).
-# Clean clips of other voices and the television scored .19 or less against Bret's profile in
-# every saved run; his own motion-masked clips scored .25 or more on 14 of 15 lost turns.
+# Saved-profile scores overlap between people. Carry also requires agreement with
+# independently matched speech from this visit, even during motion.
 CARRY_VOICE_FLOOR = .25
 # A person spoken about is linked by a name someone said this recently in the conversation, so
 # "he plays the cello" right after "Sam Rivera is my partner" is about Sam (October 16).
@@ -66,7 +66,7 @@ NOT_NAMES = frozenset({'he', 'she', 'him', 'her', 'his', 'hers', 'they', 'them',
 # fifteen minutes, and nothing of his face or voice was gathered.
 NEWCOMER_SECONDS = 1800.      # The visit; saying their name again extends it.
 NEWCOMER_LOOKBACK = 120.      # A voice heard this long before the introduction can be theirs.
-NEWCOMER_MIN_SECONDS = 1.5    # Real speech on the voice (as SpeakerTracker.other_voices).
+NEWCOMER_MIN_SECONDS = OTHER_VOICE_SECONDS
 NEWCOMER_MIN_CLIPS = 2        # One clip can be anyone's off moment: Bret's own tired line scored .30.
 # A pooled voice this close to a saved one may be that person unrecognized. Live 1bfce8af
 # (October 24): Jeremy's clips scored .16-.46 against Bret's profile (also on October 20) and his
@@ -863,6 +863,8 @@ class CoreState:
         # The picture of the present sees this turn's faces before any deduction reads it
         # (October 17: company seen at a turn must count against the next one's carry).
         self.present.saw_faces(faces, self.trace.clock())
+        from .present import COMPANY_SECONDS
+        self.tracker.note_visit(attribution, observation, capture.ended_at, capture.ended_at - COMPANY_SECONDS)
         attribution = self.infer_speaker(attribution, capture, transcript, observation, faces)
         attribution = self.carry_speaker(attribution, capture, transcript, observation, faces)
         if attribution.inferred_person_id and attribution.track_id:
@@ -882,6 +884,8 @@ class CoreState:
         from .present import COMPANY_SECONDS
         now = self.trace.clock()
         people = {key for key, at in self.introduced_here.copy().items() if 0 <= now-at <= COMPANY_SECONDS}
+        people.update(who for who, at in self.tracker.last_supported.copy().items()
+                      if 0 <= now-at <= COMPANY_SECONDS)
         conversation = self.voice_conversation
         if conversation and now-conversation['last_at'] <= COMPANY_SECONDS:
             people.add(conversation['person'])
@@ -910,9 +914,11 @@ class CoreState:
             return attribution
         from .present import COMPANY_SECONDS
         now = self.trace.clock()
+        if who in self.tracker.last_supported and not self.tracker.continues_confirmed(who, observation):
+            return attribution
         if not self.present.alone_with(who, now):
             return attribution
-        if self.tracker.other_voices(who, self.store.profiles(self.tracker.namespace), now - COMPANY_SECONDS):
+        if self.tracker.other_voices(who, self.store.profiles(self.tracker.namespace), capture.ended_at - COMPANY_SECONDS):
             return attribution
         return replace(attribution, state='inferred', reason='alone_with_recognized_face',
                        inferred_person_id=who, learning_eligible=False)
@@ -930,10 +936,8 @@ class CoreState:
         if attribution.person_id and attribution.state == 'supported':
             if conversation and conversation['person'] == attribution.person_id:
                 conversation.update(confirmed=conversation['confirmed'] + 1, last_at=now)
-                conversation['tracks'].add(attribution.track_id)
             else:
-                self.voice_conversation = {'person': attribution.person_id, 'confirmed': 1, 'last_at': now,
-                                           'tracks': {attribution.track_id}}   # Session tracks credited to him.
+                self.voice_conversation = {'person': attribution.person_id, 'confirmed': 1, 'last_at': now}
             return attribution
         if conversation and attribution.speaker_id == conversation['person']:
             conversation['last_at'] = now          # Presence named him: the conversation goes on.
@@ -953,18 +957,9 @@ class CoreState:
             return attribution                       # Somebody else is in view (one far face may still be him).
         if self.present.recognized_other(who, now, COMPANY_SECONDS) or now - self.present.company_at < COMPANY_SECONDS:
             return attribution
-        profiles = self.store.profiles(self.tracker.namespace)
-        # October 17 review: the clip's own session track used to be left out of the other-voice
-        # check, so a newcomer's second sentence, joining a track whose first was never his, was
-        # credited to him. The own track is left out only while it holds nothing but this clip
-        # (the floor above is then the whole test) or was itself credited to him earlier.
-        own = self.tracker.tracks.get(attribution.track_id)
-        own_is_his = own is not None and (len(own.references) <= 1 or attribution.track_id in conversation['tracks'])
-        if [t for t in self.tracker.other_voices(who, profiles, now - COMPANY_SECONDS)
-                if t != attribution.track_id or not own_is_his]:
-            return attribution                       # Another voice this conversation.
+        if not self._continues_alone(who, capture, observation):
+            return attribution
         conversation['last_at'] = now
-        conversation['tracks'].add(attribution.track_id)
         return replace(attribution, state='inferred', reason='same_voice_this_conversation',
                        inferred_person_id=who, learning_eligible=False)
 
@@ -1807,14 +1802,15 @@ class CoreState:
                 or (len(ranked) > 1 and ranked[0][1] - ranked[1][1] < self.tracker.policy.margin)
                 or self.present.recognized_other(who, now, COMPANY_SECONDS)):
             raise ValueError("UnresolvedSelfReportSubject")
-        # The clip's own track counts against them unless it holds only this clip or was theirs
-        # (as in carry_speaker).
-        own_is_theirs = track is not None and (len(track.references) <= 1 or
-                                               bool(conversation and attribution.track_id in conversation['tracks']))
-        if [t for t in self.tracker.other_voices(who, self.store.profiles(self.tracker.namespace), now - COMPANY_SECONDS)
-                if t != attribution.track_id or not own_is_theirs]:
-            raise ValueError("UnresolvedSelfReportSubject")   # Another voice this visit.
+        if not self._continues_alone(who, capture, observation):
+            raise ValueError("UnresolvedSelfReportSubject")
         return self._person(who)["id"]
+
+    def _continues_alone(self, who, capture, observation):
+        from .present import COMPANY_SECONDS
+        return (self.tracker.continues_confirmed(who, observation)
+                and not self.tracker.other_voices(who, self.store.profiles(self.tracker.namespace),
+                                                  capture.ended_at - COMPANY_SECONDS))
 
     def _person(self, person_id):
         person = self.store.person(person_id)
@@ -3192,6 +3188,8 @@ class CoreState:
             self.initiative.forget()
             self.aside = None
             self.tracker.forget(data["person_id"])
+            if self.voice_conversation and self.voice_conversation['person'] == data['person_id']:
+                self.voice_conversation = None
             self.voices_taken = {k: p for k, p in self.voices_taken.items() if p != data["person_id"]}
             self.impressions = type(self.impressions)()   # Performed parody of a forgotten person is not kept.
             if self.voice_clones is not None:

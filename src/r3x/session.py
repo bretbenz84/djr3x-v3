@@ -1673,6 +1673,23 @@ class Session:
         focus = self._reply_focus
         return focus if focus and focus.active(now) else None
 
+    def _same_fragment_voice(self, fragment, observation, context):
+        """A failed onset comparison alone cannot join two people's source turns."""
+        voice = fragment['voice']
+        if voice and distinct_voice(voice, observation):
+            return False
+        if not self.state or not fragment['current']:
+            return True
+        before, after = fragment['current'][4], self.state.current[4]
+        if before.speaker_id and after.speaker_id:
+            return before.speaker_id == after.speaker_id
+        if not (before.speaker_id or after.speaker_id or context.get('group_conversation')):
+            # Preserve an ordinary anonymous speaker's unfinished thought without
+            # requiring a biometric match when the microphone lacks evidence.
+            if voice and not voice.embedding and not observation.embedding and not (voice.mixed or observation.mixed):
+                return True
+        return self.state.tracker.same_voice(voice, observation)
+
     def finish_preview(self, preview: VoicePreview, voice: VoiceObservation | None):
         with self._lock:
             if not preview.pending:
@@ -1684,7 +1701,10 @@ class Session:
     def _check_continuation(self):
         """Called under the session lock, including when ASR arrives after the next onset."""
         cancel = self._cancel
-        if not cancel or cancel.event.is_set() or cancel.is_committed():
+        if not cancel:
+            return
+        if cancel.event.is_set() or cancel.is_committed():
+            cancel.checking_voice.clear()
             return
         end = self._capture_end
         if self._resumed_speech <= end:
@@ -1700,6 +1720,8 @@ class Session:
                     continue
                 if sample.pending:
                     cancel.checking_voice.set()
+                    if cancel.is_committed():
+                        cancel.checking_voice.clear()
                     return
                 if not distinct_voice(self._reply_voice, sample.voice):
                     break
@@ -1709,8 +1731,12 @@ class Session:
                 if self._kept_through > end:
                     cancel.checking_voice.clear()
                     return
+        if cancel.is_committed():
+            cancel.checking_voice.clear()
+            return
         self._yielded = True
         cancel.event.set()
+        cancel.checking_voice.clear()
         self.trace.emit("reply_yielded", reason="user_resumed_speaking")
 
     def note_speech(self, ended_at: float, sustained: bool = True, *, preview: VoicePreview | None = None) -> None:
@@ -2264,6 +2290,10 @@ class Session:
                 utterance = transcript.text
                 fragment, self._fragment = self._fragment, None
                 turns = self.history.turns
+                adjacent = (fragment and transcript.trusted and len(turns) >= 2 and turns[-2] is fragment['exchange']
+                            and not fragment['exchange'].private_to
+                            and -CAPTURE_EDGE_SLACK <= capture.started_at - fragment['end'] <= FRAGMENT_JOIN_SECONDS
+                            and all(m.get('role') in {'user', 'developer'} for m in fragment['exchange']))
                 if noise_after:
                     # Their words, once, in place of the sound; the yielded exchange is this one.
                     del turns[-2]
@@ -2272,10 +2302,7 @@ class Session:
                     self.trace.emit('owed_reply_after_noise', turn_id=turn_id, earlier_turn_id=noise_after['turn_id'],
                                     noise=transcript.text)
                 # Only the exchange just before this one, with nothing Rex said in it or since.
-                elif (fragment and transcript.trusted and -CAPTURE_EDGE_SLACK <= capture.started_at - fragment['end'] <= FRAGMENT_JOIN_SECONDS
-                        and not (fragment['voice'] and distinct_voice(fragment['voice'], observation))
-                        and len(turns) >= 2 and turns[-2] is fragment['exchange']
-                        and all(m.get('role') in {'user', 'developer'} for m in fragment['exchange'])):
+                elif adjacent and self._same_fragment_voice(fragment, observation, context):
                     # October 23 (1e626e07): "Look to your left and notice there is a." then "Duckling
                     # droid on the counter." was answered as the second piece alone, a look straight ahead.
                     # Owner, October 20: one reply to everything they said. The unanswered piece and this
@@ -2285,6 +2312,11 @@ class Session:
                     context['current_utterance'] = utterance
                     self.trace.emit('fragments_joined', turn_id=turn_id, earlier_turn_id=fragment['turn_id'],
                                     utterance=utterance)
+                elif adjacent:
+                    self.history.append({'role': 'developer', 'content':
+                        'The preceding turn went unanswered. Keep its speaker and words separate. '
+                        'Answer the earlier request first if addressed to you, even through side talk. '
+                        'Only the current turn supplies evidence for new writes.'})
                 self._utterance = utterance
                 self.history.append({"role": "user", "content": utterance})
             # A newer capture can arrive while the previous ASR result waits in
@@ -2407,7 +2439,7 @@ class Session:
                     if self.portrait:
                         from .portrait import closer_target
                         target = closer_target(context)
-                        if target:
+                        if target and self.output.drive.plan_availability('self_initiated')[0]:
                             context['closer_face'] = target['target_id']
             elif self.state and not self.state.frozen and getattr(self.output,'drive_unavailable',None):
                 from .drive import LIMITS, unavailable_meaning
@@ -2838,7 +2870,8 @@ class Session:
                     if cancel.event.is_set():
                         raise Cancelled()
                     group = self._group_turns.view(turn_id, capture, transcript, observation,
-                        self.history, queued, submitted_revision, FRAGMENT_JOIN_SECONDS)
+                        self.history, queued, submitted_revision, FRAGMENT_JOIN_SECONDS,
+                        (context.get('speaker') or {}).get('person_id'))
                 if group:
                     shown = {**shown, 'group_exchange': group}
                     self.trace.emit('group_exchange', turn_id=turn_id,
@@ -3218,7 +3251,7 @@ class Session:
                     from .portrait import introduction_view
                     with self._lock:
                         plan = self.state.portrait_plan(call, context, cancel)
-                    if plan:
+                    if plan and self.output.drive.plan_availability(plan.origin)[0]:
                         from .drive import DriveAction
                         from .output import SpeechMark
                         mark = SpeechMark()

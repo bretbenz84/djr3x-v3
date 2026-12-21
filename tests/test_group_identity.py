@@ -95,10 +95,41 @@ class GroupIdentity(MemoryFixture):
         self.assertTrue(seen)
         self.assertGreaterEqual(view.at,seen[-1][0])
 
+    def test_unfinished_errand_prevents_offer(self):
+        self.check_blocked_approach('errand')
+
+    def test_pose_held_after_offer_prevents_announcement(self):
+        self.check_blocked_approach('pose')
+
+    def check_blocked_approach(self, blocker):
+        from tests.test_drive import base_setup
+        clock, fake, drive, world = base_setup(self)
+        drive.start()
+        self.addCleanup(drive.close)
+        world.people.append(('face-a', None, 2.6, 0.))
+        if blocker == 'errand':
+            drive._errand_until = clock()+90
+        def propose(snapshot):
+            if blocker == 'pose':
+                drive._pose_held = lambda: True
+            return ToolCall('intro','introduce_person',dict(name='Jordan',aliases=[],subject='self',
+                person_id=None,face_track_id='face-a',closer_line='Let me get closer.'))
+        brain = Brain(propose)
+        output = OutputOwner(SyntheticTTS(),SyntheticSink(),self.state.trace,drive=drive)
+        session = Session('session',brain,output,self.state.trace,self.state)
+        self.addCleanup(session.close)
+        session.portrait = lambda *a: None
+        receipt = session.process_turn(Capture('c','session',bytes(96000),97,100,100,robot_microphone_hold=True),
+            Transcript('My name is Jordan.',0.,True),0,observation(B),[guest()])
+        self.assertEqual('closer_face' in brain.requests[0].context, blocker == 'pose')
+        self.assertNotIn('Let me get closer.', receipt.completed_text)
+        self.assertFalse(drive.history)
+
     def test_slow_approach_after_the_announcement_then_save_the_settled_face(self):
         events = []
         class Drive:
             def cancel(self): pass
+            def plan_availability(self, origin): return True, None
             def context(self, *args, **kwargs):
                 return dict(available=True,origin='requested',targets=[target()])
             def execute(self,plan,cancel):

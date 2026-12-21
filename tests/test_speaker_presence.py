@@ -124,6 +124,8 @@ class InferredSpeakerTests(MemoryFixture):
         self.assertNotEqual(self.speak("I'm going camping.").state, 'inferred')
 
 
+# Weak against the saved profile, but close to tonight's confirmed voice.
+LIVE = vec(.94, .34, 0)
 MOTION_MASKED = vec(.30, .954, 0)   # .30 to A: Bret's own voice under servo noise.
 TOO_FAR = vec(.15, .989, 0)         # .15 to A: how other voices and the television scored.
 
@@ -146,7 +148,7 @@ class CarriedSpeakerTests(MemoryFixture):
 
     def sure(self):
         for text in ('Can you turn around and face me?', 'Do you know what room this is?'):
-            self.assertEqual(self.speak(text).state, 'supported')
+            self.assertEqual(self.speak(text, LIVE).state, 'supported')
 
     def test_after_two_clear_matches_his_masked_voice_stays_his_without_a_face(self):
         self.sure()
@@ -160,6 +162,59 @@ class CarriedSpeakerTests(MemoryFixture):
                          self.person)                                   # And on through the conversation.
         self.assertEqual(self.store.rows('SELECT count(*) AS n FROM recordings')[0]['n'], recordings)
         self.assertEqual(self.state.identity_targets('forget_person'), [])
+
+    def test_motion_and_a_sole_face_cannot_rescue_a_different_voice(self):
+        self.speak('Hello Rex.')
+        self.speak('How are you?')
+        for vector, motion in ((MOTION_MASKED, True), (CLOSE, False)):
+            guest = self.speak('I just got here.', vector, faces=[face(self.person)], motion=motion)
+            self.assertIsNone(guest.speaker_id)
+
+    def test_a_distinct_guest_track_is_company_even_if_it_resembles_the_profile(self):
+        self.sure()
+        guest = self.speak('I just got here.', vec(.32, -.9474, 0))
+        self.assertIsNone(guest.speaker_id)
+        self.assertIsNotNone(guest.track_id)
+        self.assertIsNone(self.speak('Hello again.', MOTION_MASKED, motion=True).speaker_id)
+
+    def test_ten_minute_voice_history_expires_without_another_turn(self):
+        self.enroll('Taylor', C)
+        self.speak('Hello Rex.', C)
+        self.speak('I am back.', A)
+        self.assertTrue(self.state.in_group())
+        self.state.trace.at += 601
+        self.assertFalse(self.state.in_group())
+
+    def test_guest_cannot_bootstrap_carry_or_file_a_fact(self):
+        self.speak('Hello Rex.')
+        self.speak('How are you?')
+        for score in (.32, .28, .32):
+            guest = vec(score, math.sqrt(1-score**2), 0)
+            said = self.speak('I sold my truck.', guest)
+            claim = self.call('record_claim', dict(subject_id=None, predicate='truck', value='sold',
+                              kind='self_report', source_turn_id=self.state.current[0]))
+            self.assertEqual((said.speaker_id, claim.outcome), (None, 'rejected'))
+        self.assertFalse(self.store.claims(include_candidates=True))
+
+    def test_separate_voice_veto_survives_track_expiry(self):
+        self.sure()
+        self.state.frozen = True  # No enrollment retention for the competing voice.
+        guest = self.speak('Can I join you?', C)
+        self.at += 360
+        self.sure()
+        self.assertNotIn(guest.track_id, self.state.tracker.tracks)
+        self.assertIsNone(self.speak('I have another question.', MOTION_MASKED, motion=True).speaker_id)
+        self.at += 220
+        self.sure()
+        self.assertEqual(self.speak('Can you hear me?', MOTION_MASKED, motion=True).speaker_id, self.person)
+
+    def test_weak_profile_with_strong_session_voice_can_continue(self):
+        live = vec(.94, .34, 0)
+        self.speak('Hello Rex.', live)
+        self.speak('How are you?', live)
+        weak = self.speak('I am still here.', vec(.29, .957, 0))
+        self.assertEqual((weak.state, weak.inferred_person_id, weak.learning_eligible),
+                         ('inferred', self.person, False))
 
     def test_one_match_is_not_sure_enough(self):
         self.assertEqual(self.speak('Hello Rex.').state, 'supported')
@@ -186,7 +241,8 @@ class CarriedSpeakerTests(MemoryFixture):
 
     # October 17 review of the improvement plan.
     def test_a_new_voice_whose_track_was_never_his_is_not_credited_to_him(self):
-        self.sure()
+        self.speak('Hello Rex.', A)
+        self.speak('How are you?', A)
         newcomer = vec(.22, .975, 0)             # Under the floor: not his, like the television.
         first = self.speak('Hi there.', newcomer, seconds=2.)
         self.assertNotEqual(first.state, 'inferred')

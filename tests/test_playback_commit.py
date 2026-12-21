@@ -47,6 +47,12 @@ class PlaybackCommitTests(unittest.TestCase):
             self.assertTrue(streams[0].closed)
         return result
 
+    def test_next_phrase_can_start_after_a_late_voice_check(self):
+        token = Cancellation()
+        token.playback_started.set()
+        token.checking_voice.set()
+        self.playback(token, lambda: None)
+
     def test_callback_commits_before_delayed_notification_for_both_guards(self):
         for proactive in (False, True):
             valid = [True]
@@ -75,6 +81,19 @@ class PlaybackCommitTests(unittest.TestCase):
 class SessionCommitTests(unittest.TestCase):
     setup_core = test_voice_core.CoreTests.setup_core
     turn = test_voice_core.CoreTests.turn
+
+    def test_stale_check_does_not_block_synthesis_of_the_next_phrase(self):
+        class Sink:
+            def play(self, chunks, cancel, on_start):
+                with patch.object(cancel.event, 'wait', side_effect=AssertionError('blocked after commit')):
+                    list(chunks)
+                cancel.playback_started.set()
+                cancel.checking_voice.set()
+                on_start(100.)
+                return Playback(512, 100., 101., 0)
+        self.setup_core(sink=Sink())
+        result = self.turn()
+        self.assertEqual(len(result.completed_text), 2, result)
 
     def test_speech_activity_between_pcm_and_receipt_does_not_cut_reply(self):
         outer = self

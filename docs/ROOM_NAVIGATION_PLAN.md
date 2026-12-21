@@ -762,6 +762,17 @@ recognized as completing that request. Synthetic checks cover the two rooms,
 a missing destination, the stop and the timing flag. Real speech recognition,
 model choices and physical turns still need supervised verification.
 
+### December 21 follow-up
+
+A weak hallway opening gets one additional settled look within the vision
+budget. The head may turn for it. The wheels wait for a confirmed sighting.
+When both sides widen beyond 0.45 m but stay below 0.9 m, a centered match
+filling the view after 0.8 m of sustained widening and 1.5 m total travel
+can prompt a tentative stop. A renewed squeeze or missing side reading
+resets that distance. This stop skips the extra threshold roll. A wide hall
+can still resemble a room, so Rex asks. The lost-target and stand-off rules
+stay unchanged. Simulated checks passed. Physical evaluation is pending.
+
 ## Not in this plan
 
 A gamepad tour, a floor plan with every wall, lidar or a depth camera, stairs and other floors,

@@ -1,10 +1,42 @@
 # Current implementation status
 
-Updated December 20, 2026. This is the consolidated
+Updated December 21, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Group speech, playback and room stops — December 21
+
+After two clear matches, carrying a name through a weak clip requires both the
+saved profile and earlier directly matched speech from this visit. The tracker
+uses up to five still, supported clips per person, the existing .55 track
+threshold, .35 window floor and .07 margin. Inference adds no references.
+A supported voice in the last ten minutes also constrains the sole-face
+deduction. The same session check protects uncertain self-reports and
+corrections. Company evidence can outlast an active five-minute track.
+A guest whose voice was kept separate can still be introduced and enrolled.
+
+Unanswered speech keeps separate sources when known speakers differ or
+the voices lack enough evidence to join in a group. The reply model sees
+the outstanding request. Different supported speakers qualify for earlier
+group context even when acoustically similar. Pending voice checks release
+committed playback. The half-second preview records motion, with no new
+delay, second preview or change to the .20 timing cutoff.
+
+Introduction approaches check autonomous drive availability before the
+offer, announcement and execution. A tiny picture face no longer counts
+as a person for that approach. A weak hallway sighting can get one more
+stationary look. After sustained widening on both sides, a fresh, centered
+wide match can stop a room trip for a question without the extra 1.5 m roll.
+
+Synthetic checks cover attribution, writes, enrollment, audience recall,
+queued chatter, playback races and simulated navigation. The blocked-I/O
+suite ran 3,032 tests with 15 skips and no failures. Against 3293b57, 21 of
+24 targeted test methods exposed failures or missing results. Three protected
+existing behavior. All 24 passed after the changes. Live discrimination,
+reply judgment and physical stops remain unverified. See the
+[supervised checks](INITIAL_TEST_PROGRAM.md#group-speech-and-navigation-repairs).
 
 ## Speaker, listener and introductions — December 20
 
