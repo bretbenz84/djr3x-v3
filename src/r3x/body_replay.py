@@ -16,6 +16,7 @@ from .faces import VISIBLE_FACE_MAX_AGE
 from .gaze import FaceTurns, ReplyFocus, SPOKE_SECONDS, TrackNames, aiming_faces, reply_choice
 from .drive_space import image_bearing, neck_degrees
 from .output import voice_motion
+from .present import COMPANY_SECONDS
 from .peripheral import PeripheralAttention
 from .social_turn import SocialTurn
 
@@ -63,6 +64,8 @@ class Replay:
         out['seconds'] = self.rows[-1]['at'] - self.rows[0]['at']
         faces, objects, moving, moved_at, neck = [], [], set(), float('-inf'), 0.
         captures, turn_capture, speakers, human = {}, {}, {}, set()
+        # Older logs predate the group flag. Use only recorded introductions and named voices.
+        participants = {}
         speaker = None            # (person_id, spoke_at): what app.idle_face reads from the state owner.
         playing, played_turns, last_sound = {}, set(), float('-inf')
         asked = set()             # Turns whose reply used a question tool.
@@ -94,10 +97,15 @@ class Replay:
                 if row.get('trusted'):
                     last_sound = now
                     focus_done = True   # Sustained speech releases the reply focus.
+            elif event == 'association_result' and row.get('operation') == 'introduce_person' and row.get('person_id'):
+                participants[row['person_id']] = now
             elif event == 'speaker_evidence':
                 turn_id = row.get('turn_id')
                 person = row.get('speaker_id')
-                speakers[turn_id] = (person, row.get('direction'))
+                if person:
+                    participants[person] = now
+                group = row.get('group', sum(now-at <= COMPANY_SECONDS for at in participants.values()) > 1)
+                speakers[turn_id] = (person, row.get('direction'), group)
                 ended = captures.get(turn_capture.get(turn_id), now)
                 speaker = (person, ended) if person else None
                 self.social.spoke(person, ended)
@@ -124,7 +132,7 @@ class Replay:
                 if turn_id in human and turn_id not in played_turns:
                     played_turns.add(turn_id)
                     out['replies_played'] += 1
-                    self._reply_gaze(out, faces, now, moved_at, bool(moving), neck, speakers.get(turn_id, (None, None)),
+                    self._reply_gaze(out, faces, now, moved_at, bool(moving), neck, speakers.get(turn_id, (None, None, False)),
                                      seen_speaker_face)
             elif event == 'delivery':
                 turn_id = row.get('turn_id')
@@ -138,8 +146,8 @@ class Replay:
                 if completed and (text or row.get('completed_reaction')) and turn_id in human:
                     said = text[-1] if text and isinstance(text, list) else str(text)
                     question = turn_id in asked or said.rstrip().endswith('?')
-                    person = speakers.get(turn_id, (None, None))[0]
-                    focus, focus_done = ReplyFocus(now, question, person, None), False
+                    person, _, group = speakers.get(turn_id, (None, None, False))
+                    focus, focus_done = ReplyFocus(now, question, person, None, group=group), False
                     self.social.replied(now)
             elif event == 'camera_frame':
                 raw_faces = [f for f in row.get('face_details') or [] if f.get('box')]
@@ -220,12 +228,12 @@ class Replay:
         return out
 
     def _reply_gaze(self, out, rows, now, moved_at, moving, neck, evidence, seen):
-        person, direction = evidence
+        person, direction, group = evidence
         faces = aiming_faces(rows, now, now if moving else moved_at)
         if faces is None:
             out['reply_gaze']['waiting_for_view'] += 1
             return
-        choice = reply_choice(faces, neck, person, direction if isinstance(direction, dict) else None)
+        choice = reply_choice(faces, neck, person, direction if isinstance(direction, dict) else None, group=group)
         out['reply_gaze'][choice.source] += 1
         if person and (choice.face is None or choice.face.get('identity') != person):
             if choice.face is not None:

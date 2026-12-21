@@ -1502,3 +1502,16 @@ grounding rule). V3 adds a ten-minute same-question reuse and a 40-a-day limit. 
 (`gpt-4o-mini`), its second "condense" call, its offline refusal, and its two-minute inquisitive follow-up after
 a search. Checks: 19 synthetic in `tests/test_web_search.py`; paid probe `tools/check_web_search.py`. Live: use
 on the robot.
+
+## December 20, 2026 — a settled face picture
+
+Read-only V2 at `95f2403e78c9ef786054fa13a31bb2ac534cc29d`. The tree had
+unrelated changes. The inspected `intelligence/interaction.py`,
+`intelligence/consciousness.py` and `config.py` were clean. The interaction
+code takes a current-gaze frame after 0.25 s. The search pose separately
+combines downward pitch with a raised visor. V3 combines those ideas for
+introductions using its own head calibration, servo owner, camera history,
+face matching and cancellation. No V2 imports or new dependencies.
+`tests/test_group_identity.py` covers settling, restored pose, a different
+face and enrollment with synthetic views. Check real framing, focus, track
+continuity during motion and guest recognition in the room.

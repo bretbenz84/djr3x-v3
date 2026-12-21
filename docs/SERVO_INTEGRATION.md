@@ -1236,13 +1236,13 @@ motion reads as expressive. Synthetic checks only.
   its lock polling does not acknowledge actual microphone release. `doctor` remains
   inert and does not inspect jobs or open devices.
 - Robot capture obtains bounded 30-second hero-arm holds at its calibrated midpoint
-  (5984), with 1.5-second settling. Capture completion, cancellation and any servo
-  sequence release the hold. Samples must be wholly covered to qualify for voice
-  enrollment. Renewing never retroactively qualifies audio. A robot chain discards
+  (5984), with 1.5-second settling. As of December 20, successive captures can
+  share one unexpired hold. Cancellation and array-arm motion release it.
+  Samples must be wholly covered to qualify for voice enrollment. Renewing never retroactively qualifies audio. A robot chain discards
   unheld pending sample references before collecting held ones; accepted profiles
-  are unchanged. Motion and settling exclude speaker identification/enrollment even with isolated audio;
-  transcription retains human speech through movement, with separate motion-risk evidence;
-  servo movement also invalidates old direction samples.
+  are unchanged. Motion excludes enrollment and raises the voice identification threshold.
+  Transcription retains human speech through movement with separate motion-risk evidence.
+  Servo movement also invalidates old direction samples.
 
 ## Calibration and evidence boundaries
 

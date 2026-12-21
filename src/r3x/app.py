@@ -655,6 +655,8 @@ class App:
                     session.ranked_laugh = self.startup_audio.ranked_laugh
                 session.model_switch = self.model_switch
                 if self.robot and camera:
+                    from .portrait import portrait
+                    session.portrait = lambda face, cancel, request: portrait(self.robot, camera, face, cancel, request)
                     from .gaze import FaceTurns, SpeakerAim, TrackNames, aiming_faces, reply_choice, framing_pitch
                     from .drive_space import neck_degrees
                     from .servo_poses import HEAD_PAIR, head_pose
@@ -680,7 +682,7 @@ class App:
                         player = state.jeopardy.gaze_person() if state.jeopardy.active else None
                         owner = self.robot.owner
                         target = player or speaker
-                        choice = reply_choice(faces, owner.neck_degrees(), target, direction)
+                        choice = reply_choice(faces, owner.neck_degrees(), target, direction, group=state.in_group())
                         neck, face = choice.neck, choice.face
                         # One row per change of target or reason, not one per talking cycle.
                         key = (id(current), choice.source, face.get('track_id') if face else None)
@@ -720,6 +722,7 @@ class App:
                         faces = voice_view()
                         return None if faces is None else [f['box'] for f in faces]
                     self.robot.reflex.faces = reflex_faces
+                    self.robot.reflex.in_group = state.in_group
                     def hand_faces():
                         # How close the people in view are and when the camera saw them, for the open
                         # hand (hand_hold.FACE_NEAR_PX, FACE_LOOKS).

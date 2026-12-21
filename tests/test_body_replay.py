@@ -62,8 +62,8 @@ class ReplayTests(unittest.TestCase):
             {'at': 5.2, 'event': 'playback_started', 'turn_id': 'u'},
         ]
         out = Replay(rows).run()
-        self.assertEqual(out['reply_gaze'], {'waiting_for_view': 1, 'only_face': 1})
-        self.assertEqual(out['reply_gaze_notes']['speaker_unseen_looked_at_another_face'], 1)
+        self.assertEqual(out['reply_gaze'], {'waiting_for_view': 1, 'nothing': 1})
+        self.assertEqual(out['reply_gaze_notes']['speaker_unseen_looked_at_another_face'], 0)
 
 
     def test_recovered_track_and_unidentified_fallback_are_not_wrong_people(self):

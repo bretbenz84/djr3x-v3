@@ -2548,6 +2548,9 @@ class DriveBase:
             else:
                 match = next((f for f in faces if f['track_id'] == target), None)
                 identity = offered.get('person_id')
+                if offered.get('require_same_track') and (len(faces) != 1 or not match
+                        or match.get('identity') or match.get('resembles')):
+                    return None
                 if match is None and identity:
                     same = [f for f in faces if f.get('identity') == identity]
                     match = same[0] if len(same) == 1 else near(same, 'identity')
@@ -2596,6 +2599,8 @@ class DriveBase:
         target = self._acquire(step, plan, cancel, timeout=1.2 if anyone and not offered.get('visible_now', True) else 2.5)
         if target is not None:
             return target, 0., None
+        if offered.get('require_same_track'):
+            return None, 0., 'introduction_face_lost'
         if anyone and self._directed and offered.get('visible_now') is False:
             # "Turn right and come to me": the turn they asked for points at them; nobody in view
             # means they are too far for a face, not somewhere else. Straight ahead, never a search.
@@ -2730,6 +2735,8 @@ class DriveBase:
         while True:
             result, reason, moved, last = self._run_approach(step, plan, cancel, kind, stop_at, budget_m - travelled)
             travelled += moved
+            if plan.targets.get(step.target, {}).get('require_same_track'):
+                break   # Never search for a replacement or detour toward someone else.
             if (result == 'lost' and kind in {'face', 'nearest_person'} and len(reacquired) < MAX_REACQUIRES
                     and budget_m - travelled > .1):
                 # Owner, September 27: after the firmware nudged him around an obstacle the person
@@ -2892,6 +2899,9 @@ class DriveBase:
                     break
                 self._view_since = now - 1.6   # Continuous motion: the latest detections are the view.
                 current = self._resolve(step.target, plan, now)
+                if current is None and plan.targets.get(step.target, {}).get('require_same_track'):
+                    result, reason = 'lost', 'introduction_face_lost'
+                    break
                 if current is not None:
                     heading = self._heading(telemetry)
                     # Absolute heading of the person: firmware steering around obstacles

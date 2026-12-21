@@ -894,9 +894,9 @@ class RobotServos:
         return self.idle.listen()
 
     def capture_held(self,capture):
-        valid = not capture.motion_risk and self.owner.microphone_held_during(capture.started_at,capture.ended_at)
-        self.owner.release_microphone_hold()
-        return valid
+        # A capture consumes no part of the arm's hold. An intervening rejected
+        # sound must not disqualify the next sentence inside the same lease.
+        return not capture.motion_risk and self.owner.microphone_held_during(capture.started_at,capture.ended_at)
 
     def close(self):
         if self.closed:

@@ -775,6 +775,24 @@ class DriveOwnerTests(unittest.TestCase):
         self.assertAlmostEqual(self.fake.theta, 20., delta=6.)
         self.assertEqual(receipt.steps[0]['faces_visible_after'], 1)
 
+    def test_introduction_approach_stops_when_a_different_face_replaces_the_target(self):
+        self.start()
+        self.world.people.append(('face-1', None, 2.6, 0.))
+        handle = self.fake.handle
+        def switch(command):
+            handle(command)
+            if self.fake.x > .15:
+                self.world.people[:] = [('face-2', None, 2.6, 0.)]
+        self.fake.handle = switch
+        targets = {'face-1': {'target_id':'face-1', 'kind':'face', 'bearing_deg':0., 'require_same_track':True}}
+        trip = plan(DriveStep('approach', target='face-1', pace='slow', stop_at_m=1.2),
+                    targets=targets, origin='self_initiated')
+        receipt = self.drive.execute(trip, Cancellation())
+        self.assertEqual(receipt.steps[0]['reason'],'introduction_face_lost',receipt)
+        self.assertGreater(self.fake.x,.1)
+        self.assertLess(self.fake.x,.4)
+        self.assertEqual(self.fake.commands[-1]['cmd'],'stop')
+
     def test_person_approach_stops_near_the_requested_standoff(self):
         self.start()
         self.world.people.append(('face-1', 'person-1', 2.6, 0.))

@@ -10,7 +10,8 @@ the reflex leaves the head where they asked it to look.
 
 The array rides on the hero arm. In session 5e97b13a it read Bret 6 degrees right while
 the camera saw his face 32-38 degrees left (the run before agreed within ~10). With faces in view, the
-array can help select a face but cannot send the head away from the group. This only aims the head; it attributes no speaker.
+array can help select a face. In company a lone face far from the beam may be a listener.
+This only aims the head and attributes no speaker.
 
 The listening cue (the head cock once a transcript is back) is idle movement's head since
 November 24 (IdleMotion.listen), so the arms keep moving while he thinks.
@@ -36,6 +37,7 @@ class VoiceReflex:
     def __init__(self, owner):
         self.owner = owner
         self.trace = None
+        self.in_group = lambda: False
         self.faces = None          # () -> fresh face boxes in the current camera frame
         self.on_voice = lambda: None   # A voice in front returns the idle gaze to people.
         self._lock = threading.Lock()
@@ -68,6 +70,8 @@ class VoiceReflex:
                     boxes = tuple(view)
                 except Exception:
                     return 'camera_unavailable'
+            if len(boxes) == 1 and self.in_group() and abs(image_bearing(boxes[0], self.owner.neck_degrees()) - bearing) > 25:
+                boxes = ()
             if boxes:
                 neck_deg = self.owner.neck_degrees()
                 index = voice_face_index(boxes, neck_deg, bearing)

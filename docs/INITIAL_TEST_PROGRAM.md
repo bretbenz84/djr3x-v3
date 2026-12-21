@@ -1,5 +1,21 @@
 # Initial test program and acceptance plan
 
+### Group identity and a closer picture
+
+December 20. Pending supervised acceptance. Use an enrolled host and a guest
+with no saved voice or face, independently labeled by an observer.
+
+1. With the camera on the host, introduce the guest off to one side. Check
+   the spoken response for a mistaken name or an invented visual match.
+2. Have the guest introduce themselves about eight feet away, alone in
+   frame. Record the offered target, announcement delivery, slow approach,
+   stopping distance, visor and pitch, sample time and saved identity.
+   Check a blocked path, stop request and a lost track separately.
+3. Alternate speakers with and without the listener in view. Count wrong
+   names, abstentions, wrong gaze and held gaze separately. Check microphone
+   holds, enrollment progress and saved samples after restart. Include an
+   existing relationship and a correction to an earlier guess.
+
 ### Replies in a group
 
 December 20. Pending supervised acceptance.

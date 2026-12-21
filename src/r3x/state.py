@@ -436,6 +436,56 @@ class CoreState:
                 target in {'nearest_person', 'speaker'} or kind in {'face', 'nearest_person'})
         return not all(toward_person(step) for step in steps)
 
+    def portrait_plan(self, call, context, cancel):
+        """Only a model-requested introduction can take the short slow approach."""
+        from .drive import DrivePlan, DriveStep
+        from .portrait import closer_target
+        cancel.check()
+        if call.name != 'introduce_person' or not call.arguments.get('closer_line'):
+            return None
+        try:
+            validate(call.name, call.arguments)
+            self._source_allowed(call.arguments, call.name)
+        except ValueError:
+            return None
+        target = closer_target(context)
+        turn, capture, _, voice, attribution = self.current
+        if (not target or self.frozen or self.sentry.active or self.store.revision != context['state_revision']
+                or turn != context.get('source_turn_id') or target['target_id'] != context.get('closer_face')
+                or call.arguments['face_track_id'] != target['target_id']
+                or not call.arguments['closer_line'].strip() or voice.direction_conflict
+                or attribution.inferred_person_id or capture.wheels_risk):
+            return None
+        matches = self.store.resolve(call.arguments['name'])
+        named = call.arguments['person_id']
+        if (not call.arguments['name'].strip() or len(matches) > 1 or
+                named and (not self.store.person(named) or matches and named != matches[0]['id'])):
+            return None
+        named = named or (matches[0]['id'] if matches else None)
+        if named and named == attribution.person_id:
+            return None
+        if call.arguments['subject'] == 'self':
+            if (named in self.store.profiles(self.tracker.namespace) or capture.channel != 0
+                    or voice.namespace != self.tracker.namespace or any(
+                        k != attribution.track_id and 0 <= capture.ended_at-t.last_at <= 8
+                        for k,t in self.tracker.tracks.items())):
+                return None
+            if (capture.robot_microphone_hold is not True or voice.motion or not voice.embedding
+                    or (voice.consistency or 0) < self.tracker.policy.track_threshold
+                    or voice.voiced_seconds < .5 or attribution.person_id):
+                return None
+            direction = voice.direction or {}
+            if direction.get('status') == 'observed' and (direction.get('bearing_deg') is None
+                    or abs(direction['bearing_deg'] - target['bearing_deg']) > 25):
+                return None
+        elif not attribution.person_id:
+            return None
+        key = target['target_id']
+        return DrivePlan(turn + ':' + call.call_id + ':closer',
+                         (DriveStep('approach', target=key, stop_at_m=1.2, pace='slow'),),
+                         'self_initiated', 'Get a clearer view during an introduction',
+                         {key:dict(target, require_same_track=True)}, self.trace.clock()+20.)
+
     def propose_drive(self, call, context, cancel):
         """Validate a model-selected base plan against offered targets and limits.
 
@@ -827,12 +877,22 @@ class CoreState:
         self.learn_faces()
         return attribution
 
+    def in_group(self, *, named_only=False):
+        """Recent introductions and company can veto a guess, never establish identity."""
+        from .present import COMPANY_SECONDS
+        now = self.trace.clock()
+        people = {key for key, at in self.introduced_here.copy().items() if 0 <= now-at <= COMPANY_SECONDS}
+        conversation = self.voice_conversation
+        if conversation and now-conversation['last_at'] <= COMPANY_SECONDS:
+            people.add(conversation['person'])
+        return len(people) > 1 or bool(not named_only and people and now-self.present.company_at < COMPANY_SECONDS)
+
     def infer_speaker(self, attribution, capture, transcript, observation, faces):
         """Layer presence over a near-threshold voice (owner, October 14). Mouth motion is not
         evidence. The result is state "inferred" with inferred_person_id; person_id stays the
         acoustic match, so voice and face learning, enrollment and identity administration,
         which all key on person_id or learning_eligible, never see it."""
-        if attribution.person_id or attribution.reason in INFER_BLOCKING_REASONS:
+        if attribution.person_id or attribution.reason in INFER_BLOCKING_REASONS or self.in_group():
             return attribution
         if (not transcript.trusted or capture.echo_risk or capture.truncated or capture.overlap is True
                 or observation.motion or observation.mixed or observation.direction_conflict):
@@ -878,7 +938,7 @@ class CoreState:
         if conversation and attribution.speaker_id == conversation['person']:
             conversation['last_at'] = now          # Presence named him: the conversation goes on.
             return attribution
-        if (not conversation or conversation['confirmed'] < CARRY_CONFIRMATIONS or attribution.speaker_id
+        if (not conversation or conversation['confirmed'] < CARRY_CONFIRMATIONS or attribution.speaker_id or self.in_group()
                 or attribution.reason not in CARRY_REASONS):
             return attribution
         if (not transcript.trusted or capture.echo_risk or capture.truncated or capture.overlap is True
@@ -929,6 +989,8 @@ class CoreState:
         turn_id,capture,transcript,observation,attribution = self.current
         track = self.tracker.tracks.get(attribution.track_id) if attribution.reason!="tentative_continuity" else None
         speaker_person = self.store.person(attribution.speaker_id) if attribution.speaker_id else None
+        anonymous = (self.tracker.anonymous_match(observation, capture.ended_at)
+                     if not attribution.speaker_id and attribution.reason == 'motion_low_confidence' else None)
         from .face_attribution import public_face
         modes = self._voice_mode_context()
         accent_line = self.voice_modes.line_allowed(self.trace.clock()) and not self.sentry.active
@@ -947,8 +1009,10 @@ class CoreState:
                 "identity_action_targets":{name:self.identity_targets(name) for name in ("rename_person","forget_person")},
                 "speaker":{**asdict(attribution),"speaker_id":attribution.speaker_id,
                            "display_name":speaker_person["name"] if speaker_person else None,
+                           **({'possible_anonymous_track':anonymous} if anonymous else {}),
                            "direction":observation.direction},
-                "provisional_person_id":track.person_id if track else None,
+                "provisional_person_id":track.person_id if track and track.association == 'hypothesis' else None,
+                **({'group_conversation': True} if self.in_group() else {}),
                 "name_spellings":self.name_spellings(transcript.text) if transcript.trusted else [],
                 "people":[public_person(p) for p in self.store.people()],
                 "claims":[public_claim(row, self.wall_clock()) for row in self.store.claims(include_candidates=True)],
@@ -1724,11 +1788,13 @@ class CoreState:
         turn_id,capture,transcript,observation,attribution = self.current
         now = self.trace.clock()
         track = self.tracker.tracks.get(attribution.track_id)
-        if track and track.person_id and attribution.reason != 'tentative_continuity':
+        if track and track.person_id and track.association == 'hypothesis' and attribution.reason != 'tentative_continuity':
             # A voice still being learned under their name.
             if proposed not in (None, track.person_id):
                 raise ValueError("UnresolvedSelfReportSubject")
             return self._person(track.person_id)["id"]
+        if self.in_group(named_only=True):
+            raise ValueError("UnresolvedSelfReportSubject")
         conversation = self.voice_conversation
         if conversation and now - conversation['last_at'] <= CARRY_GAP_SECONDS:
             who = conversation['person']
@@ -2394,7 +2460,9 @@ class CoreState:
                 raise ValueError("AmbiguousName")
             fresh_track = False
             introduction_attribution = attribution
-            voice_usable = (capture.robot_microphone_hold is not False and capture.channel == 0 and
+            voice_usable = (not observation.motion and not observation.mixed and not capture.echo_risk and
+                            not capture.truncated and capture.parent_capture_id is None and
+                            capture.robot_microphone_hold is not False and capture.channel == 0 and
                             (not self.require_microphone_hold or capture.robot_microphone_hold is True) and
                             observation.embedding is not None and
                             observation.namespace == self.tracker.namespace and
@@ -2474,8 +2542,11 @@ class CoreState:
                             for key,track in self.tracker.tracks.items())
             consistent_intro = (not observation.direction_conflict and observation.consistency is not None and
                                 observation.consistency>=self.tracker.policy.track_threshold)
+            portrait = (context or {}).get('_portrait')
+            settled = bool(face and portrait and portrait[0] == face['track_id']
+                           and portrait[1].session_id == capture.session_id and portrait[1].eligible)
             allowed = face is not None and target_allowed(face,self.faces,args['subject'],introduction_attribution,self.pending,
-                                                          competing,introduction_source=consistent_intro)
+                                                          competing,introduction_source=consistent_intro, settled_view=settled)
             status, saved = 'no_face_target', 0
             if face is not None:
                 status = 'ambiguous_face_target'
@@ -2485,8 +2556,13 @@ class CoreState:
                     conn.execute('DELETE FROM face_learning_blocks WHERE person_id=?', (person_id,))
                     # A person naming a face is the evidence: the bar for adding to their saved views is
                     # only that the face is not somebody else's, and one view is enough (named_views).
-                    samples,status = learning_samples(face,capture,person_id,self.store,NAMED_OWN_FLOOR)
-                    basis = 'clear_views_while_named'
+                    if settled:
+                        from .face_attribution import vetted_samples
+                        samples,status = vetted_samples([portrait[1]],person_id,self.store,NAMED_OWN_FLOOR)
+                        basis = 'settled_named_view'
+                    else:
+                        samples,status = learning_samples(face,capture,person_id,self.store,NAMED_OWN_FLOOR)
+                        basis = 'clear_views_while_named'
                     if not samples and status=='need_clear_compatible_views':
                         samples,status = named_views(face,capture,person_id,self.store)
                         basis = 'named_in_view'
@@ -2507,6 +2583,9 @@ class CoreState:
                     "fresh_voice_track":fresh_track,
                     "identity_basis":"self_report" if args['subject']=='self' else 'third_party_introduction',
                     "voice_status":voice_status,
+                    **({"approach":context['_approach']} if (context or {}).get('_approach') else {}),
+                    **({"voice_retry":"When still, invite a fuller introduction once if useful. Never drill them."}
+                       if voice_status == 'awaiting_usable_audio' else {}),
                     "status":"hypothesis","face_track_id":face['track_id'] if face else None,
                     "face_status":status,"face_samples_saved":saved,"face_target_allowed":allowed},True
         if name == "record_claim":
@@ -3013,12 +3092,14 @@ class CoreState:
                 self.conversation_intent.suspend('initiative_quiet')
         if name=="introduce_person" and data.get("face_track_id"):
             key = data['face_track_id']
-            self.face_associations[key] = data["person_id"]
+            if data.get('face_target_allowed') and data['face_status'] in {
+                    'saved', 'already_saved', 'need_clear_compatible_views'}:
+                self.face_associations[key] = data["person_id"]
             if data.get('face_target_allowed') and data['face_status']=='need_clear_compatible_views':
                 self.face_learning[key] = {'person_id':data['person_id'],'source_turn':self.current[0],'named':True,
                     'subject':data['subject'],'said_by':self.current[4].person_id,
                     'source_track':data.get('track_id') or self.current[4].track_id,'expires':self.current[1].ended_at+30}
-            else:
+            elif data.get('face_target_allowed'):
                 self.face_learning.pop(key,None)
             if data.get('face_samples_saved'):
                 self.trace.emit('face_learning_saved',person_id=data['person_id'],samples=data['face_samples_saved'],revision=self.store.revision)

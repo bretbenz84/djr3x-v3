@@ -372,6 +372,7 @@ def stop_heard_over(text: str, own: str) -> bool:
 class Session:
     def __init__(self, session_id: str, brain: Brain | None, output: OutputOwner, trace, state=None):
         self.session_id, self.brain, self.output, self.trace = session_id, brain, output, trace
+        self.portrait = None
         self.agency_planner = None
         self.on_shutdown = None   # The runtime's exit, for a shut_down the conversation owner chose.
         self.sentry = None        # sentry_guard.SentryGuard, when sentry mode can run (camera present).
@@ -2107,6 +2108,7 @@ class Session:
                 if not opportunity:
                     scored_turn, track_scores = self.state.track_scores
                     self.trace.emit("speaker_evidence",turn_id=turn_id,**context["speaker"],
+                                    group=context.get('group_conversation', False),
                                     namespace=observation.namespace,window_consistency=observation.consistency,
                                     track_scores=list(track_scores) if scored_turn == turn_id else None)
             if self.state and self.sentry is not None:
@@ -2251,7 +2253,8 @@ class Session:
             elif self.state:
                 import json
                 self.history.append({"role":"developer","content":"Evidence for the immediately following utterance: "+json.dumps({
-                    "speaker":context["speaker"],"source_turn_id":noise_after['turn_id'] if noise_after else turn_id,
+                    "speaker":{k:v for k,v in context["speaker"].items() if k != 'candidates'},
+                    "source_turn_id":noise_after['turn_id'] if noise_after else turn_id,
                     "speech_ended_at":capture.speech_ended_at,"transcript_trusted":transcript.trusted or bool(noise_after),
                     "reply_timing":context.get('reply_timing'),
                     "faces":context["faces"]},ensure_ascii=False)})
@@ -2401,6 +2404,11 @@ class Session:
                     recent = context['drive'].get('recent_motion') or ()
                     if recent and capture.ended_at <= (recent[-1].get('started_at') or 0):
                         context['drive']['heard_before_last_drive'] = True
+                    if self.portrait:
+                        from .portrait import closer_target
+                        target = closer_target(context)
+                        if target:
+                            context['closer_face'] = target['target_id']
             elif self.state and not self.state.frozen and getattr(self.output,'drive_unavailable',None):
                 from .drive import LIMITS, unavailable_meaning
                 origin = 'self_initiated' if opportunity else 'requested'
@@ -3204,6 +3212,44 @@ class Session:
                     if opportunity or not transcript.trusted or self.state.initiative.silent:
                         raise ProviderFailure('JokeNotOffered')
                     result = self._requested_joke(call, context, utterance, cancel, turn_id)
+                tool_context = context
+                if (call.name == 'introduce_person' and self.portrait and not opportunity
+                        and not self.state.frozen and not self.state.sentry.active and transcript.trusted):
+                    from .portrait import introduction_view
+                    with self._lock:
+                        plan = self.state.portrait_plan(call, context, cancel)
+                    if plan:
+                        from .drive import DriveAction
+                        from .output import SpeechMark
+                        mark = SpeechMark()
+                        delivery.status, delivery.medium = 'requested', 'audio'
+                        put_phrase(phrases, call.arguments['closer_line'], cancel)
+                        put_phrase(phrases, mark, cancel)
+                        while not mark.reached.wait(.05):
+                            cancel.check()
+                            if not worker.is_alive():
+                                raise ProviderFailure('OutputWorkerStopped')
+                        cancel.check()
+                        if not delivery.completed_text:
+                            raise ProviderFailure('IntroductionAnnouncementUnheard')
+                        streamed[call.call_id] = call.arguments['closer_line']
+                        drive_action = DriveAction(plan)
+                        driving[0] = self.motion_committed = True
+                        try:
+                            self.output.start_drive(drive_action, phrases, cancel, turn_id)
+                            while not drive_action.done.wait(.05):
+                                cancel.check()
+                        finally:
+                            driving[0] = False
+                        from dataclasses import asdict
+                        drive_noted = True
+                        self.trace.emit('drive_result', turn_id=turn_id, **asdict(drive_action.receipt))
+                        tool_context = dict(context, _approach=drive_action.receipt.status)
+                        cancel.check()
+                    if not plan or drive_action.receipt.status == 'completed':
+                        view = introduction_view(self.portrait, self.state.faces, call, cancel, self.trace)
+                        if view:
+                            tool_context = dict(tool_context, _portrait=view)
                 with self._lock:
                     cancel.check()
                     if (call.name in {"recall_conversations","remember_episode","retract_episode"}
@@ -3292,7 +3338,7 @@ class Session:
                             from .contracts import ToolResult
                             result = ToolResult(attention_intent.request_id, 'ok', 'AttentionProposed', self.state.store.revision)
                         else:
-                            result = self.state.execute_opportunity(call,context,cancel) if opportunity else self.state.execute(call,context["state_revision"],cancel,context=context)
+                            result = self.state.execute_opportunity(call,context,cancel) if opportunity else self.state.execute(call,context["state_revision"],cancel,context=tool_context)
                             if call.name == 'music' and result.outcome == 'ok':
                                 music_cue = result.data.get('cue')   # Queued after the line this turn says.
                     except ValueError as exc:
@@ -4263,6 +4309,12 @@ class Session:
                         followup=replace(followup,messages=(*followup.messages,{'role':'developer','content':
                             'Already said aloud before this result: '+json.dumps(streamed[call.call_id],ensure_ascii=False)+
                             '. Do not repeat it.'}))
+                    if result.outcome != 'ok' and call.name == 'introduce_person':
+                        from dataclasses import replace
+                        followup = replace(followup, messages=(*followup.messages, {'role':'developer','content':
+                            'The introduction was rejected. The proposed name was your guess, not recognition. '
+                            'Do not address the speaker by that name or attach it to a face. If they asked who '
+                            'you see or hear, give only the supported match for that question or admit uncertainty.'}))
                     if result.outcome == 'ok' and call.name == 'look_back':
                         # His own pictures from then go with the answer (owner, December 12); nothing is looked at now.
                         from dataclasses import replace
@@ -4526,7 +4578,8 @@ class Session:
                             # A proactive line cannot inherit an earlier conversation's speaker.
                             speaker = self.state.current[4].speaker_id if not opportunity and self.state.current else None
                             self._reply_focus = (ReplyFocus(delivery.completed_at, asking,
-                                directed.get('addressee_id') or speaker, directed.get('face_track_id'))
+                                directed.get('addressee_id') or speaker, directed.get('face_track_id'),
+                                group=bool(context.get('group_conversation')))
                                 if asking or not opportunity else None)
                 except Exception as exc:
                     self.trace.emit("state_finalize_failed",turn_id=turn_id,error_type=type(exc).__name__)

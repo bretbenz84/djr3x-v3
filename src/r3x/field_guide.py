@@ -346,10 +346,13 @@ def here_or_named(context, recent_text=''):
     return ids
 
 
-def facts_to_send(context, recent_text=''):
+def facts_to_send(context, recent_text='', recent_human=''):
     """The request's claims: facts about people here or just named, none already shown in personal_memory
     (same ids). How many others are left out, and whose, goes in claims_not_shown. Code keeps every fact;
     tool ids are checked against the full list."""
+    speaker = context.get('speaker') or {}
+    if 'candidates' in speaker:
+        context = {**context, 'speaker': {k:v for k,v in speaker.items() if k != 'candidates'}}
     claims = context.get('claims')
     if not isinstance(claims, list):
         return context
@@ -362,6 +365,19 @@ def facts_to_send(context, recent_text=''):
             continue
         (kept if claim.get('subject_id') in ids or claim.get('mentions_id') in ids else left).append(claim)
     context = {**context, 'claims': kept}
+    # Surface direct links when someone names a person. Keep the subject explicit even
+    # when the fact was already in the long cached block. Never identify a speaker here.
+    if context.get('current_utterance'):
+        names = {p['id']:p['name'] for p in context.get('people') or () if p.get('id') and p.get('name')}
+        named = here_or_named({'people':context.get('people'), 'current_utterance':context['current_utterance']},
+                              recent_human)
+        links = [c for c in claims if c.get('status') == 'accepted' and c.get('mentions_id') in named
+                 and c.get('subject_id') in names and c.get('mentions_id') in names
+                 and c.get('subject_id') in {speaker.get('speaker_id'), memory.get('person_id')}]
+        if links:
+            context['known_connections'] = [{'subject':names[c['subject_id']], 'predicate':c.get('predicate'),
+                'value':c.get('value'), 'mentioned':names[c['mentions_id']]}
+                for c in sorted(links, key=lambda c:len(c.get('predicate','')))[:3]]
     if left:
         names = {p.get('id'): p.get('name') for p in context.get('people') or ()}
         context['claims_not_shown'] = {'facts': len(left), 'about': sorted({

@@ -8,7 +8,7 @@ def public_face(row):
 
 
 def target_allowed(face, faces, subject, attribution, pending, recent_competitor=False,
-                   introduction_source=False):
+                   introduction_source=False, settled_view=False):
     # Who is in the room: a flicker or a tiny far face (a picture on the wall) is nobody.
     faces = people_in_view(faces)
     only = len(faces)==1 and faces[0]['track_id']==face['track_id']
@@ -20,7 +20,7 @@ def target_allowed(face, faces, subject, attribution, pending, recent_competitor
             introduction_source and attribution.track_id is not None and
             attribution.reason in {'session_track', 'acoustic_match', 'self_introduction'})
         return bool(face.get('sole_face_throughout') and only and
-            face.get('box',[0,0,0,0])[2]*face.get('box',[0,0,0,0])[3]>=.025 and
+            (settled_view or face.get('box',[0,0,0,0])[2]*face.get('box',[0,0,0,0])[3]>=.025) and
             source_allowed and not recent_competitor)
     # A targeted delivered question or a uniquely presented face permits an introducer to answer.
     if pending and pending.get('face_track_id')==face['track_id']: return True

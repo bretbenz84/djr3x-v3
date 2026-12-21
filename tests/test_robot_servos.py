@@ -83,7 +83,7 @@ class RobotServoTests(unittest.TestCase):
         self.assertNotIn(3, self.robot.owner.held_channels)   # The hold is gone: talking motion may open it.
         self.robot.owner.state = 'active'
 
-    def test_microphone_hold_expires_and_capture_completion_releases_it(self):
+    def test_microphone_hold_covers_consecutive_captures_until_expiry(self):
         self.robot.start()
         ready,expires=self.robot.owner.microphone_hold
         self.assertEqual(self.port.pose[7],5984)
@@ -92,7 +92,9 @@ class RobotServoTests(unittest.TestCase):
         self.assertFalse(self.robot.owner.microphone_held_during(expires-1,expires+.01))
         capture=Capture('c','s',b'',ready,ready+1,ready+1)
         self.assertTrue(self.robot.capture_held(capture))
-        self.assertFalse(self.robot.owner.microphone_held_during(ready,ready+1))
+        self.assertFalse(self.robot.capture_held(replace(capture, motion_risk=True)))
+        self.assertTrue(self.robot.capture_held(replace(capture, started_at=ready+2, ended_at=ready+4)))
+        self.assertFalse(self.robot.capture_held(replace(capture, ended_at=expires+.1)))
 
     def test_talking_keeps_the_hold_and_an_array_arm_move_makes_a_new_lease_wait_for_settling(self):
         self.robot.start()

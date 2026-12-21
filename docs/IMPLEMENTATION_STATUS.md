@@ -6,6 +6,31 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Speaker, listener and introductions — December 20
+
+In the evening group run 64 of 73 trusted turns had no speaker name.
+The model now gets a reminder on unidentified turns and no list of weak
+profile scores. Accepted connections to someone just named are highlighted
+for the speaker or memory audience. A noisy clip can point back to an
+unnamed track for conversation only. Two recent participants block
+single-person carry and unresolved guesses about whose fact to save.
+Ambiguous introductions no longer put a name hint on the face.
+
+Only two of 188 captures passed the robot microphone hold check. Quiet
+captures now share the same bounded hold. A spoken introduction can request
+a slow approach to a small, centered, unfamiliar face when the path is clear.
+Rex finishes the announcement first, aims to stop at 1.2 m and stops if the
+track is lost. The visor opens and the head dips up to 6° for a fresh view
+after 250 ms of settling. One compatible clear portrait can satisfy the
+self-introduction size check. The voice and competing-person checks still apply.
+
+In an open-loop replay of 46 human reply starts, the group rule reduced
+unidentified replies aimed at a visible face from 24 to 8. It held 15 and
+used a bearing for one. The old log lacks a group flag, so replay uses
+recent introductions and named voices. This measures decisions only.
+Synthetic checks cover the announcement, approach, loss of target, pose,
+sample checks and memory handling. Live acceptance remains open.
+
 ## Replies in a group — December 20
 
 The two latest sessions showed 15 and 49 unheard cancellations for newer speech.

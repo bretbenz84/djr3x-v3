@@ -257,8 +257,11 @@ priority. No new movement lane runs. See [live checks](INITIAL_TEST_PROGRAM.md#s
 ## Camera and microphone agreement — December 12
 
 The early voice reflex and the reply use the [same visual selection rule](../src/r3x/gaze.py).
-A single fresh face guides the head even if sound appears to come from
-the opposite direction. In a group an observed bearing must be within
+December 20 update. With recent company, a lone face more than 25° from a
+forward voice can be a listener. The head can aim at the sound instead.
+Without a usable forward bearing a group reply holds its aim unless the
+target is recognized. A reply to a known speaker excludes faces matched to
+other people. With multiple faces an observed bearing must be within
 25° of the nearest face and at least 10° closer to it than to the next.
 A distant or tied bearing leaves the neck where it is. An attributed
 speaker or game player visible at reply time takes precedence.
@@ -280,7 +283,7 @@ a scheduled social glance. For a face displaced vertically by at least
 
 Talking motion checks for a fresh face at the start of each motion cycle.
 A matching face can update pitch and neck together. With no identified
-target, a single fresh face can supply both even when the mic disagrees. A later cycle without usable evidence retains its previous aim.
+target and no group evidence, a single fresh face can supply both even when the mic disagrees. A later cycle without usable evidence retains its previous aim.
 This does not interrupt a cycle in progress.
 
 The [servo negotiator](SERVO_INTEGRATION.md#december-12-negotiating-servo-conflicts)

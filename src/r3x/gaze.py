@@ -1,8 +1,8 @@
 """Where the head points while Rex replies: the addressee, not a separate authority.
 
 Both the early voice turn and talking motion use visual targets for aim only.
-A microphone bearing can select a visible face. Only an empty view lets it
-aim the head directly.
+A microphone bearing can select a visible face or aim away from a bystander
+in a group. Without a clear target, hold the current gaze.
 """
 from dataclasses import dataclass
 
@@ -86,7 +86,7 @@ class ReplyChoice:
     source: str
 
 
-def reply_choice(faces, neck_deg, speaker_id=None, speaker_direction=None) -> ReplyChoice:
+def reply_choice(faces, neck_deg, speaker_id=None, speaker_direction=None, *, group=False) -> ReplyChoice:
     """The neck pulse and the face it came from, or the current bearing held, with the reason."""
     face = next((f for f in faces if speaker_id and f.get('identity') == speaker_id), None)
     source = ('speaker_track' if face.get('identity_carried') else 'speaker_face') if face is not None else None
@@ -94,6 +94,15 @@ def reply_choice(faces, neck_deg, speaker_id=None, speaker_direction=None) -> Re
                and speaker_direction.get('status') == 'observed' else None)
     if bearing is not None:
         bearing = float(bearing)
+    if face is None and faces and (group or speaker_id):
+        # Do not follow a known bystander when the talker is off camera.
+        if speaker_id:
+            faces = [f for f in faces if not f.get('identity')]
+        if group and (bearing is None or abs(bearing) > 90):
+            return ReplyChoice(neck_pulse(neck_deg), None, 'held_group')
+        if len(faces) == 1 and bearing is not None and abs(bearing) <= 90 and (
+                abs(image_bearing(faces[0]['box'], neck_deg) - bearing) > 25):
+            faces = []
     if face is None and faces:
         if len(faces) > 1 and speaker_direction and speaker_direction.get('status') == 'ambiguous':
             return ReplyChoice(neck_pulse(neck_deg), None, 'held_ambiguous_voice')
@@ -143,6 +152,7 @@ class ReplyFocus:
     question: bool
     person: str | None
     track: str | None
+    group: bool = False
 
     def active(self, now):
         return 0 <= now - self.at < (8. if self.question else 2.5)
@@ -154,6 +164,8 @@ class ReplyFocus:
             faces = [f for f in faces if f.get('track_id') == self.track]
         elif self.person:
             faces = [f for f in faces if f.get('identity') == self.person]
+        elif self.group:
+            return None  # Keep the reply aim. A listener can be the only face in view.
         return aim_at(faces[0], neck_deg) if len(faces) == 1 else None
 
 
@@ -204,6 +216,8 @@ class FaceTurns:
                 else:
                     aim = self._look(talker, now, neck_deg)
                 return {**aim, 'engaged': True} if focus == recent else aim
+            if recent and all(f.get('identity') for f in faces):
+                return None
         if len(faces) == 1:
             self.current = None
             return aim_at(faces[0], neck_deg)

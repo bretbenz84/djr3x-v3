@@ -252,6 +252,25 @@ class SpeakerTracker:
             return None, matched.reason
         return matched[1], "acoustic_match" if matched[1] else "no_clear_profile_match"
 
+    def anonymous_match(self, observation, at):
+        """Read-only continuity for a noisy turn. Never a track assignment or a name."""
+        p = self.policy
+        if (not observation.embedding or observation.voiced_seconds < p.min_new_track_seconds
+                or not observation.windows or (observation.consistency or 0) < p.track_threshold):
+            return None
+        refs = {k:t.references for k,t in self.tracks.items()
+                if 0 <= at-t.last_at <= p.track_expiry_seconds and t.references}
+        best = None
+        for vector in (observation.embedding, *(w[2] for w in observation.windows)):
+            ranked = self.rank(vector, refs)
+            if (not ranked or ranked[0][1] < p.track_threshold + MOTION_THRESHOLD_BONUS or
+                    len(ranked)>1 and ranked[0][1]-ranked[1][1] < p.continuity_margin):
+                return None
+            if best and best != ranked[0][0]:
+                return None
+            best = ranked[0][0]
+        return best if best and not self.tracks[best].person_id else None
+
     def observe(self, observation: VoiceObservation, at: float, profiles: dict,
                 trusted: bool = True, echo: bool = False, truncated: bool = False) -> Attribution:
         p = self.policy
