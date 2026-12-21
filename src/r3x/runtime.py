@@ -144,6 +144,8 @@ class VoiceRuntime:
         self.observations,self.scene_observer = observations,scene_observer
         self.robot = robot
         self.drive = drive
+        if getattr(robot, 'dance', None) is not None:
+            robot.dance.drive = drive
         self._initiative_gate = None
         self.speech_confirmed = False   # The forming capture has lasted like speech, or began in stillness.
         self.sentry = None   # sentry_guard.SentryGuard: while it is on, what Rex hears goes to it first.
@@ -1285,7 +1287,8 @@ class VoiceRuntime:
                     self.robot.before_frame(capturing=capturing or conversation_busy, calm=working, allow_idle=(
                         not capturing and not self.guarding()   # Sentry mode: the arms stop moving completely.
                         # Only while the wheels turn: the second after a drive is not a reason to sit still.
-                        and not (self.drive is not None and self.drive.moving.is_set())
+                        and not (self.drive is not None and self.drive.moving.is_set()
+                                 and not getattr(self.drive, 'dancing', False))
                         and self.trace.clock()-self.audio_seen_at<=.5))
                 now = self.trace.clock()
                 if now>=next_visual:

@@ -1685,7 +1685,14 @@ microphone arm still, held or obstacle-kept arms left out), and the eyes, mouth 
 every bar. A person speaking, a line of his or a person's pose pauses it; "stop" or `stop_dancing` ends it
 ("stop dancing" during a song lasts for that song). The tempo is the song's BPM from the Music app (now read
 with each song) when the library has one, else a typical tempo for its genre: **nothing listens for the
-beat**, so he keeps the song's pace, not its downbeat. His own goals cannot start a dance. Never the wheels.
+beat**, so he keeps the song's pace, not its downbeat. His own goals cannot start a dance.
+
+December 21 update. A requested `dance` can open with a 55° left turn and a matching right turn at
+36°/s, wiggling fingers 15 and 17 in the drive stance. Music alone and `arm_dance` keep the wheels still.
+The drive owner checks for unplugged power and room before and during each turn. It never backs up
+or takes a detour for a dance. Six simulated checks cover turns, hand channels, power, obstacles, music
+and stopping. Physical clearance, finger timing, return heading and voice interruption await a floor test.
+
 `finger_wiggle` is a one-shot gesture of the hand joints only (fingers 15 and 17, wrists 5, 14 and 16).
 11 synthetic checks on the fake board. Paid probe on OpenAI the same day (Claude credit was out): dance, stop_dancing, finger_wiggle and arm_dance each chosen for their requests, 5 of 5, then 4 of 4 after the description's sample opener (said word for word twice) was removed. Not yet on Claude, the robot, or over a song.
 

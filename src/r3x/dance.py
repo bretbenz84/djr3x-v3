@@ -11,8 +11,9 @@ typical tempo for its genre; nothing listens for the beat, so the moves keep the
 downbeat. A dance asked for without music keeps DEFAULT_BPM.
 
 Held channels (a person's pose, an arm kept clear of an obstacle, a hand holding something) are left
-out of every phrase. Dancing never moves the wheels.
+out of every phrase. Only an explicit dance request can add one guarded pair of turns.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass
 import math
 import random
@@ -20,7 +21,8 @@ import threading
 
 from .contracts import Cancellation
 from .servo_poses import (DANCE_POKER, DANCE_THROTTLE, FLAIR_ARM, HEAD, HEAD_PAIR, HEAD_LIFT_NORMAL, LIMITS,
-                          NECK_CENTER, NECK_PER_DEG, POKER, THROTTLE, Beat, _poker_stages, eased_beat,
+                          NECK_CENTER, NECK_PER_DEG, POKER, THROTTLE, WIGGLE_FINGERS, WIGGLE_SECONDS, Beat,
+                          _poker_stages, eased_beat,
                           head_pose, head_pulses, throttle_clear, throttle_route, validate_pose)
 
 DANCE_SECONDS = 30.          # Asked to dance with no music (owner, November 25).
@@ -62,6 +64,7 @@ class DancePhrase:
     beats: int = DANCE_PHRASE_BEATS
     seed: int = 0
     home: tuple[tuple[int, int], ...] = ()   # The last phrase ends each arm here (where the dance began).
+    fingers_only: bool = False
 
 
 def _every(part, beat):
@@ -74,6 +77,17 @@ def dance_lanes(current, phrase: DancePhrase, held=frozenset()):
     for the last phrase, at its home pose)."""
     rng = random.Random(phrase.seed)
     beat, beats, held = phrase.beat_seconds, phrase.beats, set(held)
+    if phrase.fingers_only:
+        # Keep the drive stance. Only the two finger channels alternate, then return.
+        at, lane = dict(current), []
+        free = WIGGLE_FINGERS.keys() - held
+        if not free:
+            return ()
+        for i in range(beats + 1):
+            aim = tuple((ch, current[ch] if i == beats else WIGGLE_FINGERS[ch][i % 2]) for ch in sorted(free))
+            lane.append(eased_beat(at, aim, beat))
+            at.update(aim)
+        return (tuple(lane),)
     home = dict(phrase.home)
     style = rng.choice(('bob', 'bob_sway', 'sway_lift'))
     lanes = []
@@ -164,6 +178,8 @@ class Dance:
         self._lock = threading.Lock()
         self._thread = None
         self._cancel = None
+        self.drive = None
+        self._turn_pending = False
         self._index = 0
         self._until = None         # A requested dance ends then; None: no requested dance.
         self._music = None         # Seconds per beat while a song is heard; None: no song.
@@ -185,6 +201,7 @@ class Dance:
             now = self.owner.clock()
             was = self.wanted(now)
             self._until = now + seconds
+            self._turn_pending = True
             self._off_song = None
             if not was:
                 self._began(now)
@@ -276,6 +293,28 @@ class Dance:
             self._phrase(now)
             return True
 
+    @contextmanager
+    def turning_hands(self, cancel):
+        """The drive owner has parked the arms. Finish before it releases them."""
+        from .servos import ServoRequest
+        phrase = DancePhrase(WIGGLE_SECONDS, 4, fingers_only=True)
+        request = ServoRequest(f'dance-hands:{self._index}', self.owner.version, 'dance',
+                               self.owner.clock() + 2., dance=phrase)
+        hands = Cancellation(guard=lambda: not cancel.event.is_set())
+        def wiggle():
+            result = self.owner.execute(request, hands)
+            if result.status in ('failed', 'rejected'):
+                self._emit('dance_hands', status=result.status, reason=result.reason)
+        worker = threading.Thread(target=wiggle, name='r3x-dance-hands', daemon=True)
+        worker.start()
+        try:
+            yield
+        finally:
+            if not cancel.event.is_set():
+                worker.join(.3)
+            hands.event.set()
+            worker.join()
+
     def _phrase(self, now):
         from .servos import ServoRequest
         beat = self._music if self._music is not None and not self._dance_off() else 60. / DEFAULT_BPM
@@ -289,7 +328,20 @@ class Dance:
         request = ServoRequest(f'dance:{self._index}', self.owner.version, 'dance', now + 60., dance=phrase)
         token = self._cancel = Cancellation()
         self._bar_lights()
+        # Never defer a refused turn until later in the song.
+        deadline = self._until
+        turn = self._turn_pending and deadline is not None and deadline - now >= 10. and self.drive is not None
+        self._turn_pending = False
         def run():
+            if turn and self.drive.dance_ready():
+                from .drive import DrivePlan, DriveStep
+                token.guard = lambda: self.owner.clock() < deadline
+                steps = tuple(DriveStep('turn', degrees=d, pace='easy') for d in (55., -55.))
+                plan = DrivePlan(request.request_id, steps, 'self_initiated', 'dance in place', {},
+                                 self.drive.clock() + 2., turn_in_place_only=True, dance=True)
+                receipt = self.drive.execute(plan, token)
+                self._emit('dance_turn', status=receipt.status, reason=receipt.reason)
+                return
             result = self.owner.execute(request, token)
             if result.status in ('failed', 'rejected') and self.trace:
                 self.trace.emit('dance_phrase', status=result.status, reason=result.reason)

@@ -230,3 +230,114 @@ class DanceSessionTests(DanceRobot):
         self.assertTrue(self.robot.dance.state()['dancing'])
         session.cancel('explicit_stop')
         self.assertFalse(self.robot.dance.wanted())
+
+class WheeledDanceTests(DanceRobot):
+    def setUp(self):
+        super().setUp()
+        from tests.test_drive import base_setup, settle
+        _, self.base, self.drive, _ = base_setup(self)
+        self.base.tof.update(rl_radial=2000, rr_radial=2000)
+        self.base.rear_grid = [2000] * 64
+        self.robot.arm_guard = True
+        self.drive.servos = self.robot
+        self.robot.dance.drive = self.drive
+        self.drive.start()
+        self.addCleanup(self.drive.close)
+        settle()
+        self.assertTrue(self.drive.dance_ready())
+
+    def phrase(self):
+        self.robot.before_frame(allow_idle=True)
+        self.robot.dance._thread.join(5.)
+        self.assertFalse(self.robot.dance._thread.is_alive())
+
+    def turns(self):
+        return [c for c in self.base.commands if c['cmd'] in ('turn', 'move', 'drive')]
+
+    def test_unplugged_dance_turns_both_ways_with_fingers_only_in_the_drive_stance(self):
+        fingers = []
+        execute = self.robot.owner.execute
+        def record(request, cancel):
+            start = len(self.port.packets)
+            result = execute(request, cancel)
+            if request.kind == 'dance' and self.drive.moving.is_set():
+                fingers.extend(sent(self.port, start))
+            return result
+        self.robot.owner.execute = record
+        self.robot.execute_pose('dance', Cancellation(), 'd')
+        self.phrase()
+        turns = self.turns()
+        self.assertEqual([c['cmd'] for c in turns], ['turn', 'turn'])
+        self.assertGreater(turns[0]['deg'], 0)
+        self.assertEqual(turns[0]['deg'], -turns[1]['deg'])
+        self.assertEqual(turns[0]['rate'], 36.)
+        self.assertEqual({ch for ch, _ in fingers}, {15, 17})
+        for finger in (15, 17):
+            self.assertGreaterEqual(len({v for ch, v in fingers if ch == finger}), 2)
+        self.assertFalse(self.drive.moving.is_set())
+        self.assertFalse(self.drive.dancing)
+        start = len(self.port.packets)
+        self.phrase()
+        self.assertTrue(any(ch in HEAD for ch, _ in sent(self.port, start)))
+        self.assertEqual(self.turns(), turns)
+
+    def test_charge_unknown_power_and_close_obstacles_leave_the_upper_body_dancing(self):
+        from tests.test_drive import settle
+        for charging, mv, side in ((True, 12800, 1500), (False, -1, 1500), (False, 14000, 1500), (False, 12800, 200)):
+            self.base.charging, self.base.batt_mv, self.base.tof['lb'] = charging, mv, side
+            settle()
+            start = len(self.port.packets)
+            self.robot.execute_pose('dance', Cancellation(), 'd')
+            self.phrase()
+            self.assertTrue(sent(self.port, start))
+            self.assertEqual(self.turns(), [])
+
+    def test_music_alone_never_drives(self):
+        self.robot.dance.music(True, .5, 'song')
+        self.phrase()
+        self.assertEqual(self.turns(), [])
+
+    def test_charger_connected_mid_turn_stops_without_a_return_or_escape_move(self):
+        handle = self.base.handle
+        def plug_in(command):
+            handle(command)
+            if command['cmd'] == 'turn':
+                self.base.charging = True
+        self.base.handle = plug_in
+        self.robot.execute_pose('dance', Cancellation(), 'd')
+        self.phrase()
+        self.assertEqual([c['cmd'] for c in self.turns()], ['turn'])
+        self.assertEqual(self.drive.history[-1]['steps_run'], ['turn:blocked'])
+        self.assertIsNone(self.base.pending)
+
+    def test_obstacle_appearing_mid_turn_stops_the_pair(self):
+        handle = self.base.handle
+        def obstacle(command):
+            handle(command)
+            if command['cmd'] == 'turn':
+                self.base.tof['rf'] = 150
+        self.base.handle = obstacle
+        self.robot.execute_pose('dance', Cancellation(), 'd')
+        self.phrase()
+        self.assertEqual(self.drive.history[-1]['steps_run'], ['turn:blocked'])
+        self.assertIsNone(self.base.pending)
+        self.assertEqual(len(self.turns()), 1)
+
+    def test_stop_dancing_interrupts_the_turn(self):
+        from threading import Event
+        rolling = Event()
+        wait = self.drive.wait
+        def tick(seconds):
+            if self.base.pending:
+                rolling.set()
+                self.robot.dance._cancel.event.wait(.5)
+            wait(seconds)
+        self.drive.wait = tick
+        self.robot.execute_pose('dance', Cancellation(), 'd')
+        self.robot.before_frame(allow_idle=True)
+        self.assertTrue(rolling.wait(3.))
+        self.robot.execute_pose('stop_dancing', Cancellation(), 'stop')
+        self.assertFalse(self.drive.moving.is_set())
+        self.assertIsNone(self.base.pending)
+        self.assertEqual(len(self.turns()), 1)
+        self.assertFalse(self.robot.dance.state()['dancing'])

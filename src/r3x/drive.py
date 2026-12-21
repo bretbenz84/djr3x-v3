@@ -6,6 +6,7 @@ firmware keeps its reflex stop, watchdog and drive deadman. Receipts report
 controller outcomes, odometry and IMU heading; never visual confirmation.
 """
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 import math
 import threading
@@ -14,13 +15,13 @@ from uuid import uuid4
 
 from .adapters.esp32 import DriveLink, RadarLink, open_serial
 from .contracts import Cancellation, Cancelled, ProviderFailure
-from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, camera_arm_hazards, proximity_arms, stationary_arm_blocks,
+from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, RING, camera_arm_hazards, proximity_arms, stationary_arm_blocks,
                           ExtensionGrid, extension_hazards, POKER_KEEP_CLEAR_M, THROTTLE_EXTEND_CLEAR_M,
                           allowed_turn, arm_readings, arms_blocked, beside_gap, body_room,
                           camera_points, clearance, corner_gaps, corner_points, corner_steer, describe_bearing, face_range,
                           front_room, front_surface, image_bearing, move_allowance, out_of_view, radar_bodies,
                           seen_points, steer, wall_angle, wrap, AXLE_AFT, BODY_HALF_WIDTH, CORNER_SLOW_M, FRONT_MARGIN, NECK_TRAVEL_DEG,
-                          MIN_TURN, PATH_MARGIN, PERSON_MARGIN, RING_RADIUS, SCRAPE_M, STEER_MAX, SURFACE_HOLD_M, WALL_HOLD_M)
+                          MIN_TURN, PATH_MARGIN, PERSON_MARGIN, RING_RADIUS, SWING_MARGIN, SCRAPE_M, STEER_MAX, SURFACE_HOLD_M, WALL_HOLD_M)
 from .field_guide import GUIDE
 from .local_map import LocalMap
 from .providers import Capability
@@ -520,6 +521,7 @@ class DrivePlan:
     look_after: str | None = None
     allow_new_arrivals: bool = False
     turn_in_place_only: bool = False  # No banking or backing up to make room for a turn.
+    dance: bool = False  # Internal choreography only. Requires unplugged power even for turns.
 
 
 @dataclass
@@ -800,6 +802,7 @@ class DriveBase:
         self._reflex = reflex
         self.state = 'new'
         self.moving = threading.Event()
+        self.dancing = False
         # The plan (request id) whose wheels were last commanded; moving is set from a plan's start,
         # before the arms tuck. A line meant for rolling waits for its plan here (owner, October 24).
         self.rolled = None
@@ -1182,6 +1185,19 @@ class DriveBase:
     def on_charger(telemetry):
         """The controller's charger latch, or the pack at full-charge voltage."""
         return bool(telemetry.get('charging')) or (telemetry.get('batt_mv') or 0) >= CHARGER_MV
+
+    def dance_ready(self):
+        """Optional movement needs positive power and clearance evidence all around."""
+        if (self.servos is None or self.servos.owner.grip_channels or self.servos.owner.operator
+                or not self.availability()[0]):
+            return False
+        t = self.link.snapshot()[0] or {}
+        tof = t.get('tof_mm') or {}
+        # Maximum ring-centre displacement about the rear axle plus tucked arm reach and margin.
+        room_mm = 1000 * (2 * AXLE_AFT + max(r for _, _, r in ARMS_TUCKED) - RING_RADIUS + SWING_MARGIN)
+        return (t.get('charging') is False and 0 < (t.get('batt_mv') or 0) < CHARGER_MV
+                and all((tof.get(key) or 0) > room_mm for key, _ in RING)
+                and not self._near_arms(self.clock(), turning=True))
 
     def charger_turns(self, now=None):
         """{'turned_deg', 'limit_deg'} while on the charger (only turning in place), else None. The firmware
@@ -1707,6 +1723,8 @@ class DriveBase:
         telemetry = self._telemetry()
         row = {'action': 'turn', 'requested_deg': round(degrees, 1)}
         on_charger = self.on_charger(telemetry)
+        if plan.dance and (on_charger or not self.dance_ready()):
+            return self._refused_turn(row, 'dance_space_or_power')
         if on_charger:
             # On the charger (owner, December 6): a turn in place only, no bank or back-up, and within
             # the cord's limit, going the other way round when that reaches the same heading.
@@ -1748,6 +1766,8 @@ class DriveBase:
             allowed, note = allowed_turn(degrees, telemetry, self._arms(), remembered)
             if not allowed:
                 return self._refused_turn(row, note)
+        if plan.dance and (allowed != degrees or self._throttle_out or not self.dance_ready()):
+            return self._refused_turn(row, 'dance_space_or_power')
         before, before_odom = self._heading(telemetry), self._odom_heading(telemetry)
         space = self.space()
         rate = round(TURN_RATE * self._pace, 1)
@@ -1756,6 +1776,8 @@ class DriveBase:
             command = math.copysign(abs(allowed) - rate * TURN_COAST_S, allowed)
         progress = [before, self.clock()]
         def stalled():
+            if plan.dance and not self.dance_ready():
+                return 'dance_space_or_power'
             heading = self._heading(self.link.snapshot()[0] or {})
             if heading is None or progress[0] is None:
                 return None
@@ -1769,8 +1791,9 @@ class DriveBase:
                     return 'turn_arrived'
                 return 'turn_stalled'
             return None
-        status, reason, _ = self._finite({'cmd': 'turn', 'deg': round(command, 1), 'rate': rate},
-                                         max(8., abs(allowed)/rate + 8.), cancel, guard=stalled)
+        with self.servos.dance.turning_hands(cancel) if plan.dance else nullcontext():
+            status, reason, _ = self._finite({'cmd': 'turn', 'deg': round(command, 1), 'rate': rate},
+                                             max(8., abs(allowed)/rate + 8.), cancel, guard=stalled)
         row.update(commanded_deg=round(allowed, 1), status=status, reason=note if status == 'completed' else reason)
         if on_charger and status == 'blocked':
             row['reason'] = 'cord_limit'   # The firmware stops a charger turn at the cord's limit.
@@ -4213,6 +4236,7 @@ class DriveBase:
                 receipt.status, receipt.reason = 'refused', reason or 'StaleDrivePlan'
                 return receipt
             self._plan_id = plan.request_id
+            self.dancing = plan.dance
             self.moving.set()
             self._notify(plan)
             self._vision_calls = 0   # The last sought thing persists across plans ("keep going").
@@ -4361,6 +4385,7 @@ class DriveBase:
                 self.servos.finish_base_motion(look_pending=bool(plan.look_after), keep_parked=keep)
             self.motion_until = self.clock() + 1.
             self.moving.clear()
+            self.dancing = False
             self._notify(plan)
             receipt.finished_at = self.clock()
             if plan.origin == 'requested':

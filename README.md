@@ -144,8 +144,10 @@ running.
   gets a grand entrance when they arrive. "Stop that bit" turns it off.
 - **Music.** Ask for a song, album, artist, genre or playlist. He introduces it like a DJ and plays it
   from the Mac's Apple Music library. Say "Hey Rex" to pause it. While a song plays he dances to it.
-- **Dancing.** "Dance for us" and he dances for 30 seconds, head, arms and lights. "Stop" or "stop dancing"
-  ends it. "Wiggle your fingers" moves both hands together. Ask for different tempos
+- **Dancing.** "Dance for us" and he dances for 30 seconds, head, arms and lights.
+  When unplugged with room all around, he starts with a turn in place and back while wiggling
+  his fingers. Music alone keeps the wheels still. "Stop" or "stop dancing" ends it.
+  "Wiggle your fingers" moves both hands together. Ask for different tempos
   and one hand wiggles twice as fast. You can specify the hero or throttle hand.
 - He can tell when someone smiles at his jokes, and reacts accordingly.
 
