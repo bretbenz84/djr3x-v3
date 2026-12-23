@@ -70,7 +70,7 @@ class Settings:
     # turns it on; reflection_monthly_usd is the most it may spend in a calendar month.
     reflection_enabled: bool = False
     reflection_monthly_usd: float = 2.5
-    proactive_lull_seconds: float = 5.0
+    proactive_lull_seconds: float = 3.0
     scene_observations_enabled: bool = True
     object_memory_enabled: bool = False
     place_recognition_enabled: bool = False  # Camera room recognition (local MobileCLIP-S2); needs the camera and model.

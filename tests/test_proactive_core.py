@@ -358,7 +358,7 @@ class InitiativeCoreTests(MemoryFixture):
         self.assertEqual(self.state.initiative.outcomes[-1]['response'],'not_applicable')
 
     def test_lull_setting_validates_and_is_consumed(self):
-        self.assertEqual(Settings().proactive_lull_seconds,5)
+        self.assertEqual(Settings().proactive_lull_seconds,3)
         for invalid in (True,0,float('nan'),121):
             with self.assertRaises(ValueError):Settings(proactive_lull_seconds=invalid)
         self.setup_core();self.runtime.lull_seconds=10;self.turn()

@@ -203,6 +203,7 @@ def run_case(name, folder, key, minutes, models, label, asker):
                 session.ranked_laugh = lambda rank: None
                 session.tastes_enabled = True
                 runtime = SyntheticRuntime(None, None, None, session, trace, scene_observer=scene)
+                runtime.lull_seconds = settings.proactive_lull_seconds   # As app.py does; the class default is 8.
                 smile = {'until': 0., 'id': None, 'since': 0.}
 
                 def faces(now):

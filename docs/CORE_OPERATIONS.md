@@ -442,7 +442,7 @@ request on standard service. GPT-6 Luna handles direct replies and arrival greet
 on the configured reply tier. Lull execution still starts when due and yields to speech.
 Check cost, timing and relevance in a live run. Claude routing is unchanged.
 
-`proactive_lull_seconds` is the lull floor (default 5.0, valid 3–120). Private
+`proactive_lull_seconds` is the lull floor (default 3.0, valid 3–120). Private
 preparation begins after two quiet seconds without consuming a speech opportunity;
 output waits for the lull floor and step delay. No camera, visible person or new
 observation is required. Planning can overlap the lull; model/TTS latency still applies. Feeds and camera inputs

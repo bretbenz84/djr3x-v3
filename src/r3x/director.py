@@ -27,14 +27,17 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS move_outcomes(
     PRIMARY KEY(person_id, move));"""
 
 # Seconds of quiet before his next line, by how many of his own lines in a row nobody has answered. Company
-# that wants to talk gets a lively Rex; company that lets him go by gets someone pottering about nearby.
-PATIENCE = ((8., 14.), (17., 27.), (30., 46.), (48., 80.))
-ACT_AGAIN = (9., 16.)          # After a wordless act of his own, or an idea he let go.
+# that wants to talk gets a lively Rex; company that lets him go by gets someone pottering about nearby. The first
+# was 8-14 s, heard after about 15: "a long time for silence". "Faster at first then slower" (owner, December 23).
+PATIENCE = ((3.5, 6.), (7., 11.), (13., 20.), (24., 36.), (40., 60.))
+ACT_AGAIN = (5., 9.)           # After a wordless act of his own, or an idea he let go.
 JOKE_LANDS_WITHIN = 5.5        # A joke with no laugh, smile or word by now is dead (the laugh window is 4.4 s).
 DUD_REST = 100.                # Seconds before he owns up to another dead joke; between them he only winces.
 ANSWERED_WITHIN = 14.          # Words this soon after a line of his count as a response to it.
 IGNORED_LINES = 2              # Unanswered lines in a row that count as being ignored (owner, October 17).
-CUE_FROM = 15.                 # A wait at least this long shows on him partway through.
+CUE_FROM = 12.                 # A wait at least this long shows on him partway through...
+CUE_AGAIN = (10., 16.)         # ...and again this often, so a long quiet is never a switched-off Rex.
+THINKING = 2.5                 # Their move in a game: people think before they answer.
 FRET_REST = 90.                # Seconds before he fidgets with boredom again; other feelings may still show.
 HALF_LIFE = {'curiosity': 150., 'mischief': 120., 'affection': 240., 'embarrassment': 60.}
 
@@ -215,9 +218,9 @@ class Director:
             self.settled.append((owed['person'], owed['move'], int(answered), int(laughed)))
 
     # When -----------------------------------------------------------------------
-    def _draw(self, now, *, company=False, uncertain=False, question=False):
+    def _draw(self, now, *, company=False, uncertain=False, question=False, playing=False):
         low, high = PATIENCE[min(self.present.unanswered, len(PATIENCE) - 1)]
-        scale = ((1.5 if company else 1.) * (1.8 if uncertain else 1.) * (1.6 if question else 1.)
+        scale = ((1.5 if company else 1.) * (1.8 if uncertain else 1.) * (THINKING if playing else 1.6 if question else 1.)
                  * (1. - .3 * self.level('mischief', now)) * (1. + .3 * self.level('embarrassment', now)))
         self.wait = self.rng.uniform(low, high) * scale
         self.cue_at = self.wait * self.rng.uniform(.45, .65) if self.wait >= CUE_FROM else None
@@ -234,12 +237,16 @@ class Director:
             if now - self.dud_at >= DUD_REST and not self.owned_up:
                 return 'dud'
             self.joke = None
+            self.wait, self.cue_at = quiet + self.rng.uniform(*PATIENCE[0]), None
             return 'wince'
+        if self.joke:
+            return None        # Give it its moment before he moves on.
         if self.wait is None:
             self._draw(now, **scene)
         self.boredom = min(1., quiet / max(self.wait, 1.)) if self.wait else 0.
         if self.cue_at is not None and quiet >= self.cue_at:
-            self.cue_at = None
+            again = quiet + self.rng.uniform(*CUE_AGAIN)
+            self.cue_at = again if again < self.wait - 3. else None
             return 'cue'
         return 'act' if quiet >= self.wait else None
 
@@ -280,9 +287,7 @@ class Director:
             tries, answered, laughed = self.outcomes.get(self.speaking_to, {}).get(move.kind, (0, 0, 0))
             weight *= (answered + laughed + 2.) / (tries + 3.) * 1.5
             if ignored >= IGNORED_LINES:
-                weight *= .15 if move.kind in ADDRESSED else 3.
-            elif ignored and move.kind == 'game':
-                weight *= .3
+                weight *= .1 if move.kind in ADDRESSED else 3.
             if done[-1:] == [move.kind]:
                 weight *= .02
             elif move.kind in done[-3:]:

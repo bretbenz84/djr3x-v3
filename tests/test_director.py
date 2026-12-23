@@ -51,12 +51,25 @@ class QuietCompanyTests(unittest.TestCase):
             said = [r for r in rows if r[2] == 'said']
             with self.subTest(seed=seed):
                 self.assertLessEqual(said[0][0], PATIENCE[0][1] + directing.ACT_AGAIN[1] + .3)   # He starts something soon...
-                self.assertTrue(4 <= len(said) <= 11, len(said))              # ...and does not fill the room.
+                self.assertTrue(5 <= len(said) <= 12, len(said))              # ...and does not fill the room.
+                self.assertLess(sum(at > 120 for at, _, _ in said), 6)         # Lively first, then he cools down.
                 gaps = [b[0] - a[0] for a, b in zip(rows, rows[1:])]
-                self.assertLess(max(gaps), 75)                                 # Never switched off, either.
+                self.assertLess(max(gaps), 40)                                 # Never switched off, either.
                 late = [k for at, k, how in said[3:] if k in directing.ADDRESSED]
                 self.assertLess(len(late), 3)                                  # Ignored, he mostly minds his own business.
                 self.assertLessEqual(sum(k in ('dud', 'ignored') for _, k, _ in said), 2)
+
+    def test_he_is_quick_at_first_and_slows_as_lines_go_by(self):
+        waits = []
+        for unanswered in range(6):
+            present = Present(); present.unanswered = unanswered
+            drawn = []
+            for seed in range(60):
+                d = Director(None, present, random.Random(seed)); d.tick(0., 0.); drawn.append(d.wait)
+            waits.append(sum(drawn) / len(drawn))
+        self.assertLess(waits[0], 6)
+        self.assertEqual(waits[:5], sorted(waits[:5]))
+        self.assertGreater(waits[4], 40)
 
     def test_the_same_kind_of_thing_does_not_come_twice_running(self):
         repeats = 0
@@ -87,7 +100,7 @@ class DeadJokeTests(unittest.TestCase):
             landed()
             self.assertNotEqual(self.d.tick(106., 6.), 'dud')
         self.d.said('Dinner is at six.', 200.)                                  # Not a joke: silence is just silence.
-        self.assertIsNone(self.d.tick(206., 6.))
+        self.assertNotIn(self.d.tick(206., 6.), ('dud', 'wince'))
 
     def test_the_next_one_soon_after_only_makes_him_wince(self):
         self.d.said('One.', 100., joke=True); self.d.tick(106., 6.); self.d.dud(106.)
@@ -151,7 +164,7 @@ class MovesTests(memory_tests.MemoryFixture):
         self.assertIsNone(person)
         self.assertFalse([m.kind for m in options if m.private])
 
-    def test_a_game_under_way_is_not_interrupted_and_a_guest_has_none(self):
+    def test_a_game_takes_two(self):
         sam = self.enroll('Sam')
         self.state.present.saw_faces([{'track_id': 'a', 'identity': sam, 'at': 100., 'face_width_px': 90}], 100.)
         args = {'action': 'start', 'game': 'twenty_questions', 'premise': 'an animal', 'secret': 'platypus', 'winner': None}
@@ -159,12 +172,33 @@ class MovesTests(memory_tests.MemoryFixture):
             parlor.apply(conn, args, sam, 'session', 1000.)
             with self.assertRaisesRegex(ValueError, 'GameNeedsSomeoneYouKnow'):
                 parlor.apply(conn, args, None, 'session', 1000.)
-        self.assertEqual({m.kind for m in self.offered()[0]}, {'game', 'musing', 'company'})
+        self.assertEqual({m.kind for m in self.offered()[0]}, {'game', 'company'})
+        self.state.present.unanswered = 1                                      # One nudge, then no more of it.
+        self.assertEqual({m.kind for m in self.offered()[0]}, {'musing', 'company'})
+        self.state.present.unanswered = 2                                      # Set aside: his evening goes on.
+        self.assertTrue({m.kind for m in self.offered()[0]} >= {'take', 'confide'})
+        self.assertNotIn('game', {m.kind for m in self.offered()[0]})
+        self.state.present.unanswered = 0
         self.assertNotIn('platypus', ' '.join(m.direction for m in self.offered()[0]))
         self.assertEqual(parlor.context(self.store, sam, 'session', 1001.)['playing']['secret'], 'platypus')
         with self.store.transaction() as conn:
             parlor.apply(conn, {**args, 'action': 'settle', 'winner': 'them'}, sam, 'session', 1002.)
         self.assertEqual(parlor.context(self.store, sam, 'session', 1003.)['score'], {'you': 0, 'them': 1})
+        dare = next(m for m in self.offered()[0] if m.kind == 'game')
+        self.assertIn('only if they say yes', dare.direction)
+        self.state.present.unanswered = 1                                      # Nobody is answering: no dare either.
+        self.assertNotIn('game', {m.kind for m in self.offered()[0]})
+        own = {'trigger': 'reconsideration', 'people': [], 'faces': [], 'conversation_intent': {'revision': 0},
+               'personal_memory': {'person_id': sam}, 'agency_step': {'kind': 'contribute', 'director': 'game', **dare.marks}}
+        self.assertNotIn('parlor_game', {t['name'] for t in grounded_tools(own)})   # Only a person's words start one.
+
+    def test_a_line_of_his_own_does_not_play_on_alone(self):
+        from r3x.adapters import own_turn
+        parlor_notes = {'playing': {'game': 'twenty_questions', 'secret': 'platypus'}, 'score': {'you': 1, 'them': 0}, 'meaning': 'x'}
+        for move in ('follow_up', None):
+            notes = own_turn.moment({'parlor': parlor_notes}, {'director': move, 'scope': 'audience'})
+            self.assertEqual(notes['parlor'], {'score': {'you': 1, 'them': 0}})
+        self.assertIn('playing', own_turn.moment({'parlor': parlor_notes}, {'director': 'game', 'scope': 'audience'})['parlor'])
 
     def test_a_bet_outlives_the_visit_and_the_opener_is_used_once(self):
         sam = self.enroll('Sam')

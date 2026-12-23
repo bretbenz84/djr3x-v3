@@ -5,7 +5,8 @@ the charger in most runs, so what makes a visit fun has to work parked.
 
 - Games (`rex_games`): a bet, twenty questions, two truths and a lie, or "convince me". The conversation owner
   plays them in ordinary replies; this record holds what talk alone loses: the thing he secretly picked, an
-  open bet that outlives the visit, and the running score. A person's words start and settle a game.
+  open bet that outlives the visit, and the running score. A person's words start and settle a game: he may dare
+  someone who is talking with him, and never plays on alone (owner, December 23).
 - The opener (`rex_openers`): the shutdown review may leave one thing to begin the next visit with, from that
   visit's own exchanges. It is his idea of how to begin, never a fact about anyone, offered to that person
   alone, once, and gone after ten days or when they are forgotten.
@@ -67,6 +68,11 @@ def playing(store, person, session_id):
     return rows[0] if rows else None
 
 
+def on(store, session_id):
+    """A game is under way this visit, with anyone."""
+    return bool(store.rows("SELECT 1 FROM rex_games WHERE session_id=? AND status='open' AND game!='bet' LIMIT 1", (session_id,)))
+
+
 def context(store, person, session_id, wall):
     """What the reply needs to keep a game going with this private audience, or None."""
     if not person:
@@ -114,12 +120,6 @@ def apply(conn, args, person, session_id, wall):
     conn.execute('UPDATE rex_games SET status=?, winner=?, settled_at=? WHERE id=?',
                  ('settled' if action == 'settle' else 'dropped', winner if action == 'settle' else None, wall, row[0]))
     return {'game': game, 'status': 'settled' if action == 'settle' else 'dropped'}
-
-
-def abandon(conn, person, session_id):
-    """A game he opened in a line nobody heard was never offered."""
-    conn.execute("DELETE FROM rex_games WHERE person_id=? AND session_id=? AND status='open' AND created_at=("
-                 'SELECT max(created_at) FROM rex_games WHERE person_id=? AND session_id=?)', (person, session_id, person, session_id))
 
 
 # ------------------------------------------------------------------ the opener

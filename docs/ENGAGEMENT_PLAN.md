@@ -100,7 +100,7 @@ Excludes web search, photo checks and ElevenLabs. The last row assumes about 12,
 
 | Stage | Where | What changed from the plan above |
 | --- | --- | --- |
-| 1 Pace | `director.py` | Kept in code: 8-14 s before his first line, then 17-27, 30-46 and 48-80 s as lines go unanswered. "At least half of a plan speaks" is prompt guidance; the director decides what runs |
+| 1 Pace | `director.py` | Kept in code: 3.5-6 s of quiet before his first line, then 7-11, 13-20, 24-36 and 40-60 s as lines go unanswered (first version: 8-14 s and up, too slow for the owner). "At least half of a plan speaks" is prompt guidance; the director decides what runs |
 | 2 Dead jokes | `director.py`, `session._director_heard` | No laugh, smile or word in 5.5 s: one rueful line, then only a wince for the next 100 s |
 | 3 Director | `director.py`, `moves.py`, `agency.py` | Fifteen kinds of move. A plan is now three to six untimed ideas, one of the things he can pick |
 | 4 Prompt | `own_turn.py`, `hosted.py`, `openai_tools.py`, `field_guide.py` | His own lines about 2,000-7,000 tokens (were 60,000). Replies about 36,000 in simulation (were 54,000-73,000 on the robot), of which about 25,000 are reused. The 20,000 target was not reached: the tools alone are about 20,000 |
@@ -134,6 +134,17 @@ matching run of the old prompt on the same day.
 
 Cost in simulation: $0.028 a reply and $0.011 a line or plan of his own. At December's pace that is about $45-60 a month;
 real visits carry more saved memory than the fictional person. `reply_service_tier = "fast"` doubles the reply part.
+
+### Second round, after the owner's first reaction (December 23)
+
+"Waiting 15 seconds to talk feels like he's not engaging", "it should cool down, faster at first then slower", and "he
+shouldn't play 20 questions by himself". Waits were shortened as above and the lull floor went from 5 to 3 s. His own move is
+now a dare; the game starts when the person agrees, gets one nudge if they go quiet, and is then set aside.
+
+The visits above ran with an 8 s floor the robot does not have (the tool missed the setting), so their timing was slower
+than production. Corrected, one visit each: he acted after 6.0, 12.0, 19.1, 25.8 and 44.4 s of quiet in the silent visit (six lines in
+4 min); alive 7/8/7, company 8/7/8, funny 7/8/8 for quiet/busy/playful, none judged nagging. A busy-person visit the same day,
+still with the 8 s floor, was judged nagging. Model and speech time add about 1.5 s to each wait.
 
 ### Still open
 

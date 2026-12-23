@@ -5,18 +5,18 @@ that person is the only one around, so the words written from it stay with their
 doing: the director picks one (director.py) and the conversation owner writes it or lets it go.
 """
 from . import curiosity, jokes, parlor, preferences, rapport
-from .director import DIRECTIONS, Move
+from .director import DIRECTIONS, IGNORED_LINES, Move
 
 QUESTION = ('You want to know {want}. Ask {name} that one thing, the way it would come up between friends in the same '
             'room, tied to what you already know of them if something fits. End on the question. If their saved facts '
             'already answer it, stay silent.')
 CALLBACK = ('Bring back this moment you two share, with a new twist that lands on right now: "{moment}". One or two '
             'sentences. Do not announce it, retell it or explain it. Put the exact moment in used_material.')
-GAME = ('Start {how} with {name} right now. Do not ask whether they want to: put the first real move on the table in the same '
-        'breath (the bet and its stake, your three statements, the position you defend, or that you have picked something '
-        'and they may ask; keep the secret in secret). It has to work sitting right where you both are.{score}')
-GAME_WAITING = ('It is their move in your game ({premise}). Needle them once about how long they are taking, without '
-                'giving anything away.')
+GAME = ('You want a game with {name}: {how}. Dare them in one short line, as someone who expects to win, and leave it to them. '
+        'It starts only if they say yes, so do not make the first move, pick anything or ask the first question yet. If '
+        'they are tired or busy, stay silent.{score}')
+GAME_WAITING = ('It is their move in your game ({premise}). Needle them once about how long they are taking. Give nothing '
+                'away and take no turn, theirs or yours.')
 BET = 'You two have an open bet: {premise}. Bring it up as someone who expects to win, and find out if there is news.'
 DREAM = ('Something you dreamed has just come back to you: private_dream. Tell it as a dream, in two or three sentences, '
          'with its short detail word for word and nothing added. If it is not shown, stay silent.')
@@ -51,9 +51,11 @@ def offered(state, session_id, now, *, human_turns=0, rng):
         return moves, None
     name = row['name'].split()[0]
     under_way = parlor.playing(store, person, session_id)
-    if under_way:   # Nothing else barges into a game.
-        return [Move('game', GAME_WAITING.format(premise=under_way['premise']), private=True, joke=True),
-                next(m for m in moves if m.kind == 'musing'), next(m for m in moves if m.kind == 'company')], person
+    # A game takes two (owner, December 23): he nudges once, and if that goes by too the game is set aside.
+    if under_way and present.unanswered < IGNORED_LINES:
+        company = [m for m in moves if m.kind == 'company' or m.kind == 'musing' and present.unanswered]
+        return company + ([] if present.unanswered else [
+            Move('game', GAME_WAITING.format(premise=under_way['premise']), private=True)]), person
     if state.dreams.on_his_mind(now):
         moves.append(Move('dream', DREAM, private=True, marks={'dream': True}))
     waiting = parlor.opener(store, person, wall)
@@ -63,10 +65,10 @@ def offered(state, session_id, now, *, human_turns=0, rng):
     kept = parlor.context(store, person, session_id, wall) or {}
     if kept.get('open_bets') and kept['open_bets'][0]['days_ago'] >= 1:
         moves.append(Move('follow_up', BET.format(premise=kept['open_bets'][0]['premise']), private=True, question=True))
-    elif human_turns:
+    elif human_turns and not under_way and not present.unanswered:
         score = kept.get('score')
         moves.append(Move('game', GAME.format(name=name, how=rng.choice(list(parlor.GAMES.values())), score=(
-            f" So far you have won {score['you']} and they have won {score['them']}." if score else '')), private=True, question=True, marks={'opens_game': True}))
+            f" So far you have won {score['you']} and they have won {score['them']}." if score else '')), private=True, question=True))
     unknown = curiosity.still_unknown(store, person, row['name'], (), wall)
     if unknown:
         topic = unknown[0] if unknown[0].get('soon') else rng.choice(unknown[:4])

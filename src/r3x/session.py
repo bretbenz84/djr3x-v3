@@ -1524,7 +1524,7 @@ class Session:
 
     def feel_like(self, now, quiet, company):
         """The director's turn, once nothing pressing is waiting. True when a beat is ready to run now."""
-        from . import director as directing, moves
+        from . import director as directing, moves, parlor
         state = self.state
         director = state.director
         with self._lock:
@@ -1539,7 +1539,9 @@ class Session:
                 director.amused(now)
             said = state.present.last_rex or {}
             decision = director.tick(now, quiet, company=company, uncertain=bool(state.present.empty_views >= 8),
-                                     question=bool(said.get('question') and state.present.speech_at < said['at']))
+                                     question=bool(said.get('question') and state.present.speech_at < said['at']),
+                                     playing=bool(director.wait is None and not state.present.unanswered
+                                                  and parlor.on(state.store, self.session_id)))
             if decision in (None, 'cue', 'wince'):
                 cue = director.cue(now, decision) if decision else None
             else:
@@ -1548,7 +1550,8 @@ class Session:
                 if person and person != director.speaking_to:
                     director.speaking_to = person
                     director.outcomes.setdefault(person, directing.load(state.store, person))
-                if state.agency.idea_waiting(now) and state.agency.subject_present(now):
+                playing = state.present.unanswered < directing.IGNORED_LINES and parlor.on(state.store, self.session_id)
+                if not playing and state.agency.idea_waiting(now) and state.agency.subject_present(now):
                     options.append(directing.Move('aim', ''))
                 move = director.dud(now) if decision == 'dud' else director.choose(options, now)
                 if move is None:
@@ -4903,10 +4906,6 @@ class Session:
                     if not delivery.completed_text and delivery.status != 'interrupted':
                         # A silent move, or an idea he let go: the same quiet goes on.
                         self.state.director.acted(agency_step.get('director') or 'aim', self.quiet_for(self.trace.clock()))
-                    if agency_step.get('opens_game') and not delivery.completed_text and not self.state.frozen:
-                        from . import parlor
-                        with self.state.store.transaction() as conn:
-                            parlor.abandon(conn, agency_step.get('subject_person'), self.session_id)
                 if (agency_step.get('wonder') and delivery.completed_text and delivery.medium == 'audio'
                         and not self.state.frozen):
                     # Only a question actually heard is spent, so the next long quiet gets a different one.

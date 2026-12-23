@@ -71,7 +71,8 @@ implemented. Update status and evidence when implementation actually lands.
 - When Rex does something of his own, and what kind of thing, is the director's (owner ruling, December 23): a few
   feelings kept in code by the second, never a script of timed beats, and never held up by an answer that did not come. The
   conversation owner writes the words. A joke with no response gets a line at his own expense. Someone who sits
-  quiet gets company, neither silence nor chatter. Do not slow or silence him by adding "leave room" wording to his character.
+  quiet gets company, neither silence nor chatter: quick at first (seconds, not fifteen), then slower the longer nobody
+  answers. A game starts only when a person agrees, and he never plays on alone. Do not slow or silence him by adding "leave room" wording to his character.
 - Personal facts retain source turns, speaker attribution, subject, and status.
   An uncertain speaker does not silently become the mentioned person.
 - Ordinary replies retain one primary model generation. Do not add a mandatory

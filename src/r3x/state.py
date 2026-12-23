@@ -1463,15 +1463,6 @@ class CoreState:
                 data=self._accent_line(call.arguments)
                 self.voice_modes.line_at=self.trace.clock()
             elif call.name=='remain_silent': data={'reason':call.arguments['reason']}
-            elif call.name=='parlor_game':
-                # He opens a game himself: his own secret or stake, never a fact about anyone (owner, December 23).
-                step = context.get('agency_step') or {}
-                if not step.get('opens_game') or call.arguments['action'] != 'start' or self.frozen:
-                    raise ValueError('GameNeedsAPersonsWords')
-                from . import parlor
-                with self.store.transaction() as conn:
-                    data = {'text': call.arguments['text'], **parlor.apply(conn, call.arguments, step.get('subject_person'),
-                            self.attention.scene.session_id, self.wall_clock())}
             elif call.name=='jeopardy_setup':
                 # A person asked and his reply was dropped unheard (owed_answer); his own goals never start a game.
                 if not context.get('owed_answer'):raise ValueError('JeopardyNeedsAPersonsWords')

@@ -748,8 +748,6 @@ def grounded_tools(context):
                  'pose': {'set_robot_pose','set_robot_joints'}, 'drive': {'drive_base'},
                  'impression': {'impersonate'}}[context['agency_step']['kind']]
         step = context['agency_step']
-        if step.get('opens_game'):
-            names = {'parlor_game'}   # The offer and its secret are kept together (parlor.py).
         # A spoken idea can always be let go. Holding it for a later opening is a
         # different decision, available once after someone speaks.
         if step['kind'] in {'contribute', 'gesture', 'impression'}:
@@ -846,7 +844,7 @@ def grounded_tools(context):
         # cost a second model call and 4-9 s before he answered. Not offered when it cannot be accepted.
         if (name=='conversation_feedback' and 'speaker' in context and not context.get('trigger')
                 and (not context['speaker'].get('track_id') or context['speaker'].get('reason')=='tentative_continuity')):continue
-        if name=='parlor_game' and (context.get('trigger') and not (context.get('agency_step') or {}).get('opens_game') or not (context.get('personal_memory') or {}).get('person_id')):continue
+        if name=='parlor_game' and (context.get('trigger') or context.get('agency_step') or not (context.get('personal_memory') or {}).get('person_id')):continue
         if name=='tell_joke' and (not context.get('joke_available') or context.get('trigger') or context.get('agency_step')):continue
         if name=='roast' and (context.get('trigger') or context.get('agency_step') or not context.get('roast_available')):continue
         # Offered with the devices Homebridge lists, on a person's turn only (the context has it on no other).

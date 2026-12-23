@@ -62,15 +62,13 @@ MATERIAL = {
 EVERYTHING = ('about_them', 'rapport', 'callbacks', 'rex_opinions', 'experiences', 'observations', 'curiosity', 'memory_opportunities',
               'private_dream', 'hypotheticals', 'parlor', 'callouts', 'place', 'messages')
 # He was sent to do this; "nothing needed saying" is a fair answer only where he had to look or check first.
-MAY_PASS = frozenset({'question', 'follow_up', 'notice', 'aim', 'callback', 'dream'})
+MAY_PASS = frozenset({'question', 'follow_up', 'notice', 'aim', 'callback', 'dream', 'game'})
 KEEP_FIELDS = {'respond_with_intent': ('text', 'used_material', 'asked_about', 'feeling_after'),
                'respond_with_gesture': ('text', 'primitive', 'target', 'intensity', 'timing', 'used_material', 'asked_about', 'feeling_after')}
 TOOL_NOTES = {
     'respond_with_intent': 'Say a plain line.',
     'respond_with_gesture': 'Say a line with an expression that starts as you speak. target is unfocused.',
     'remain_silent': 'Say nothing, for the reason given.',
-    'parlor_game': 'Open the game: action start, which game, premise, the secret only you hold (null for a bet), and your whole '
-                   'spoken opening in text, secret not given away.',
     'use_observation': 'Say a line that draws on one offered news item or report; attribute it naturally.',
     'use_memory_opportunity': 'Ask or remark about one offered occasion of theirs.',
     'use_visual_memory': 'Say a line that draws on something you saw earlier.'}
@@ -112,8 +110,6 @@ def tools(offered, context):
         if company:
             params['properties'] = {k: v for k, v in params['properties'].items() if k in ('text', 'feeling_after', 'reason')}
         params['required'] = list(params['properties'])
-        if definition['name'] == 'parlor_game':
-            params['properties']['action'] = {'type': 'string', 'enum': ['start']}
         if definition['name'] == 'remain_silent' and (company or not unsure and move not in MAY_PASS):
             reason = params['properties']['reason']
             reason['enum'] = ['no_response_needed'] if company else ['other_addressee', 'unfinished_thought']
@@ -153,6 +149,10 @@ def moment(context, step):
                     'facts': [{k: r[k] for k in ('id', 'predicate', 'value', 'told', 'planned_time') if r.get(k)}
                               for r in memory.get('interests_and_facts', ())][:40],
                     'earlier_visits': [r.get('summary') for r in memory.get('episodes', ()) if r.get('summary')][:6]}
+        elif key == 'parlor' and move != 'game':
+            # A game takes two: the one under way waits for them and is not played on in a line of his own.
+            kept = {k: v for k, v in (context.get(key) or {}).items() if k not in ('playing', 'meaning')}
+            notes[key] = kept or None
         elif context.get(key):
             notes[key] = context[key]
     if step.get('evidence_ids') and context.get('observations'):

@@ -783,11 +783,12 @@ identity association; it is not legal identity verification.
 December 23. One person, robot awake and on the charger unless noted. The session log's `director_move` and `director_cue` rows
 say what he chose and why.
 
-1. Say hello, answer once, then sit silent for five minutes. Expect a first line within about 15 seconds, six to eight in
-   all, and small expressions between them. He should mostly stop addressing you after two or three.
+1. Say hello, answer once, then sit silent for five minutes. Expect a first line within about 5-8 seconds, seven to ten in
+   all with the gaps stretching from seconds to most of a minute, and small expressions between them. He should mostly stop addressing you after two or three.
 2. When a joke dies, stay blank. Within about ten seconds he should own up in a few words. Next time, smile or laugh: he should not.
 3. Tell him you are tired. He should turn softer and not start a game.
-4. Say "Got a game?" and play twenty questions to the end. He should keep his secret, count fairly and mind losing.
+4. Say "Got a game?" and play twenty questions to the end. Go quiet mid-game once: one nudge, then he lets it go. He never
+   starts a game nobody agreed to. He should keep his secret, count fairly and mind losing.
    Make a bet for later in the week. Shut him down, start him the next day and see whether he opens with something from last time.
 5. Ask for ordinary things in between: a light, a pose, "remember that...", "speak less". They should work as before.
 6. With a second person in the room, nothing private about either of you should come up on his own.
