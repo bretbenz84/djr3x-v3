@@ -13,7 +13,7 @@ from r3x.output import TextOutput
 from r3x.semantics import grounded_tools, validate
 from r3x.session import Session
 from r3x.settings import Settings
-from r3x.systems import report, room
+from r3x.systems import climate_note, report, room
 from r3x.weather import Weather
 from tests.test_memory_core import MemoryFixture, observation
 
@@ -154,6 +154,13 @@ class WeatherTests(unittest.TestCase):
 
 
 class SystemsTests(unittest.TestCase):
+    def test_a_silent_climate_sensor_is_known_before_he_offers_to_check(self):
+        read = lambda state: lambda: {'sensors': {'climate_sensor': state}}
+        self.assertIn('not answering', climate_note(read('silent')))
+        self.assertIsNone(climate_note(read('reporting')))
+        self.assertIsNone(climate_note(lambda: {'connected': False}))
+        self.assertIsNone(climate_note(lambda: 1 / 0))
+
     def test_the_inside_sensor_is_corrected_to_the_room(self):
         # October 21: 87 F inside Rex in a 72 F house. Same moisture in cooler air reads more humid.
         reading = room({'temp_c': (87 - 32) * 5 / 9, 'humidity_pct': 40, 'pressure_hpa': 1012.6}, -15.)

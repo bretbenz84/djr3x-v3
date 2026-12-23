@@ -36,6 +36,19 @@ class SomeoneNew(unittest.TestCase):
         self.assertFalse(new['name_asked'])
         self.assertNotIn('someone_new', present.describe(NEWCOMER_AFTER_SECONDS + 10, {}))   # Not in view now.
 
+    def test_one_blurred_view_of_a_known_face_is_not_company(self):
+        # December 23 (b0d0a3e0): -.02 as the head moved, .80 half a second later, one face throughout.
+        def view(at, **extra):
+            return {**stranger_face(at, 'one'), 'track_first_seen': at - .6, **extra}
+        present = Present()
+        present.saw_faces([view(10.)], 10.)
+        present.saw_faces([view(10.)], 10.1)          # The same view from another caller.
+        present.saw_faces([view(10.5, resembles='bret', similarity=.8)], 10.5)
+        present.saw_faces([view(11.)], 11.)
+        self.assertEqual(present.company_at, float('-inf'))
+        present.saw_faces([view(11.5)], 11.5)         # Seen again: someone is there.
+        self.assertEqual(present.company_at, 11.5)
+
     def test_a_flicker_or_a_face_like_bret_is_not_someone_new(self):
         present = Present()
         self.watch(present, 0, 5)

@@ -49,6 +49,10 @@ COMPANY_SECONDS = 600.
 # looks like nobody he knows, below this, is someone else here. Bret's followed frames that did not
 # yet resemble him scored .29 and .42 that run; a far face too small to compare has no embedding.
 STRANGER_FACE_BELOW = .12
+# December 23 (b0d0a3e0): two lone blurred views of Bret's own face (-.02 and .09, taken as the head
+# moved) each counted as company for ten minutes. A stranger is seen again within this long, with no
+# view of someone known between; JT's and other guests' faces were, on nearly every frame.
+STRANGER_AGAIN_SECONDS = 5.
 # Owner, November 26: JT talked for 15 minutes and Joy longer (November 24) and Rex never asked
 # either name; the room was never quiet enough for his hello and nothing told a reply someone new
 # was there. Someone new is in the picture once a stranger's face has been in view this many seconds
@@ -273,6 +277,7 @@ class Present:
         self.smile_owned_at = float('-inf')   # When a heard line was last told to own a smile.
         self.smile_offered = False            # The line being written has been told to.
         # One stranger visit: someone Rex does not know in view. Ends after COMPANY_SECONDS unseen.
+        self.stranger_hint = float('-inf')    # One view like nobody he knows, not yet seen again.
         self.stranger_first = None            # When it began.
         self.stranger_last = float('-inf')    # The latest stranger view.
         self.stranger_seconds = 0.            # Seconds in view, frame gaps capped.
@@ -293,7 +298,7 @@ class Present:
         owner was alone, which is the gate for deducing his voice."""
         with self.lock:
             seen = []
-            strangers = []
+            strangers, known = [], False
             people = {id(f) for f in followed(faces)}
             for face in faces or ():
                 at = face.get('at', now)
@@ -305,15 +310,29 @@ class Present:
                 if id(face) in people:
                     seen.append(at)
                     if stranger(face):
-                        self.company_at = max(self.company_at, at)
-                        strangers.append(at)
+                        # A row without track timing (scripted callers) counts at once.
+                        if face.get('track_first_seen') is None or self._stranger_again(at):
+                            self.company_at = max(self.company_at, at)
+                            strangers.append(at)
+                    elif at > self.stranger_hint and (face.get('identity') or face.get('resembles')):
+                        known = True
                 if face.get('identity'):
                     self._recognize(face['identity'], at)
+            if known and len(seen) == 1:
+                self.stranger_hint = float('-inf')   # It was theirs, blurred.
             if len(seen) > 1:
                 self.company_at = max(self.company_at, max(seen))
             if strangers:
                 self._saw_stranger(max(strangers))
             self.saw_expressions(faces, now)
+
+    def _stranger_again(self, at):
+        """Whether this view follows another like it. The same view arriving again changes nothing."""
+        if at <= self.stranger_hint:
+            return False
+        again = at - self.stranger_hint <= STRANGER_AGAIN_SECONDS
+        self.stranger_hint = at
+        return again
 
     def _saw_stranger(self, at):
         # The same camera pass arrives again with each caller; only a newer view adds time.

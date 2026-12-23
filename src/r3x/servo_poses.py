@@ -1779,6 +1779,9 @@ NAMED_POSES = {
     # The owner calls the head-lift pole the neck. October 13: "raise your neck" and "highest
     # neck pose" got look_up, a head tip on a pole raised only a little (then 4200 of its 7744).
     'neck_up': ((1,LIMITS[1][1]),), 'neck_down': ((1,LIMITS[1][0]),),
+    # December 23 (b0d0a3e0): his own plan said "lift your head slightly" and the only step for it was
+    # full height. His own neck_up runs this one; a person's still goes all the way.
+    'neck_up_a_little': ((1,HEAD_LIFT_NORMAL + 600),),
     'visor_down': ((3,VISOR_DOWN),), 'visor_up': ((3,VISOR_UP),),
     # Owner, October 22: "put it back to the way it normally goes". Its usual open point, then it moves
     # with speech and idle again (never held).
@@ -2111,6 +2114,8 @@ def pose_lanes(name, current, further=True):
     elif name == 'release_poses':
         # Resume from rest, so the next speech loop has a valid clearance route.
         target = dict(REST)
+        if abs(current.get(1, HEAD_LIFT_NORMAL) - HEAD_LIFT_NORMAL) > 700:
+            target[1] = HEAD_LIFT_NORMAL   # "Back to normal" includes a raised or lowered neck pole.
     elif name in HEAD_POSES:
         target = head_targets(HEAD_POSES[name], current)
     elif name in NECK_POSES:

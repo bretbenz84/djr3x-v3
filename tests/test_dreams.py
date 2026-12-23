@@ -155,11 +155,37 @@ class DreamTests(TasteFixture):
             self.store.forget(conn, self.person)
         self.assertFalse(self.rows())
 
+    def test_a_week_without_a_dream_asks_for_one(self):
+        with patch('r3x.dreams.random.random', return_value=.8):
+            self.assertEqual(self.reflect(proposal)['dream'], 'saved')
+
+    def test_only_an_exchange_can_be_cited_and_a_refusal_says_why(self):
+        def lived(facts):
+            result = proposal(facts)
+            result['dream'][0]['inspiration'] = 'lived:1'
+            return result
+        result = self.reflect(lived)
+        self.assertEqual((result['dream'], result['dream_reason']), ('rejected', 'source_not_an_exchange'))
+        cite = reflection.schema_for(json.dumps(self.reflector.calls[0]))['properties']['dream']['items']['properties']
+        self.assertEqual(cite['inspiration']['enum'], [self.source])
+
+    def test_punctuation_in_the_phrase_does_not_lose_a_dream(self):
+        def hyphen(facts):
+            result = proposal(facts)
+            result['dream'][0]['detail'] = 'Roller-skates.'
+            return result
+        self.assertEqual(self.reflect(hyphen)['dream'], 'saved')
+
     def test_ineligible_review_ignores_unsolicited_dream(self):
+        self.make()
+        self.wake()
+        self.hello(STORY)      # Told, within the week: the next one is left to chance.
+        self.tomorrow()
+        self.exchange(self.person, 'I fixed the turntable.')
         with patch('r3x.dreams.random.random', return_value=.8):
             self.reflect(proposal)
         self.assertNotIn('dream_request', self.reflector.calls[0])
-        self.assertFalse(self.rows())
+        self.assertEqual(len(self.rows()), 1)
 
     def test_a_dream_does_not_take_shape_during_provider_startup_or_on_a_crash(self):
         self.make()

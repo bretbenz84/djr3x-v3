@@ -53,3 +53,16 @@ def report(status, offset_f):
                        'estimate (null: not yet known). amps_drawn is positive while the pack powers you and negative '
                        'while it charges; on_charger is the controller\'s charger flag (plugged in). Say the numbers '
                        'the way a person would ("about 80 percent", "twelve point eight volts").'}
+
+
+def climate_note(read):
+    """A dead climate sensor, told before a reply is chosen. December 23 (b0d0a3e0): "It's cold" got
+    "Checking my own readings." and then "I can't check the room temperature"."""
+    try:
+        sensors = (read() or {}).get('sensors') or {}
+    except Exception:
+        return None
+    if sensors.get('climate_sensor') != 'silent':
+        return None
+    return ('Your own climate sensor is not answering, so systems_status cannot give the temperature or humidity in '
+            'here. Never offer to check it there. A thermostat among the house devices, or the weather, can still help.')

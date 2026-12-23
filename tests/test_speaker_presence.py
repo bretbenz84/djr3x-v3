@@ -124,8 +124,6 @@ class InferredSpeakerTests(MemoryFixture):
         self.assertNotEqual(self.speak("I'm going camping.").state, 'inferred')
 
 
-# Weak against the saved profile, but close to tonight's confirmed voice.
-LIVE = vec(.94, .34, 0)
 MOTION_MASKED = vec(.30, .954, 0)   # .30 to A: Bret's own voice under servo noise.
 TOO_FAR = vec(.15, .989, 0)         # .15 to A: how other voices and the television scored.
 
@@ -148,7 +146,7 @@ class CarriedSpeakerTests(MemoryFixture):
 
     def sure(self):
         for text in ('Can you turn around and face me?', 'Do you know what room this is?'):
-            self.assertEqual(self.speak(text, LIVE).state, 'supported')
+            self.assertEqual(self.speak(text).state, 'supported')
 
     def test_after_two_clear_matches_his_masked_voice_stays_his_without_a_face(self):
         self.sure()
@@ -163,15 +161,34 @@ class CarriedSpeakerTests(MemoryFixture):
         self.assertEqual(self.store.rows('SELECT count(*) AS n FROM recordings')[0]['n'], recordings)
         self.assertEqual(self.state.identity_targets('forget_person'), [])
 
-    def test_motion_and_a_sole_face_cannot_rescue_a_different_voice(self):
+    def test_a_sole_face_cannot_rescue_a_long_still_clip_of_a_different_voice(self):
         self.speak('Hello Rex.')
         self.speak('How are you?')
-        for vector, motion in ((MOTION_MASKED, True), (CLOSE, False)):
-            guest = self.speak('I just got here.', vector, faces=[face(self.person)], motion=motion)
-            self.assertIsNone(guest.speaker_id)
+        guest = self.speak('I just got here.', CLOSE, faces=[face(self.person)])
+        self.assertIsNone(guest.speaker_id)
+
+    def test_alone_his_blurred_and_short_clips_stay_his(self):
+        # December 23 (b0d0a3e0): .28-.54 against his profile, nowhere near tonight's clear speech either.
+        self.speak('Can you turn on the lights?')
+        self.speak('How are you doing tonight?')
+        blurred = self.speak('Do you ever dream?', MOTION_MASKED, motion=True)
+        short = [self.speak(text, MOTION_MASKED, seconds=1.2) for text in ('It has a problem.', 'It really does.')]
+        after = self.speak('They did go through.', MOTION_MASKED, motion=True)
+        for said in (blurred, *short, after):
+            self.assertEqual((said.state, said.speaker_id, said.person_id, said.learning_eligible),
+                             ('inferred', self.person, None, False))
+
+    def test_a_short_voice_heard_at_length_stops_the_carry(self):
+        self.speak('Hello Rex.')
+        self.speak('How are you?')
+        self.speak('Hey.', MOTION_MASKED, seconds=1.2)            # Too short to tell apart.
+        self.assertIsNone(self.speak('I just got here.', MOTION_MASKED).speaker_id)
+        self.assertIsNone(self.speak('Nice robot.', MOTION_MASKED, motion=True).speaker_id)
 
     def test_a_distinct_guest_track_is_company_even_if_it_resembles_the_profile(self):
-        self.sure()
+        live = vec(.94, .34, 0)          # Tonight's voice; the guest is near the saved profile, not this.
+        self.speak('Hello Rex.', live)
+        self.speak('How are you?', live)
         guest = self.speak('I just got here.', vec(.32, -.9474, 0))
         self.assertIsNone(guest.speaker_id)
         self.assertIsNotNone(guest.track_id)

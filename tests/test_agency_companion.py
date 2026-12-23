@@ -148,6 +148,14 @@ class PhysicalPlanTests(MemoryFixture):
         self.assertEqual(self.robot.owner.held_channels,set())
         self.assertTrue(any(r['event']=='robot_pose_result' for r in self.state.trace.rows))
 
+    def test_his_own_neck_up_is_a_small_lift(self):
+        # December 23 (b0d0a3e0): "lift your head slightly" went to full height for half a minute.
+        from r3x.servo_poses import HEAD_LIFT_NORMAL
+        self.setup_pose()
+        self.brain.text=ToolCall('pose','set_robot_pose',{'poses':['neck_up'],'look_after':None,'say_before':None,'text':None})
+        self.perform('pose')
+        self.assertEqual(self.port.pose[1],HEAD_LIFT_NORMAL+600)
+
     def test_silent_pose_survives_its_own_head_camera_reframe(self):
         from r3x.runtime import VoiceRuntime
         self.setup_pose()

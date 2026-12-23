@@ -52,7 +52,9 @@ REQUESTED_POSITION_SECONDS = 120.
 CARRY_CONFIRMATIONS = 2      # Clear acoustic matches in this conversation before the carry starts.
 CARRY_GAP_SECONDS = 300.      # Nobody speaking this long ends the conversation (the track expiry).
 # Saved-profile scores overlap between people. Carry also requires agreement with
-# independently matched speech from this visit, even during motion.
+# independently matched speech from this visit when the clip is long and still enough to compare.
+# December 23 (b0d0a3e0): asking that of motion-blurred and very short clips left Bret, alone with
+# Rex, unnamed on 14 of 25 scored clips. Those rest on nobody else being around (owner, October 16).
 CARRY_VOICE_FLOOR = .25
 # A person spoken about is linked by a name someone said this recently in the conversation, so
 # "he plays the cello" right after "Sam Rivera is my partner" is about Sam (October 16).
@@ -937,7 +939,8 @@ class CoreState:
             if conversation and conversation['person'] == attribution.person_id:
                 conversation.update(confirmed=conversation['confirmed'] + 1, last_at=now)
             else:
-                self.voice_conversation = {'person': attribution.person_id, 'confirmed': 1, 'last_at': now}
+                self.voice_conversation = {'person': attribution.person_id, 'confirmed': 1, 'last_at': now,
+                                           'carried': set()}   # Session tracks begun by his short clips.
             return attribution
         if conversation and attribution.speaker_id == conversation['person']:
             conversation['last_at'] = now          # Presence named him: the conversation goes on.
@@ -957,9 +960,14 @@ class CoreState:
             return attribution                       # Somebody else is in view (one far face may still be him).
         if self.present.recognized_other(who, now, COMPANY_SECONDS) or now - self.present.company_at < COMPANY_SECONDS:
             return attribution
-        if not self._continues_alone(who, capture, observation):
+        if self._unlike_confirmed(who, observation):
+            conversation['carried'].discard(attribution.track_id)   # Long enough to tell: another voice.
+            return attribution
+        if self._other_voice(who, capture, conversation['carried']):
             return attribution
         conversation['last_at'] = now
+        if attribution.track_id:
+            conversation['carried'].add(attribution.track_id)
         return replace(attribution, state='inferred', reason='same_voice_this_conversation',
                        inferred_person_id=who, learning_eligible=False)
 
@@ -1807,10 +1815,20 @@ class CoreState:
         return self._person(who)["id"]
 
     def _continues_alone(self, who, capture, observation):
+        carried = (self.voice_conversation or {}).get('carried', frozenset())
+        return not self._unlike_confirmed(who, observation) and not self._other_voice(who, capture, carried)
+
+    def _unlike_confirmed(self, who, observation):
+        """A clip long and still enough to compare that does not sound like their clear speech this visit.
+        A blurred, very short or two-direction one cannot tell, so it is no evidence of somebody else."""
+        return (not observation.motion and not observation.direction_conflict and
+                observation.voiced_seconds >= OTHER_VOICE_SECONDS
+                and not self.tracker.continues_confirmed(who, observation))
+
+    def _other_voice(self, who, capture, carried=frozenset()):
         from .present import COMPANY_SECONDS
-        return (self.tracker.continues_confirmed(who, observation)
-                and not self.tracker.other_voices(who, self.store.profiles(self.tracker.namespace),
-                                                  capture.ended_at - COMPANY_SECONDS))
+        return any(key not in carried for key in self.tracker.other_voices(
+            who, self.store.profiles(self.tracker.namespace), capture.ended_at - COMPANY_SECONDS))
 
     def _person(self, person_id):
         person = self.store.person(person_id)

@@ -96,7 +96,7 @@ Give reasons in a short plain sentence each. When nothing should change: rapport
 goals, empty keep."""
 
 
-def schema(*, dream=False):
+def schema(*, dream=False, exchanges=()):
     text = lambda limit: {'type': 'string', 'maxLength': limit}
     ids = {'type': 'array', 'items': {'type': 'string'}, 'maxItems': BATCH}
     taste = {'type': 'object', 'additionalProperties': False,
@@ -130,12 +130,17 @@ def schema(*, dream=False):
     if dream:
         from .dreams import PROPOSAL
         result['required'].append('dream')
-        result['properties']['dream'] = PROPOSAL
+        item = PROPOSAL['items']
+        # Only an exchange can be cited. Free text let a lived entry's id through, which was then refused.
+        source = {'type': 'string', 'enum': list(exchanges)} if exchanges else item['properties']['inspiration']
+        result['properties']['dream'] = {**PROPOSAL, 'items': {
+            **item, 'properties': {**item['properties'], 'inspiration': source}}}
     return result
 
 
 def schema_for(payload):
-    return schema(dream='dream_request' in json.loads(payload))
+    facts = json.loads(payload)
+    return schema(dream='dream_request' in facts, exchanges=[e['id'] for e in facts.get('experiences') or ()])
 
 
 def day_of(wall):
@@ -299,8 +304,11 @@ def apply(conn, run_id, chosen, proposal, wall_now, usage=None):
                or any(d['decision'] == 'accepted' for d in (*decisions['tastes'], *decisions['goals'], *decisions['keep'])))
     if chosen.get('dream_request') and (proposal or {}).get('dream'):
         from . import dreams
-        saved = dreams.propose(conn, run_id, person_id, chosen['dream_request'], proposal['dream'], said, wall_now)
+        refused = dreams.propose(conn, run_id, person_id, chosen['dream_request'], proposal['dream'], said, wall_now)
+        saved = refused is None
         decisions['dream'] = 'saved' if saved else 'rejected'
+        if refused:
+            decisions['dream_reason'] = refused
         changed |= saved
     usage = usage or {}
     usd = cost(run['model'], usage.get('input_tokens'), usage.get('output_tokens')) if usage and run['model'] in RATES \

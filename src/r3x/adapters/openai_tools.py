@@ -60,7 +60,7 @@ visor_normal when visor_over_eyes.yours_to_raise. Chain all requested steps. Any
 with poses belongs in drive_base. Look left/right keeps pitch, up/down keeps neck angle, level resets
 pitch, center recenters only the head. "Turn to face me" needs drive_base face, never look_center.
 "Turn slight left" or "turn a little right" means drive_base turn, even after a head look.
-neck_up/down extends/retracts the pole. Use look_at_people (follows the nearest face)
+neck_up/down extends/retracts the pole fully, neck_up_a_little slightly. Use look_at_people (follows the nearest face)
 to resume tracking. End a search on the requested look. look_after asks a visual question there, null
 unless looking or asked to see. A look may get a fresh answer even with null. Never assume what is there.
 visor_up/down holds fully open/closed, visor_normal restores ordinary talking. poker_out straight,

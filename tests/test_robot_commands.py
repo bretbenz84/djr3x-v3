@@ -289,6 +289,19 @@ class PoseTests(unittest.TestCase):
         self.assertEqual(self.run_pose(kind='talking').status,'pulses_reached')
         self.assertNotEqual(self.port.pose[3],4544)
 
+    def test_release_brings_a_raised_neck_down_while_the_arms_are_kept_clear(self):
+        # December 23 (b0d0a3e0): "I'll bring it back to normal. I couldn't complete that movement."
+        from r3x.servo_poses import HEAD_LIFT_NORMAL
+        self.assertEqual(self.run_pose('neck_up').status, 'pulses_reached')
+        self.owner.kept_arms = frozenset({'hero', 'poker', 'throttle'})
+        self.owner.held_channels.update(self.owner.kept_channels)
+        arms = {ch: self.port.pose[ch] for ch in self.owner.kept_channels if ch in self.port.pose}
+        self.assertEqual(self.run_pose('release_poses').status, 'pulses_reached')
+        self.assertEqual(self.port.pose[1], HEAD_LIFT_NORMAL)
+        self.assertEqual({ch: self.port.pose[ch] for ch in arms}, arms)
+        self.assertEqual(self.owner.held_channels, set(self.owner.kept_channels))
+        self.assertEqual(self.run_pose('throttle_offer').status, 'rejected')
+
     def test_stale_invalid_and_cancelled_requests(self):
         before=len(self.port.targets)
         self.assertEqual(self.run_pose('invented').status,'rejected')

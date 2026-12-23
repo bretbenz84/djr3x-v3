@@ -172,6 +172,9 @@ POSE_REFUSALS = {
         'comes out just a little and its swing stays put. It goes the rest of the way by itself once that sensor '
         'has read clear for two seconds. Say so once; it is not a fault.'),
     'ArmKeptClearOfObstacle:throttle': (REACH_BLOCKED_LINE, REACH_BLOCKED_MEANING),
+    'ArmKeptClearOfObstacle': ("Something's too close for my arms to move.",   # Several arms kept at once.
+        'Nothing moved: your arms stay in while something is close to them, and come out by themselves once it is '
+        'clear. Your head can still move. Say so once; it is not a fault.'),
     'ServoArrivalTimeout': ('That move got stuck partway.',
         'The servo board did not report the joint reaching its target in time: something may block it, or the '
         "board's own limit stops it short. It is said already; do not apologise again or retry the same move "
@@ -2500,6 +2503,10 @@ class Session:
                     context['web_search_available'] = True
                 if not opportunity and getattr(self.state, 'systems_status', None) is not None:
                     context['systems_status_available'] = True
+                    from .systems import climate_note
+                    note = climate_note(self.state.systems_status)
+                    if note:
+                        context['room_climate'] = note
                 if (not opportunity and self.joke_writer and not game_on and not context.get('sentry')
                         and transcript.trusted and not self.state.initiative.silent):
                     if hasattr(self.joke_writer, 'roast'):
@@ -3979,6 +3986,8 @@ class Session:
                             self.output._light_demo(LightPerformance(light,None,'before_speech',lambda: True),cancel,delivery,turn_id)
                             moved = bool(delivery.lights) and delivery.lights[-1]['status']=='commands_sent'
                         else:
+                            if opportunity and step == 'neck_up':
+                                step = 'neck_up_a_little'   # Full height is for a person's request.
                             receipt = self.output.execute_pose(step,cancel,turn_id+':'+call.call_id+suffix,
                                 hold_pose=not bool(opportunity),delivery=delivery,turn_id=turn_id)
                             self.trace.emit('robot_pose_result',turn_id=turn_id,pose=step,**asdict(receipt))

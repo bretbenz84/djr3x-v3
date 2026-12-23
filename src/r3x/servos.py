@@ -477,6 +477,12 @@ class ServoOwner:
                 # them (the next drive, shutdown, an arm pose) wait for the return first.
                 return receipt('rejected', 'ServoBusy')
             kept = self.kept_channels
+            if kept and request.kind == 'pose' and request.pose == 'release_poses':
+                # December 23 (b0d0a3e0): asked to bring his head down, the whole release was refused
+                # because the arms were kept clear. They stay where they are; the rest is released.
+                lanes = tuple(lane for lane in (tuple(beat for beat in (
+                    replace(beat, targets=tuple((ch, v) for ch, v in beat.targets if ch not in kept))
+                    for beat in lane) if beat.targets) for lane in lanes) if lane)
             if 'poker' in self.kept_arms and request.kind not in {'base_park', 'park', 'shutdown'} and any(
                     ch in POKER for lane in lanes for beat in lane for ch, _ in beat.targets):
                 # Owner, November 24: beside an obstacle the poker elbow and forearm come out a

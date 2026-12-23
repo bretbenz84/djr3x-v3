@@ -1,10 +1,40 @@
 # Current implementation status
 
-Updated December 21, 2026. This is the consolidated
+Updated December 23, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Bret unnamed, a high head, dreams and broken promises — December 23
+
+From session `b0d0a3e0`, Bret alone with Rex. Only 11 of 25 scored clips were named.
+
+- **Voice carry.** The December 21 rule asked every weak clip to score .55 against clear speech
+  from the same visit. Blurred and very short clips (.28-.54 here) cannot. That comparison now
+  applies only to clips that are still and at least 1.5 s long. Others need the .25 floor and nobody
+  else around for ten minutes. The same test decides whether a fact is kept as a candidate.
+  A guest nobody has seen or heard clearly, speaking only through motion noise, can still be
+  taken for the one person present. In a log approximation the rule added no names in the
+  December 20 group sessions.
+- **Phantom company.** Two lone blurred views of Bret's own face (-.02 and .09) each counted as a
+  stranger for ten minutes. A stranger now has to be seen again within five seconds with no view of
+  someone known between. Replaying logged faces gives 0 company frames here (was 2), and 414 of
+  425, 409 of 414 and 134 of 135 in three sessions with other people.
+- **Neck.** Rex's plan said to lift his head slightly, but `neck_up` meant full height, held for up
+  to 30 s. His own now rises 150 µs above normal (`neck_up_a_little`). A person's still goes all
+  the way.
+- **Release.** `release_poses` was refused whole while the arms were kept clear. It now leaves kept
+  arms alone, releases the rest and returns a raised or lowered neck to normal.
+- **Dreams.** None had ever been saved. One of five eligible reviews asked for one and it was refused
+  with no reason logged. A review now always asks when there was no dream in the last week, then
+  one in four. Only listed exchanges can be cited, punctuation in the phrase no longer
+  matters, and a refusal logs `dream_reason`.
+- **Room temperature.** The climate sensor in the base is silent (last seen reporting December 15).
+  Replies are now told so before choosing to check it. The sensor itself still needs a look.
+
+The full suite ran 3,042 tests with 15 skips and no failures. These are blocked-I/O checks with synthetic voices, faces and servos, plus log replays. No hosted
+model, saved audio or robot was used. Live acceptance is open.
 
 ## Group speech, playback and room stops — December 21
 
@@ -240,7 +270,8 @@ rejected the plan because it was unavailable.
 
 ## Dreams — December 17
 
-- With daily reflection enabled, one in four eligible reviews on average can request a dream
+- (Superseded December 23: a week without a dream always requests one.) With daily reflection
+  enabled, one in four eligible reviews on average can request a dream
   if the extra input fits the allowance. The review uses the existing call and output limit.
   On a synthetic review with two recent details, the existing estimator put the additional
   review input at about 465 tokens. Live input, output and cost remain unmeasured.

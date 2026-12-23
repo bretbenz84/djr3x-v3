@@ -50,9 +50,12 @@ PROPOSAL = {
 
 
 def request(store, person: str, now: float) -> dict | None:
-    """Decide once, before an already budgeted review. No reroll on a smaller batch."""
-    if random.random() >= CHANCE or store.rows(
-            'SELECT 1 FROM rex_dreams WHERE shared_at IS NULL AND created_at>?', (now-EXPIRES,)):
+    """Decide once, before an already budgeted review. No reroll on a smaller batch. With no dream in the
+    last week one is always asked for: at one review a day, chance alone left him without any."""
+    lucky = random.random() < CHANCE
+    if store.rows('SELECT 1 FROM rex_dreams WHERE shared_at IS NULL AND created_at>?', (now-EXPIRES,)):
+        return None
+    if not lucky and store.rows('SELECT 1 FROM rex_dreams WHERE created_at>?', (now-EXPIRES,)):
         return None
     recent = store.rows('SELECT feeling,detail FROM rex_dreams WHERE person_id=? ORDER BY created_at DESC LIMIT 4',
                         (person,))
@@ -66,29 +69,47 @@ def words(text: str) -> list[str]:
     return re.findall(r"[^\W_]+", text.casefold())
 
 
-def propose(conn: Connection, run_id: str, person: str, request: dict, candidates, sources: dict, now: float) -> bool:
-    """The state owner chooses the audience and mood. The model can only supply the story."""
-    if not isinstance(candidates, list) or len(candidates) != 1 or not isinstance(candidates[0], dict):
-        return False
-    item = candidates[0]
-    if item.keys() != {'inspiration', 'scene', 'detail', 'reminder'}:
-        return False
+def phrase_in(detail: str, scene: str) -> bool:
+    """The phrase as words, so a comma, hyphen or curly quote does not lose a dream."""
+    return f" {' '.join(words(detail))} " in f" {' '.join(words(scene))} "
+
+
+def problem(item, person: str, request: dict, sources: dict) -> str | None:
+    if not isinstance(item, dict) or item.keys() != {'inspiration', 'scene', 'detail', 'reminder'}:
+        return 'malformed'
     source, scene, detail, reminder = (item[k] for k in ('inspiration', 'scene', 'detail', 'reminder'))
-    if (not isinstance(source, str) or source not in sources or sources[source]['person_id'] != person
-            or not isinstance(scene, str) or not 10 <= len(scene.strip()) <= 320
-            or not isinstance(detail, str) or not 3 <= len(detail.strip()) <= 60
-            or not 2 <= len(words(detail)) <= 7 or detail.casefold() not in scene.casefold()
-            or any(words(old) == words(detail) for old in request['avoid'])
-            or reminder is not None and reminder not in REMINDERS):
-        return False
+    if not isinstance(source, str) or source not in sources or sources[source]['person_id'] != person:
+        return 'source_not_an_exchange'
+    if not isinstance(scene, str) or not 10 <= len(scene.strip()) <= 320:
+        return 'scene_length'
+    if not isinstance(detail, str) or not 3 <= len(detail.strip()) <= 60 or not 2 <= len(words(detail)) <= 7:
+        return 'phrase_length'
+    if not phrase_in(detail, scene):
+        return 'phrase_not_in_scene'
+    if any(words(old) == words(detail) for old in request['avoid']):
+        return 'phrase_used_before'
+    if reminder is not None and reminder not in REMINDERS:
+        return 'unknown_reminder'
+    return None
+
+
+def propose(conn: Connection, run_id: str, person: str, request: dict, candidates, sources: dict, now: float) -> str | None:
+    """The state owner chooses the audience and mood. The model can only supply the story.
+    None when saved, else why not."""
+    if not isinstance(candidates, list) or len(candidates) != 1:
+        return 'malformed'
+    refused = problem(candidates[0], person, request, sources)
+    if refused:
+        return refused
+    source, scene, detail, reminder = (candidates[0][k] for k in ('inspiration', 'scene', 'detail', 'reminder'))
     expire(conn, now)
     if conn.execute('SELECT 1 FROM rex_dreams WHERE shared_at IS NULL').fetchone():
-        return False
+        return 'one_already_waiting'
     conn.execute('INSERT INTO rex_dreams(id, person_id, inspiration, scene, detail, feeling, reminder, '
                  'early, created_at, asleep_since) VALUES(?,?,?,?,?,?,?,?,?,?)',
                  (run_id, person, source, scene.strip(), detail.strip(), request['feeling'], reminder,
                   random.randrange(3) == 0, now, now))
-    return True
+    return None
 
 
 def expire(conn: Connection, now: float) -> None:
