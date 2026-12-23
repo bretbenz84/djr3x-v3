@@ -38,7 +38,7 @@ They do not track individual words or infer a mood from the transcript.
 | Someone just spoke | [FaceTurns](../src/r3x/gaze.py) keeps their matching visible face through the existing six-second window, even if the group seating timer expires. The next speaker can take over immediately. The old dwell clock keeps running so the others get their turn. |
 | Rex is listening | [IdleMotion](../src/r3x/idle_motion.py) drops a scheduled or lingering glance on the next gaze update during the listening cue or recent speaker focus. A centered neck stays centered. Without a face the listening cue defers room scans. Pitch, tilt, lift and hands can still move. After engagement, a fresh glance interval begins. A requested look retains priority. |
 | Rex begins a speaking cycle | [Talking motion](../src/r3x/servo_poses.py) first aims at the available gaze anchor and allows 0.55 seconds of dwell after pulse arrival. Ordinary emphasis follows. Playback never waits for a motor. A short line can end before the head arrives. |
-| A phrase starts with `[whispers]`, `[sighs]` or `[exhales]` | [OutputOwner](../src/r3x/output.py) uses the leading filtered tag at playback. Talking motion sends no decorative arm, wrist or finger targets and keeps a steady neck bearing. Without a bearing it uses the current neck position. The visor and small head accents continue. An explicit performance can still take over. The next ordinary phrase loses the quiet cue. A delivered expression can still shape it. |
+| A phrase starts with `[sighs]` or `[exhales]` | [OutputOwner](../src/r3x/output.py) uses the leading filtered tag at playback. Talking motion sends no decorative arm, wrist or finger targets and keeps a steady neck bearing. Without a bearing it uses the current neck position. The visor and small head accents continue. An explicit performance can still take over. The next ordinary phrase loses the quiet cue. A delivered expression can still shape it. |
 
 [SpeechPosture](../src/r3x/servos.py) packages the neck aim, pitch, existing pride
 flair, quiet cue and sampled feeling in an immutable snapshot carried by each
@@ -132,7 +132,7 @@ playback produces no tag-driven movement. There is no extra model call.
 | `[sarcastic]` | Hold a restrained skeptical posture at 80% strength, with hands quiet through the phrase. |
 | `[excited]` | Use the delighted posture at 85% strength. Share its one hero-hand accent per turn, even across streamed phrases. |
 
-Among consecutive leading tags, a whisper, sigh or exhale keeps movement
+Among consecutive leading tags, a sigh or exhale keeps movement
 quiet. Otherwise the first supported movement cue wins. Tags after spoken
 words still go to the voice. `[curious]` and `[snorts]` remain voice-only.
 The four new cues expire with the phrase. They supply no lasting feeling,

@@ -421,7 +421,9 @@ class DashboardFeed:
     def _available(drive, telemetry, now):
         """Display-only subset of DriveBase.availability. That method folds each reading into
         the drive's floor memory, which only the drive owner's own callers may do."""
-        if drive.state != 'ready' or drive.link.failure:
+        if drive.link.failure:
+            return False, 'drive_link_failed'
+        if drive.state != 'ready':
             return False, 'drive_not_ready'
         if not telemetry or not 0 <= now - telemetry['received_at'] <= .5:
             return False, 'drive_telemetry_stale'

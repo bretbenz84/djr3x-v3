@@ -94,7 +94,7 @@ DIRECTIONS = {
     'musing': 'Talk to yourself, not to them, while you look about: the plain tail of a thought about something real to you '
               'right now. Under ten words, half finished is fine. Not a joke, no name, no question, nothing that wants an answer.',
     'dud': 'Your last line was a joke and it died: no laugh, no smile, nothing. It was: "{line}" Do what anyone does when '
-           'their own joke dies in the air: a few plain words under your breath, at your own expense. {how} Under ten '
+           'their own joke dies in the air: a few plain words at your own expense. {how} Under ten '
            'words. Do not quote, name or explain the joke or its subject, make a new joke of it, or bring them into it.',
     'ignored': 'Your last few lines went by and that is fine. One short, wry line at your own expense about how you are '
                'coming across tonight, then you let them be. Nothing about them, their silence or being ignored.',

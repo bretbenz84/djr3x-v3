@@ -757,13 +757,13 @@ class ServoTests(unittest.TestCase):
                 return Playback(1, 1., 2., 0)
         output = OutputOwner(TTS(), Sink(), Trace('quiet', display=lambda row: None), speech_motion=motion)
         queue = Queue()
-        for phrase in ('[whispers] Come closer.', '[sighs] Oh dear.', '[exhales] Phew.', 'I can whisper.', None):
+        for phrase in ('[sighs] Oh dear.', '[exhales] Phew.', 'I can sigh.', None):
             queue.put(phrase)
         delivery = Delivery()
         output.run(queue, Cancellation(), 'turn', delivery)
         self.assertEqual(delivery.status, 'completed')
-        self.assertEqual(len(observed), 4)
-        for packets in observed[:3]:
+        self.assertEqual(len(observed), 3)
+        for packets in observed[:2]:
             self.assertTrue({p[1] for p in packets} <= {*HEAD, 3})
             self.assertEqual({p[2] + 128*p[3] for p in packets if p[1] == 0}, {4500})
         self.assertTrue({4, 5} <= {p[1] for p in observed[-1]})

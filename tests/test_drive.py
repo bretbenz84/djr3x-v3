@@ -5,9 +5,10 @@ import json
 import math
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 
-from r3x.contracts import Cancellation, Capture, ToolCall, Transcript
+from r3x.contracts import Cancellation, Capture, ProviderFailure, ToolCall, Transcript
 from r3x.drive import (DriveBase, DrivePlan, DriveStep, Flinch, Radar, LIMITS, CONFIG, PERSON_SLOW_WITHIN_M, PERSON_SPEED,
                        SENSOR_GRACE_S, SENSOR_WAIT_S, BLIND_SPEED, charger_turn)
 from r3x.drive_space import (allowed_turn, arms_blocked, clearance, face_range, image_bearing, matrix_sectors,
@@ -76,7 +77,7 @@ class FakeBase:
         self.out.append((json.dumps({'v': 1, **message}) + '\n').encode())
 
     def write(self, data):
-        for line in data.decode().splitlines():
+        for line in filter(None, data.decode().splitlines()):   # The firmware skips empty lines too.
             command = json.loads(line)
             with self.lock:
                 self.handle(command)
@@ -364,6 +365,61 @@ class DriveOwnerTests(unittest.TestCase):
         self.assertTrue(self.fake.closed)
         # Connecting never commands motion.
         self.assertFalse(any(c['cmd'] in {'turn', 'move', 'drive'} for c in self.fake.commands))
+
+    def stall_writes(self, lost=lambda command: True):
+        """Writes time out as pyserial's do when the Mac is busy: some of the line may have gone out."""
+        SerialTimeoutException = type('SerialTimeoutException', (OSError,), {})
+        write = self.fake.write
+        def stalled(data):
+            if lost(json.loads(data.decode().strip())):
+                raise SerialTimeoutException('Write timeout')
+            return write(data)
+        self.fake.write = stalled
+        return lambda: setattr(self.fake, 'write', write)
+
+    def wait_until(self, condition):
+        deadline = time.monotonic() + 5.
+        while not condition() and time.monotonic() < deadline:
+            time.sleep(.005)
+        self.assertTrue(condition())
+
+    def test_a_stalled_heartbeat_does_not_cost_the_wheels_for_the_run(self):
+        # December 23 (ec479ed3): one write timeout during startup, then "My wheels aren't connected"
+        # ten minutes later with the controller reporting all along.
+        self.start()
+        rows = []
+        self.drive.trace = SimpleNamespace(emit=lambda event, **row: rows.append((event, row)))
+        self.drive.link.clock = lambda: 0.   # The whole stall is brief.
+        free = self.stall_writes()
+        self.wait_until(lambda: self.drive.link.stalls)
+        free()
+        self.wait_until(lambda: any(event == 'drive_link' for event, _ in rows))
+        self.assertEqual(next(row['status'] for event, row in rows if event == 'drive_link'), 'recovered')
+        self.assertEqual((self.drive.state, self.drive.link.failure), ('ready', None))
+        self.drive.link.clock = self.clock
+        settle()
+        self.assertEqual(self.drive.availability(), (True, None))
+        self.assertEqual(self.drive.execute(plan(DriveStep('move', meters=.3)), Cancellation()).status, 'completed')
+
+    def test_a_command_lost_in_a_stall_is_followed_by_a_stop(self):
+        # It may have arrived all the same, and the heartbeat that goes on would keep it running.
+        self.start()
+        self.drive.link.clock = lambda: 0.
+        free = self.stall_writes(lambda command: command['cmd'] in {'move', 'stop'})
+        with self.assertRaisesRegex(ProviderFailure, 'DriveWriteStalled'):
+            self.drive.link.send({'cmd': 'move', 'dist': .3, 'speed': .2})
+        self.assertFalse(any(c['cmd'] == 'stop' for c in self.fake.commands))
+        free()
+        self.wait_until(lambda: any(c['cmd'] == 'stop' for c in self.fake.commands))   # The heartbeat sent it.
+        self.assertFalse(self.drive.link._stop_owed)
+
+    def test_a_link_that_stays_stalled_fails_and_says_which(self):
+        self.start()
+        ticks = iter(range(1000))
+        self.drive.link.clock = lambda: float(next(ticks))
+        self.stall_writes()
+        self.wait_until(lambda: self.drive.link.failure and self.drive.state == 'faulted')
+        self.assertEqual(self.drive.availability(), (False, 'drive_link_failed'))
 
     def test_missing_firmware_capability_refuses_start(self):
         clock, fake, drive, _ = base_setup(self, caps=('drive', 'stop'))

@@ -66,7 +66,7 @@ Owner request. Source HEAD `777b38c803782cd4657e29ff544dfe7c1ca958ad`, clean tre
 file moved, changed or deleted. `audio/speech_level.py` (SHA-256 `79544c13…77f28f8`) is
 copied into `src/r3x/speech_level.py` with numpy/scipy loaded on first use (the contract
 runner blocks native libraries) and V2's `TTS_LOUDNESS_*` defaults as fixed policy
-(−20 LUFS, 26 dB max gain, −3 dBFS peak, 300 ms pre-roll, −4 dB for `[whispers]`).
+(−20 LUFS, 26 dB max gain, −3 dBFS peak, 300 ms pre-roll, −4 dB for `[whispers]` until December 23, when whispering was removed).
 Live composition plugs it into `ElevenLabsTTS`, so every phrase, including canned
 startup lines, is leveled; it adds about 0.3 s before first audio. V2's leveler tests
 run as `tools/check_speech_level.py`.

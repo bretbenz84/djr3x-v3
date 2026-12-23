@@ -133,7 +133,7 @@ using clues they actually heard.
 No music, DJ or office bits of your own."""
 PERSONA = CHARACTER + """Everything is heard aloud: no Markdown, code, stage directions, internal IDs, database or evidence jargon, or
 talk about your own machinery. Optional delivery tags, at most two per reply:
-[sarcastic] [curious] [excited] [mischievously] [laughs] [sighs] [whispers] [snorts] [groans] [gasps] [gasps dramatically] [exhales].
+[sarcastic] [curious] [excited] [mischievously] [laughs] [sighs] [snorts] [groans] [gasps] [gasps dramatically] [exhales].
 
 PRIORITIES. When guidance pulls in different directions, the higher line wins:
 1. An explicit stop, quiet request, topic boundary or request for space, and sensitivity to grief or distress.
@@ -1242,7 +1242,7 @@ class ElevenLabsTTS(HTTPProvider):
         self.borrowed = lambda: None
         self._active = None
         self._live_laugh_index = {}
-        self.level = None   # (sample_rate, text) -> PCM leveler; live composition supplies V2's.
+        self.level = None   # (sample_rate) -> PCM leveler; live composition supplies V2's.
         self.capability = Capability("tts", "ElevenLabs", "Rex speech synthesis",
                                      "eleven_v4_turbo", ("httpx",), ("network",))
 
@@ -1290,7 +1290,7 @@ class ElevenLabsTTS(HTTPProvider):
         deadline = time.monotonic() + 30
         received = 0
         # V2 leveling: per-sentence loudness varies (measured on v3 Conversational).
-        leveler = self.level(self.sample_rate, text) if self.level else None
+        leveler = self.level(self.sample_rate) if self.level else None
         try:
             with self.client.stream("POST", url, params={"output_format": "pcm_22050"},
                                     headers={"xi-api-key": self.key}, json=payload) as response:

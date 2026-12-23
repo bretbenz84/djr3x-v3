@@ -127,18 +127,13 @@ class ElevenLabsLevelingTests(unittest.TestCase):
         expected = level_audio(np.round(source * 32768) / 32768, 22050)
         np.testing.assert_allclose(self.synthesize(source, size=731), expected, atol=2/32768)
 
-    def test_whisper_tag_keeps_a_lower_target(self):
-        source = speech(amplitude=.05)
-        ordinary, whisper = self.synthesize(source), self.synthesize(source, '[whispers] Hello there.')
-        self.assertAlmostEqual(20 * np.log10(np.linalg.norm(whisper) / np.linalg.norm(ordinary)), -4, delta=.2)
-
     def test_cancelled_take_does_not_flush_buffered_speech(self):
         cancel = Cancellation()
         with self.assertRaises(Cancelled):
             self.synthesize(speech(amplitude=.05), size=2000, cancel=cancel)
 
     def test_policy_matches_v2_defaults(self):
-        leveler = speech_leveler(22050, 'hi')
+        leveler = speech_leveler(22050)
         self.assertEqual((leveler.target_lufs, leveler.max_gain_db, leveler.preroll_frames), (-20., 26., 15))
 
 

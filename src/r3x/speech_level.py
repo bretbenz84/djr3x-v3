@@ -197,13 +197,10 @@ TARGET_LUFS = -20.0
 MAX_GAIN_DB = 26.0
 PEAK_DBFS = -3.0
 PREROLL_MS = 300.0          # Gain is set before the first word; adds about 0.3 s to first audio.
-WHISPER_OFFSET_DB = -4.0    # An explicit [whispers] tag stays quieter but intelligible.
 
 
-def speech_leveler(samplerate: int, text: str) -> "SpeechLeveler":
-    import re
-    target = TARGET_LUFS + (WHISPER_OFFSET_DB if re.search(r"\[\s*whispers\s*\]", text, re.I) else 0.)
-    return SpeechLeveler(samplerate, target_lufs=target, max_gain_db=MAX_GAIN_DB,
+def speech_leveler(samplerate: int) -> "SpeechLeveler":
+    return SpeechLeveler(samplerate, target_lufs=TARGET_LUFS, max_gain_db=MAX_GAIN_DB,
                          peak_dbfs=PEAK_DBFS, preroll_ms=PREROLL_MS)
 
 
@@ -213,8 +210,8 @@ def to_pcm16(samples) -> bytes:
 
 class PCMLeveler:
     """Little-endian 16-bit PCM in arbitrary byte chunks in, leveled PCM out."""
-    def __init__(self, samplerate: int, text: str):
-        self.leveler = speech_leveler(samplerate, text)
+    def __init__(self, samplerate: int):
+        self.leveler = speech_leveler(samplerate)
         self.carry = b''
 
     def feed(self, chunk: bytes) -> bytes:

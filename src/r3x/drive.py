@@ -906,12 +906,24 @@ class DriveBase:
         thread.start()
 
     def _heartbeat(self):
+        stalls = 0
         while not self._closing.wait(.15):
             try:
                 self.link.send({'cmd': 'ping'})
             except ProviderFailure:
-                self.state = 'faulted'
-                return
+                if self.link.failure:
+                    self.state = 'faulted'
+                    if self.trace:
+                        self.trace.emit('drive_link', status='failed', reason=self.link.failure)
+                    return
+                if self.link.port is None:
+                    return   # Closing.
+                continue     # The write only ran out of time: keep trying.
+            if self.link.stalls != stalls:
+                if self.trace:
+                    self.trace.emit('drive_link', status='recovered', reason='write_stalled',
+                                    stalled_writes=self.link.stalls - stalls)
+                stalls = self.link.stalls
 
     def cancel(self):
         """Explicit stop: halt the current plan and command a controlled stop now."""
@@ -1213,13 +1225,13 @@ class DriveBase:
         """(ok, reason). turns_on_charger: the charger alone does not refuse, for a driver that
         then holds all travel and only turns in place (a telepresence caller, owner November 18)."""
         now = self.clock() if now is None else now
+        if self.link.failure:
+            return False, 'drive_link_failed'   # First: a failed link also leaves the state not ready.
         if self.state != 'ready':
             return False, 'drive_not_ready'
         held = self.hold()
         if held:
             return False, held
-        if self.link.failure:
-            return False, 'drive_link_failed'
         telemetry, _ = self.link.snapshot()
         if not telemetry or not 0 <= now - telemetry['received_at'] <= .5:
             return False, 'drive_telemetry_stale'

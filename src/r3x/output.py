@@ -14,7 +14,9 @@ from .laughs import REVIEWED
 from .leds import FEELING_LIGHTS, LightPerformance
 
 
-QUIET_TAGS = frozenset({'whispers', 'sighs', 'exhales'})
+# No whispers (owner, December 23: "I hate him whispering. It's really creepy."): not offered to the models,
+# and dropped here if one writes the tag anyway, so the line is said in his ordinary voice.
+QUIET_TAGS = frozenset({'sighs', 'exhales'})
 TAGS = QUIET_TAGS.union(SYNTHESIZED_SOUNDS, ('curious',), (item.value for item in VocalCue if item.value not in REVIEWED))
 
 

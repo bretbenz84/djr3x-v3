@@ -117,7 +117,7 @@ Sit quietly in view. Have someone, or the dog, come in at the edge of his view a
 
 ## 6. Quiet delivery and voice tags (as they come up)
 
-These are rare: about 46 tagged lines in 6,000. If he whispers or sighs, his arms
+These are rare: about 46 tagged lines in 6,000. If he sighs, his arms
 should stay quiet for that phrase. If he laughs aloud, his head should rock as the
 laugh starts. Note any that land late.
 

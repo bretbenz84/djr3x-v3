@@ -6,6 +6,25 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Wheels lost to one slow write, and no more whispering — December 23
+
+From sessions `2c067a70` and `ec479ed3`. Asked to roll forward a foot, Rex said "My wheels aren't connected".
+
+- **Cause.** The controller was connected and reported throughout. The Mac's 150 ms heartbeat allowed a write
+  0.2 s; one timeout marked the link failed for the rest of the run, unlogged, and the reason reached the model as
+  `drive_not_ready`. In both runs the wheels were already lost at the first availability check, with the Mac
+  reporting a heavy thermal state. The exception itself was not logged; a December 3 run named
+  the same path (`DriveWriteFailed:SerialTimeoutException`).
+- **Fix.** A write gets 1 s. A timeout no longer ends the link: the heartbeat keeps trying, and only 3 s of timeouts
+  with nothing getting through fails it. A command that timed out may have arrived, so a stop goes out before anything
+  else. The firmware's own 500 ms watchdog is unchanged. The log now has `drive_link` (`recovered` or `failed`), and a
+  failed link is reported as `drive_link_failed`.
+- **Whispering** (owner: "really creepy"). The `[whispers]` tag is no longer offered to either provider, and is dropped if
+  a model writes it. The dead-joke line no longer asks for words "under your breath".
+
+2,678 affected blocked-I/O tests pass (9 skipped), on a simulated base, plus 12 speech-level checks. No hardware, voice
+service or hosted model was run; a drive on the robot after a normal start is still to be checked.
+
 ## He decides what he feels like doing — December 23
 
 Supersedes earlier notes on timed plan beats, goals ended for being ignored and lull replies on the full prompt.

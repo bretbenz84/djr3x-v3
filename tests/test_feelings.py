@@ -132,7 +132,7 @@ class BesideTheLineTests(unittest.TestCase):
         phrases, cancel, delivery = Queue(), Cancellation(), Delivery()
         worker = threading.Thread(target=output.run, args=(phrases, cancel, 'turn', delivery), daemon=True)
         worker.start()
-        phrases.put('[whispers] Two million? That buys a very nice used shuttle.')   # Its words streamed ahead.
+        phrases.put('[sighs] Two million? That buys a very nice used shuttle.')   # Its words streamed ahead.
         self.assertTrue(sink.playing.wait(5))
         self.assertEqual(sway.events, ['start'])
         # The rest of the tool call arrives while the line is still being said.

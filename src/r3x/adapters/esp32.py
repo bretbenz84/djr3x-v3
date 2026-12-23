@@ -3,6 +3,7 @@
 Wire contract: V2 docs/motion_protocol.md (v1). No firmware change is required.
 Transport only: every motion decision belongs to r3x.drive. No reconnect, no
 replay, no port probing; a closed or failed link stays unavailable this run.
+A write that only ran out of time is not a failed link (see NDJSONLink.send).
 """
 from collections import deque
 import functools
@@ -15,6 +16,11 @@ from ..contracts import ProviderFailure
 
 PROTOCOL = 1
 MAX_LINE = 512          # Commands we send (protocol v1 limit).
+# December 23 (runs 2c067a70, ec479ed3): one 0.2 s write timeout while the speech models loaded ended the
+# wheels for the whole run, with the controller still reporting. pyserial also raises it when the Mac was
+# merely too busy to come back in time, even though every byte had gone out.
+WRITE_TIMEOUT_S = 1.
+WRITE_STALL_S = 3.     # Writes timing out for this long with none getting through: the link has failed.
 MAX_INBOUND = 4096     # Firmware replies exceed 512: the config ack echoes ~27 values (TX buffer 1024).
 
 
@@ -22,7 +28,7 @@ def open_serial(path: str):
     import serial
     # Default open on purpose: V2 measured that pre-dropping DTR/RTS resets the
     # drive ESP32 on every connect (V2 hardware/motion.py, 2026-07-13).
-    return serial.Serial(path, 115200, timeout=.1, write_timeout=.2, exclusive=True)
+    return serial.Serial(path, 115200, timeout=.1, write_timeout=WRITE_TIMEOUT_S, exclusive=True)
 
 
 class NDJSONLink:
@@ -33,6 +39,9 @@ class NDJSONLink:
         self.hello = None
         self.failure = None
         self.parse_errors = 0
+        self.stalls = 0             # Writes that ran out of time this run.
+        self._stalled_since = None  # The first of the current unbroken run of them.
+        self._stop_owed = False     # A command may or may not have arrived: a stop goes out first.
         self._seq = 0
         self._write = threading.Lock()
         self._state = threading.Lock()
@@ -57,22 +66,44 @@ class NDJSONLink:
         return dict(self.hello)
 
     def send(self, obj: dict) -> int:
+        """Write one command. A write that times out raises but keeps the link: the next one may get
+        through. The timed-out command may still have arrived, so unless it was only a ping a stop is
+        owed, and goes out before anything else (the heartbeat pays it if nobody commands)."""
         with self._write:
             if self.port is None or self.failure:
                 raise ProviderFailure(self.failure or (self.name.title()+'LinkClosed'))
-            self._seq = (self._seq % 0xFFFFFFFF) + 1
-            line = (json.dumps({'v':PROTOCOL,**obj,'seq':self._seq},separators=(',',':'))+'\n').encode()
-            if len(line) > MAX_LINE:
-                raise ProviderFailure('CommandLineTooLong')
-            try:
-                written = self.port.write(line)
-            except Exception as exc:
-                self.failure = self.name.title()+'WriteFailed:'+type(exc).__name__
-                raise ProviderFailure(self.failure)
-            if written is not None and written != len(line):
-                self.failure = self.name.title()+'ShortWrite'
-                raise ProviderFailure(self.failure)
-            return self._seq
+            if self._stop_owed and obj.get('cmd') != 'stop':
+                self._write_line({'cmd':'stop'})
+            return self._write_line(obj)
+
+    def _write_line(self, obj):
+        self._seq = (self._seq % 0xFFFFFFFF) + 1
+        line = (json.dumps({'v':PROTOCOL,**obj,'seq':self._seq},separators=(',',':'))+'\n').encode()
+        if len(line) > MAX_LINE:
+            raise ProviderFailure('CommandLineTooLong')
+        if self._stalled_since is not None:
+            line = b'\n' + line   # Ends whatever part of the timed-out line got through.
+        try:
+            written = self.port.write(line)
+        except Exception as exc:
+            now = self.clock()
+            if type(exc).__name__ == 'SerialTimeoutException':
+                self.stalls += 1
+                if self._stalled_since is None:
+                    self._stalled_since = now
+                if obj.get('cmd') != 'ping':
+                    self._stop_owed = True
+                if now - self._stalled_since < WRITE_STALL_S:
+                    raise ProviderFailure(self.name.title()+'WriteStalled')
+            self.failure = self.name.title()+'WriteFailed:'+type(exc).__name__
+            raise ProviderFailure(self.failure)
+        if written is not None and written != len(line):
+            self.failure = self.name.title()+'ShortWrite'
+            raise ProviderFailure(self.failure)
+        self._stalled_since = None
+        if obj.get('cmd') == 'stop':
+            self._stop_owed = False
+        return self._seq
 
     def dispatch(self, message: dict, received_at: float) -> None:
         raise NotImplementedError

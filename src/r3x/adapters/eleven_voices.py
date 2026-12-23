@@ -58,7 +58,7 @@ class VoiceClones:
     """Owner of the clones Rex made this run: create from a recording, speak, delete at close."""
     def __init__(self, key: str, level=None, client=None):
         self.key = key
-        self.level = level          # (sample_rate, text) -> PCM leveler; live composition supplies V2's.
+        self.level = level          # (sample_rate) -> PCM leveler; live composition supplies V2's.
         self.client = client        # Tests pass a fake; start() makes the real one.
         self._own_client = client is None
         self.trace = None
@@ -234,7 +234,7 @@ class VoiceClones:
         if len(pcm) > OUTPUT_RATE * 2 * MAX_TAKE_SECONDS:
             raise ProviderFailure('SpeechDurationLimit')
         if self.level:
-            leveler = self.level(OUTPUT_RATE, text)
+            leveler = self.level(OUTPUT_RATE)
             pcm = leveler.feed(pcm) + leveler.finish()
         return pcm
 

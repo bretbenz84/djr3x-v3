@@ -57,7 +57,7 @@ def convert_pcm(samples, text: str, level=None) -> bytes:
     audio = resample_poly(audio, 147, 160).astype(np.float32)   # 24000 -> 22050
     pcm = np.clip(audio * 32767., -32768, 32767).astype('<i2').tobytes()
     if level is not None:
-        leveler = level(OUTPUT_RATE, text)
+        leveler = level(OUTPUT_RATE)
         pcm = leveler.feed(pcm) + leveler.finish()
     return pcm
 
@@ -184,7 +184,7 @@ class VoiceCloner:
     """Capability owner for cloned-voice impressions; explicit start, lazy load, idle release."""
     def __init__(self, model_dir: Path, level=None):
         self.model_dir = Path(model_dir)
-        self.level = level       # (sample_rate, text) -> PCM leveler; live composition supplies V2's.
+        self.level = level       # (sample_rate) -> PCM leveler; live composition supplies V2's.
         self.model = None
         self.tokenizer = None             # Built at start, kept until close (text_tokenizer).
         self.lock = threading.Lock()      # Load/unload and generation are serialized.

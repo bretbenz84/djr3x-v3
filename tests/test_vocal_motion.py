@@ -160,7 +160,7 @@ class VocalMotionTests(unittest.TestCase):
         self.say('[mischievously] A secret.')
         self.assertEqual({p[1] for p in self.cycles[0][1]}, {3})
         self.robot.owner.held_channels.clear()
-        self.say('[excited] [whispers] I won.')
+        self.say('[excited] [sighs] I won.')
         self.assertFalse(self.values(4))
         self.assertEqual(set(self.values(0)), {self.neck})
 

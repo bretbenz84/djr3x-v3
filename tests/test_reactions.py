@@ -110,6 +110,8 @@ class ReactionTests(MemoryFixture):
         from r3x.laughs import LaughLibrary, LAUGHS, REVIEWED
         from r3x.startup_audio import StartupAudio
         from r3x.output import speech_text
+        # Owner, December 23: no whispering, even if a model writes the tag.
+        self.assertEqual(speech_text('[whispers] I do like that telescope.'), 'I do like that telescope.')
         with TemporaryDirectory() as folder:
             root = Path(folder).resolve()
             audio = StartupAudio(self.voice, SyntheticSink(), root)
