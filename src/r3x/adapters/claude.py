@@ -87,7 +87,7 @@ def refused_save(continuation):
 def reply_brain(settings, secrets, switch=None):
     """The reply model the settings choose; the one place live and replay runs get it from."""
     openai = OpenAIBrain(secrets.openai_api_key, settings.reply_service_tier, lull_model=settings.agency_planner_model,
-                         laughter_enabled=settings.spontaneous_laughter_enabled)
+                         model=settings.openai_reply_model, laughter_enabled=settings.spontaneous_laughter_enabled)
     if settings.llm_provider == 'claude':
         return _with_fallback(ClaudeBrain(secrets.anthropic_api_key, settings.claude_reply_model), openai, secrets, switch)
     return openai
@@ -187,6 +187,7 @@ def translate(payload, offered):
 
 
 class ClaudeBrain(OpenAIBrain):
+    short_prompt = False
     RETRYABLE = frozenset({
         'ClaudeConnectError', 'ClaudeConnectTimeout', 'ClaudeReadError', 'ClaudeReadTimeout', 'ClaudeWriteError',
         'ClaudeWriteTimeout', 'ClaudePoolTimeout', 'ClaudeRemoteProtocolError', 'ClaudeHTTP408', 'ClaudeHTTP409',

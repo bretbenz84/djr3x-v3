@@ -178,6 +178,10 @@ class Dreams:
         except Exception as exc:
             self.state.trace.emit('dream_unavailable', error_type=type(exc).__name__)
 
+    def on_his_mind(self, now: float) -> bool:
+        """A dream he has not offered yet this visit, once the visit is under way. Offering checks the rest."""
+        return bool(self.waiting and not self.offered and now - self.began >= self.lull_after)
+
     def offer(self, person: str, context: dict, *, question: str | None = None, step: dict | None = None) -> str | None:
         """An existing private hello, ordinary idle contribution, or relevant human turn."""
         from .conversation_memory import evidenced_subject
@@ -215,7 +219,7 @@ class Dreams:
                     return None
                 prompt = 'You woke up thinking about this.'
             elif (step and step['kind'] == 'contribute' and step['scope'] == 'audience'
-                  and not step.get('inserted') and not step.get('curious_about') and not step.get('lived')
+                  and (not step.get('inserted') or step.get('dream')) and not step.get('curious_about') and not step.get('lived')
                   and step['wake']['when'] == 'quiet' and not step.get('follows_previous')
                   and not step.get('unanswered_lines')):
                 cue = reminded(row['reminder'], self.state.objects, now)

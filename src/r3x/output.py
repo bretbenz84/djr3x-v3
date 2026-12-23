@@ -1052,7 +1052,10 @@ class OutputOwner:
             for worker in workers:
                 worker.join()   # An expression started beside the line: its receipt belongs to this delivery.
             if self.embodiment:
-                self.embodiment.finish(turn_id, delivery.status == 'completed' and not cancel.event.is_set())
+                # A feeling shown without a word (session._flicker) lingers like one that came with a line.
+                shown = delivery.status == 'suppressed' and any(
+                    g['status'] in ('pulses_reached', 'simulated') for g in delivery.gestures)
+                self.embodiment.finish(turn_id, (delivery.status == 'completed' or shown) and not cancel.event.is_set())
             with self._feeling_guard:
                 felt, self._feeling = self._feeling, None   # The feeling lasts the reply, no longer...
             if felt and self.leds:

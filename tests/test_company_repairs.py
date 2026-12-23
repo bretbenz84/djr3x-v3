@@ -7,6 +7,7 @@ from r3x.contracts import Capture, ToolCall, Transcript
 from r3x.output import TextOutput
 from r3x.present import Present, conceded
 from r3x.session import Session, company_evidence
+from tests.prompts import plain
 from tests.test_adapters import Client, Response
 from tests.test_memory_core import MemoryFixture, observation
 
@@ -39,10 +40,10 @@ class CompanyEvidenceTests(unittest.TestCase):
         list(brain.reply(Snapshot('s', 't', 0, ({'role': 'user', 'content': 'hi'},), tools_enabled=True,
                                   context={'source_turn_id': 't', 'company': {'people_around': 3, 'rex_named': False}}),
                          Cancellation()))
-        note = brain.client.calls[0][1]['json']['input'][1]['content']
-        self.assertIn('in_company', note)
-        self.assertIn('You got in a conversation that', PERSONA)
-        self.assertIn('Never open a line with "You\'re right"', PERSONA)
+        note = plain(brain.client.calls[0][1]['json'])['input'][1]['content']
+        self.assertIn('You got in a conversation that', note)      # December 23: the rule rides with the request.
+        self.assertNotIn('You got in a conversation that', PERSONA)
+        self.assertIn('Never open with "You\'re right"', PERSONA)
 
 
 class ConcessionTests(unittest.TestCase):

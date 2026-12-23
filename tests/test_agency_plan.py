@@ -11,6 +11,7 @@ from r3x.runtime import VoiceRuntime
 from r3x.scenario import SyntheticTTS
 from r3x.session import Session
 from r3x.semantics import grounded_tools
+from tests.directors import plan_first
 from tests import test_memory_core as memory_tests
 from tests import test_turn_taking as timing_tests
 
@@ -153,7 +154,7 @@ class PlanTests(memory_tests.MemoryFixture):
         self.assertEqual(result.status,'completed')
         self.assertEqual(len(self.planner.requests),2)
         self.assertEqual(self.planner.requests[-1]['repair']['validation_error'],'AgencyEvidenceNotOffered')
-        self.assertEqual(self.state.agency.record['origin'],'recovery')
+        self.assertEqual(self.state.agency.record['origin'],'director')   # Nothing planned: something of the moment.
         self.assertEqual(self.state.agency.record['evidence_ids'],[])
         self.assertEqual(self.state.agency.record['cursor'],1)
 
@@ -206,7 +207,6 @@ class PlanTests(memory_tests.MemoryFixture):
         self.assertEqual(self.tick(410).status,'completed')
         self.assertEqual(len(self.planner.requests),1)
 
-
     def test_provider_failure_does_not_block_character_activity_during_retry_wait(self):
         self.setup_owner()
         def fail(facts,cancel): raise ProviderFailure('SyntheticPlannerUnavailable')
@@ -217,11 +217,11 @@ class PlanTests(memory_tests.MemoryFixture):
         self.assertGreater(self.state.agency.planner_retry_at,100)
         self.state.agency.planner_retry_at=finished+30
         self.tick(finished+2);self.assertEqual(len(self.planner.requests),1)
-        self.assertEqual(self.state.agency.record['origin'],'recovery')
+        self.assertEqual(self.state.agency.record['origin'],'director')
         self.planner.choose=lambda f,c:draft()
         self.assertEqual(self.tick(finished+9).status,'completed')
         self.assertEqual(len(self.executor.snapshots),2)
-        self.assertEqual(len(self.planner.requests),1)  # Prepared character step is still delivered.
+        self.assertEqual(len(self.planner.requests),1)  # Something of the moment is still delivered.
         self.tick(finished+31)
         self.assertEqual(len(self.planner.requests),2)
 
@@ -239,7 +239,7 @@ class PlanTests(memory_tests.MemoryFixture):
         self.session.close()
         from r3x.state import CoreState
         from r3x.speakers import SpeakerTracker
-        self.state=CoreState(self.store,SpeakerTracker(self.state.tracker.namespace),self.trace)
+        self.state=plan_first(CoreState(self.store,SpeakerTracker(self.state.tracker.namespace),self.trace))
         self.setup_owner();self.tick(200)
         self.assertEqual(self.planner.requests[0]['goal_trigger'],'restart')
         self.assertEqual(self.planner.requests[0]['current_goal']['id'],plan_id)
@@ -703,85 +703,6 @@ class GoalTests(memory_tests.MemoryFixture):
         self.assertEqual(result.status,'completed')
         self.assertEqual(self.state.agency.record['scope'],'general')
 
-    def test_ignored_twice_rex_drops_the_goal_and_plans_a_new_one_at_once(self):
-        # Owner, October 17 (replacing October 3's 30/60-second quiet): ignored twice, he moves
-        # on to a fresh goal within the planner's 8-second floor, may open it with one
-        # self-deprecating jab, and never waits a long quiet before talking again.
-        from r3x.agency import IGNORED_LINES, IGNORED_ANSWER_SECONDS
-        from r3x.output import Delivery
-        self.setup_owner()
-        agency=self.state.agency
-        steps=[{'kind':'contribute','instruction':'Tease.','evidence_ids':[],'wake':{'when':'quiet','seconds':4}},
-               {'kind':'pose','instruction':'Look left, silently.','evidence_ids':[],'wake':{'when':'quiet','seconds':4}},
-               {'kind':'contribute','instruction':'Opine.','evidence_ids':[],'wake':{'when':'quiet','seconds':4}},
-               {'kind':'contribute','instruction':'Muse.','evidence_ids':[],'wake':{'when':'quiet','seconds':4}}]
-        agency.install({**draft(),'steps':steps},'[]',{},['contribute','pose'],agency.revision,100)
-        heard=Delivery(status='completed',medium='audio');heard.completed_text=['A line.']
-        agency.finish(agency.step(100),heard,None,100)
-        self.assertEqual(agency.unanswered,1)                   # One unanswered line changes nothing.
-        self.assertTrue(agency.ready(104,4,4))
-        moved=Delivery(status='suppressed',medium='none')
-        agency.finish(agency.step(104),moved,{'kind':'set_robot_pose','executor':{'status':'pulses_reached','changed_channels':[0]}},104)
-        self.assertEqual(agency.unanswered,1)                   # A silent move is not another unanswered line.
-        agency.finish(agency.step(108),heard,None,108)
-        self.assertEqual(agency.unanswered,IGNORED_LINES)
-        # October 18: the second line's own answer gets IGNORED_ANSWER_SECONDS of quiet first; the
-        # next beat holds meanwhile. Only then is the goal over and a new one due.
-        self.assertIsNone(agency.ending_reason(109))
-        self.assertFalse(agency.ready(112,4,4)); self.assertEqual(agency.waiting,'answer_window')
-        self.assertFalse(agency.ready(116,IGNORED_ANSWER_SECONDS,4))
-        self.assertEqual(agency.ending_reason(116),'ignored')   # The goal is over; a new one is due now.
-        self.assertTrue(agency.needs_plan(116))
-        self.assertEqual(agency.goal_history(109)[-1]['ended'],'ignored')
-        engagement=agency.engagement()
-        self.assertTrue(engagement['ignored']); self.assertFalse(engagement['ignored_jab_spent'])
-        # The fresh goal runs at the plain lull, and being ignored again costs no second plan.
-        agency.install({**draft(),'steps':steps},'[]',{},['contribute','pose'],agency.revision,120)
-        self.assertTrue(agency.ready(125,5,4))
-        agency.finish(agency.step(125),heard,None,125)
-        self.assertEqual(agency.unanswered,3)
-        self.assertIsNone(agency.ending_reason(126))
-        self.assertTrue(agency.engagement()['ignored_jab_spent'])
-        self.assertTrue(agency.ready(130,5,4))                  # Talking again needs no long quiet.
-        agency.human_spoke(None,138)
-        self.assertEqual(agency.unanswered,0)
-        self.assertFalse(agency.ignored_replanned)
-
-    def test_an_answer_within_the_window_keeps_the_goal_and_so_does_speech_still_queued(self):
-        # October 18 (6aaf22aa): "Brett, is tonight anything beyond the laundry?" ended the goal
-        # as ignored the instant it finished; the owner answered six seconds later. Twice more
-        # the owner's words were captured and waiting behind Rex's own drive when a goal ended.
-        from r3x.agency import IGNORED_ANSWER_SECONDS
-        from r3x.output import Delivery
-        self.setup_owner()
-        agency=self.state.agency
-        steps=[{'kind':'contribute','instruction':f'Line {n}.','evidence_ids':[],'wake':{'when':'quiet','seconds':4}}
-               for n in range(6)]
-        agency.install({**draft(),'steps':steps},'[]',{},['contribute'],agency.revision,100)
-        heard=Delivery(status='completed',medium='audio');heard.completed_text=['A line.']
-        agency.finish(agency.step(100),heard,None,100)
-        agency.finish(agency.step(104),heard,None,104)
-        self.assertEqual(agency.unanswered,2)
-        self.assertFalse(agency.ready(107,3,4))                  # Holding for an answer, not planning.
-        self.assertFalse(agency.needs_plan(107))
-        agency.human_spoke(None,110)                             # They answered within the window.
-        self.assertEqual(agency.unanswered,0)
-        self.assertIsNone(agency.ending_reason(111))
-        self.assertTrue(agency.ready(115,5,4))                   # The same goal carries on.
-        self.assertNotIn('ignored',[r['reason'] for r in self.trace.rows if r['event']=='agency_goal_ending'])
-        # Through the runtime: words captured but not yet understood keep the check from running at all.
-        agency.finish(agency.step(115),heard,None,115)
-        agency.finish(agency.step(119),heard,None,119)
-        self.assertEqual(agency.unanswered,2)
-        self.runtime.captures.put(('pending capture',0))
-        self.session.last_interaction_at=119
-        self.assertEqual(self.tick(119+IGNORED_ANSWER_SECONDS+1),None)
-        self.assertEqual([r['reason'] for r in self.trace.rows if r['event']=='initiative_gate'][-1],'human_work_pending')
-        self.assertIsNone(agency.ending_reason(130))
-        self.runtime.captures.get()
-        agency.human_spoke(None,131)
-        self.assertEqual(agency.unanswered,0)
-
     def test_an_unheard_beat_cut_off_by_a_sound_is_retried_within_seconds(self):
         # Live October 3: a noise cancelled a beat and its 15-second breathing room was then waited.
         from r3x.output import Delivery
@@ -803,32 +724,6 @@ class GoalTests(memory_tests.MemoryFixture):
         self.assertEqual(facts['engagement']['unanswered_lines'],2)
         self.assertEqual(facts['current_goal']['subject'],draft()['subject'])
         self.assertIn('excellent footing', facts['current_goal']['outcomes'][0]['heard_text'])
-
-    def test_ignored_rex_keeps_a_lively_pace_and_a_reply_resets_the_count(self):
-        # Owner, October 17: no easing ladder. Ignored twice costs one fresh plan (the planner
-        # hears it and may open with a jab); after that he carries on at the ordinary pace.
-        self.setup_owner()
-        agency=self.state.agency
-        gaps=[]
-        self.tick(100)
-        for _ in range(6):
-            agency.present.saw_faces([{'track_id':'t','identity':None,'at':self.trace.at}],self.trace.at)
-            before=len(self.executor.snapshots); start=self.trace.at
-            while len(self.executor.snapshots)==before:
-                agency.present.saw_faces([{'track_id':'t','identity':None,'at':self.trace.at}],self.trace.at)
-                self.tick(self.trace.at+5)
-            gaps.append(self.trace.at-start)
-        self.assertTrue(all(gap<=20 for gap in gaps),gaps)
-        endings=[r['reason'] for r in self.trace.rows if r['event']=='agency_goal_ending']
-        # At most one goal is ended for being ignored (October 18: a goal whose beats ran out while
-        # he was ignored ends as beats_used, and the plan that follows is the ignored response).
-        self.assertLessEqual(endings.count('ignored'),1)
-        asked=[r['engagement'] for r in self.planner.requests]
-        self.assertTrue(any(e['ignored'] and not e['ignored_jab_spent'] for e in asked))   # The jab is offered once...
-        self.assertTrue(asked[-1]['ignored'] and asked[-1]['ignored_jab_spent'])            # ...and then spent.
-        agency.human_spoke(None,self.trace.at)
-        self.assertEqual(agency.unanswered,0)
-        self.assertLessEqual(agency.due_at,self.trace.at)
 
     def test_unrecognized_presence_continues_a_visit_only_for_a_bounded_time(self):
         agency=self.state.agency;agency.load()
@@ -983,7 +878,7 @@ class PlannerAdapterTests(memory_tests.unittest.TestCase):
         result=planner.plan({'request_id':'p','revision':0,'evidence':{}},Cancellation())
         self.assertEqual(result,draft())
         payload=planner.client.calls[0][1]['json']
-        self.assertEqual(payload['model'],'gpt-5.6-terra')
+        self.assertEqual(payload['model'],'gpt-6.2-sol')
         from r3x.adapters.hosted import CHARACTER
         self.assertTrue(payload['instructions'].startswith(CHARACTER))
         self.assertEqual(payload['tool_choice'],{'type':'function','name':'compose_agency_plan'})
@@ -1032,14 +927,14 @@ class PlannerAdapterTests(memory_tests.unittest.TestCase):
         from tests.test_adapters import Client, Response
         from r3x.contracts import Snapshot, Cancellation
         response=Response([{'type':'response.output_item.done','item':{
-            'type':'function_call','call_id':'change','name':'revise_agency_plan','arguments':json.dumps({'reason':'A real boundary changed.'})}},
+            'type':'function_call','call_id':'change','name':'remain_silent','arguments':json.dumps({'reason':'other_addressee'})}},
             {'type':'response.completed','response':{}}])
         brain=OpenAIBrain('fake-key');brain.client=Client(response)
         context={'trigger':'reconsideration','agency_step':{'kind':'contribute','scope':'audience'},
                  'conversation_intent':{'revision':0},'people':[],'faces':[]}
         result=list(brain.reply(Snapshot('s','t',0,(),context=context,tools_enabled=True),Cancellation()))
-        self.assertEqual(result[0].name,'revise_agency_plan')
+        self.assertEqual(result[0].name,'remain_silent')
         payload=brain.client.calls[0][1]['json']
-        self.assertEqual(payload['model'],'gpt-5.6-terra')
-        self.assertEqual(payload['tool_choice']['mode'],'required')
-        self.assertEqual({t['name'] for t in payload['tool_choice']['tools']},{'respond_with_intent','revise_agency_plan','remain_silent'})
+        self.assertEqual(payload['model'],'gpt-6.2-sol')
+        self.assertEqual(payload['tool_choice'],'required')
+        self.assertEqual({t['name'] for t in payload['tools']},{'respond_with_intent','remain_silent'})

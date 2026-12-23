@@ -778,6 +778,20 @@ Deliberate false self-identification is a limit to document, not something a cos
 threshold or text model can solve universally. The prototype learns a voice-to-claimed-
 identity association; it is not legal identity verification.
 
+## Feelings and timing
+
+December 23. One person, robot awake and on the charger unless noted. The session log's `director_move` and `director_cue` rows
+say what he chose and why.
+
+1. Say hello, answer once, then sit silent for five minutes. Expect a first line within about 15 seconds, six to eight in
+   all, and small expressions between them. He should mostly stop addressing you after two or three.
+2. When a joke dies, stay blank. Within about ten seconds he should own up in a few words. Next time, smile or laugh: he should not.
+3. Tell him you are tired. He should turn softer and not start a game.
+4. Say "Got a game?" and play twenty questions to the end. He should keep his secret, count fairly and mind losing.
+   Make a bet for later in the week. Shut him down, start him the next day and see whether he opens with something from last time.
+5. Ask for ordinary things in between: a light, a pose, "remember that...", "speak less". They should work as before.
+6. With a second person in the room, nothing private about either of you should come up on his own.
+
 ## Proactive conversation acceptance
 
 September 12 design additions: these are acceptance targets, not a declaration

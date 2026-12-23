@@ -10,6 +10,9 @@ from r3x.contracts import Cancellation, Cancelled, ProviderFailure, Snapshot,Too
 from r3x.semantics import grounded_tools
 
 
+from tests.prompts import plain
+
+
 class Response:
     status_code = 200
     def __init__(self, events=(), chunks=()):
@@ -98,7 +101,7 @@ class AdapterTests(unittest.TestCase):
         import json
         payloads=[]
         for context in ({"source_turn_id":"turn-id-alpha","people":[{"id":"person"}],"claims":[{"id":"claim"}]},
-                        {"source_turn_id":"second","trigger":"conversation_lull"}):
+                        {"source_turn_id":"second","claims":[{"id":"other"}],"people":[{"id":"person"}]}):
             brain=OpenAIBrain("fixture")
             brain.client=Client(Response([{"type":"response.output_text.delta","delta":"Hi."},{"type":"response.completed"}]))
             list(brain.reply(Snapshot("s","t",0,(),context=context,tools_enabled=True),Cancellation()))
@@ -108,7 +111,6 @@ class AdapterTests(unittest.TestCase):
         offered=[{t["name"] for t in p["tool_choice"]["tools"]} for p in payloads]
         self.assertEqual(offered[0],{t["name"] for t in grounded_tools({"source_turn_id":"turn-id-alpha","people":[{"id":"person"}],"claims":[{"id":"claim"}]})})
         self.assertIn("record_claim",offered[0])
-        self.assertEqual(offered[1],{"remain_silent"})
         self.assertTrue(all(p["tool_choice"]["mode"]=="auto" and p["tool_choice"]["type"]=="allowed_tools" for p in payloads))
 
     def test_a_talked_over_beat_is_weighed_against_his_own_answer(self):
@@ -122,10 +124,13 @@ class AdapterTests(unittest.TestCase):
         brain.client=Client(Response([{"type":"response.output_text.delta","delta":"Hi."},{"type":"response.completed"}]))
         list(brain.reply(Snapshot("s","t",0,history,context={"source_turn_id":"t","agency_step":step},
                                   tools_enabled=True),Cancellation()))
-        note=brain.client.calls[0][1]["json"]["input"][-1]["content"]
-        self.assertIn('Their latest words: "I\'m just doing the dishes."',note)
-        self.assertIn('Your answer to them: "Then I\'ll let you get on with it."',note)
-        self.assertIn("promise of space",note)
+        # December 23: his own line comes from a short brief that holds the talk itself, not a reminder of it.
+        sent=brain.client.calls[0][1]["json"]
+        self.assertEqual(sent["input"][:2],list(history))
+        note=sent["input"][-1]["content"][0]["text"]
+        self.assertIn("Offer a vain ruling about the kitchen operation.",note)
+        self.assertIn("before they last spoke",note)
+        self.assertIn("asked for peace, use remain_silent",sent["instructions"])
 
     def test_instructions_stay_static_and_request_context_follows_history(self):
         from r3x.adapters.hosted import PERSONA
@@ -135,7 +140,12 @@ class AdapterTests(unittest.TestCase):
             brain=OpenAIBrain("fixture")
             brain.client=Client(Response([{"type":"response.output_text.delta","delta":"Hi."},{"type":"response.completed"}]))
             list(brain.reply(Snapshot("s","t",0,history,context=context,tools_enabled=True),Cancellation()))
-            payloads.append(brain.client.calls[0][1]["json"])
+            sent=brain.client.calls[0][1]["json"]
+            # The persona and the history end each carry a cache mark; this moment's notes carry none.
+            self.assertEqual(sent["prompt_cache_options"],{"mode":"explicit"})
+            self.assertEqual(sum("prompt_cache_breakpoint" in str(row) for row in sent["input"]),2)
+            self.assertNotIn("prompt_cache_breakpoint",str(sent["input"][-1]))
+            payloads.append(plain(sent))
         self.assertTrue(all(p["instructions"]==PERSONA for p in payloads))
         for payload,turn in zip(payloads,("turn-id-alpha","turn-id-beta")):
             self.assertEqual(payload["input"][:2],list(history))
@@ -164,7 +174,7 @@ class AdapterTests(unittest.TestCase):
     def test_lulls_use_configured_standard_model_and_leave_fast_dialogue_alone(self):
         from r3x.adapters.claude import reply_brain
         from r3x.settings import Secrets, Settings
-        brain = reply_brain(Settings(agency_planner_model='gpt-6-terra', reply_service_tier='fast'),
+        brain = reply_brain(Settings(openai_reply_model='gpt-6-luna', agency_planner_model='gpt-6-terra', reply_service_tier='fast'),
                             Secrets(openai_api_key='fixture'))
         for trigger in ('conversation_lull', 'ambient', 'reconsideration', 'visual_arrival', None):
             brain.client = Client(Response([{'type':'response.output_text.delta', 'delta':'Hey.'},
@@ -187,10 +197,10 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result, ["Hello."])
         self.assertEqual(len(brain.client.calls), 1)
         payload = brain.client.calls[0][1]["json"]
-        self.assertEqual(payload["model"], "gpt-6-luna")
+        self.assertEqual(payload["model"], "gpt-6.2-sol")
         self.assertEqual(payload["reasoning"], {"effort": "low"})
         self.assertFalse(payload["store"])
-        self.assertEqual(payload["input"][0]["content"], "original")
+        self.assertEqual(plain(payload)["input"][0]["content"], "original")
         # October 23: the same static tools on every reply request keep the cached prefix; none offered.
         from r3x.adapters.openai_tools import catalog
         self.assertEqual((payload["tools"], payload["tool_choice"]), (list(catalog(False)), "none"))

@@ -5,8 +5,9 @@ import unittest
 
 from r3x.adapters.hosted import PERSONA, OpenAIBrain
 from r3x.contracts import Cancellation, Snapshot
-from r3x.field_guide import GUIDE, GUIDE_TEXTS, slim
+from r3x.field_guide import BRIEF, GUIDE, render_brief, slim
 from tests import test_memory_core as memory_tests
+from tests.prompts import plain
 from tests.test_adapters import Client, Response
 
 
@@ -14,7 +15,7 @@ def send(context, history=({"role": "user", "content": "earlier words"}, {"role"
     brain = OpenAIBrain("fixture")
     brain.client = Client(Response([{"type": "response.output_text.delta", "delta": "Hi."}, {"type": "response.completed"}]))
     list(brain.reply(Snapshot("s", "t", 0, history, context=context, tools_enabled=True), Cancellation()))
-    return brain.client.calls[0][1]["json"], list(history)
+    return plain(brain.client.calls[0][1]["json"]), list(history)
 
 
 class GuideTests(unittest.TestCase):
@@ -27,8 +28,8 @@ class GuideTests(unittest.TestCase):
                    'odd': {'meaning': 'A fresh explanation nobody registered yet.'}}
         payload, history = send(context)
         self.assertTrue(payload['instructions'].startswith(PERSONA[:200]))
-        for text in GUIDE_TEXTS:
-            self.assertIn(text, payload['instructions'])
+        self.assertIn(render_brief(), payload['instructions'])                 # Every field, in its short wording.
+        self.assertEqual(set(GUIDE) - set(BRIEF), set())
         self.assertEqual(payload['input'][:2], history)                       # No static block without constants.
         shown = payload['input'][2]['content']
         for text in (GUIDE['right_now'], GUIDE['drive'], GUIDE['drive.clearance_m'], GUIDE['drive.limits'],
@@ -36,9 +37,9 @@ class GuideTests(unittest.TestCase):
             self.assertNotIn(text, shown)
         self.assertIn('A fresh explanation nobody registered yet.', shown)       # Unregistered text still travels.
         self.assertIn('"max_move_m": 10', shown)                                   # Data stays.
-        self.assertIn('SITUATIONS NOW: ordinary_human_turn', shown)
-        self.assertNotIn('TURN TAKING: Respond to new meaning', shown)
-        self.assertIn('TURN TAKING: Respond to new meaning', payload['instructions'])
+        # December 23: a situational rule travels only with a request it applies to.
+        self.assertIn('TURN TAKING: Respond to new meaning', shown)
+        self.assertNotIn('This is a lull, not another human turn', shown + payload['instructions'])
 
     def test_per_run_constants_sit_before_the_history(self):
         context = {'source_turn_id': 'turn-2',
@@ -107,14 +108,14 @@ class RowTrimTests(memory_tests.MemoryFixture):
 
 
 class LongerPlansTests(memory_tests.MemoryFixture):
-    def test_a_plan_may_carry_ten_beats_but_not_eleven(self):
+    def test_a_plan_is_a_handful_of_ideas_not_a_script(self):
         from r3x.agency import MAX_STEPS
         from tests.test_agency_plan import draft
         agency = self.state.agency
         beat = lambda n: {'kind': 'contribute', 'instruction': f'Beat {n}.', 'evidence_ids': [],
                           'wake': {'when': 'quiet', 'seconds': 5}}
         agency.install({**draft(), 'steps': [beat(n) for n in range(MAX_STEPS)]}, '[]', {}, ['contribute'], agency.revision, 100)
-        self.assertEqual(len(agency.record['steps']), 10)
+        self.assertEqual(len(agency.record['steps']), 6)
         with self.assertRaises(ValueError):
             agency.install({**draft(), 'steps': [beat(n) for n in range(MAX_STEPS + 1)]}, '[]', {}, ['contribute'], agency.revision, 101)
 
@@ -222,8 +223,18 @@ class StableCatalogTests(unittest.TestCase):
         for enabled in (True, False):
             original = reply_tools({'shared_laughter': enabled})
             full = json.dumps(original)
+            # December 23: Jeopardy moves and tools of his own turns stay home, and so does the bookkeeping nobody
+            # but respond_with_intent carries. Everything else keeps its fields, their order and their choices.
+            from r3x.adapters.openai_tools import GAME_MOVES, LIFECYCLE, OWN_TURN_ONLY
             compact = catalog(enabled)
-            self.assertEqual(contract(original), contract(compact))
+            expected = []
+            for tool in original:
+                if tool['name'] in GAME_MOVES | OWN_TURN_ONLY: continue
+                fields = {k: v for k, v in tool['parameters']['properties'].items()
+                          if k not in LIFECYCLE or tool['name'] == 'respond_with_intent'}
+                expected.append({**tool, 'parameters': {**tool['parameters'], 'properties': fields, 'required': list(fields)}})
+            self.assertEqual(contract(expected), contract(compact))
+            self.assertEqual({t['name'] for t in catalog(enabled, True)}, GAME_MOVES | {'remain_silent', 'shut_down'})
             self.assertLess(len(json.dumps(compact)), .85 * len(full))
             self.assertEqual(json.dumps(original), full)
 

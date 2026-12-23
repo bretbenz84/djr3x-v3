@@ -65,7 +65,7 @@ class App:
         if self.settings.joke_writer_enabled and self.settings.llm_provider == 'openai':
             from .adapters.hosted import OpenAIJokeWriter
             joke_writer = OpenAIJokeWriter(secrets.openai_api_key, self.settings.agency_planner_model,
-                                          self.settings.reply_service_tier)
+                                          'fast')   # Someone asked and is waiting.
         # The daily reflection (December 12): paid, so only when the owner has turned it on.
         reflector = hosted_models.reflector(self.settings, secrets) if self.settings.reflection_enabled else None
         from .voice_modes import MODELS, REX_VOICE, VOICES
@@ -621,7 +621,8 @@ class App:
                     self.robot.talking.flair = pride
                     self.robot.talking.feeling = state.embodiment.sample
                     self.robot.idle.feeling = state.embodiment.sample
-                    self.robot.idle.mood = state.mood.posture
+                    # What he feels this minute shows first, his session mood under it (director.py, December 23).
+                    self.robot.idle.mood = lambda: state.director.posture(trace.clock()) or state.mood.posture()
                 state.weather = weather if weather and 'weather_lookup' in active else None
                 state.web_search = web if web and 'web_search' in active else None
                 state.house = house if house and 'house_devices' in active else None

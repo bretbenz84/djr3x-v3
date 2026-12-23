@@ -196,6 +196,8 @@ class CoreState:
         from .agency import AgencyPlan
         self.agency = AgencyPlan(store, trace, self.present)
         self.initiative.agency = self.agency
+        from .director import Director
+        self.director = Director(trace, self.present)   # What he feels like doing, and when (December 23).
         from .conversation_intent import ConversationIntent
         self.conversation_intent = ConversationIntent(trace, self.initiative.cancel_schedule)
         from .impersonation import Impressions
@@ -1461,6 +1463,15 @@ class CoreState:
                 data=self._accent_line(call.arguments)
                 self.voice_modes.line_at=self.trace.clock()
             elif call.name=='remain_silent': data={'reason':call.arguments['reason']}
+            elif call.name=='parlor_game':
+                # He opens a game himself: his own secret or stake, never a fact about anyone (owner, December 23).
+                step = context.get('agency_step') or {}
+                if not step.get('opens_game') or call.arguments['action'] != 'start' or self.frozen:
+                    raise ValueError('GameNeedsAPersonsWords')
+                from . import parlor
+                with self.store.transaction() as conn:
+                    data = {'text': call.arguments['text'], **parlor.apply(conn, call.arguments, step.get('subject_person'),
+                            self.attention.scene.session_id, self.wall_clock())}
             elif call.name=='jeopardy_setup':
                 # A person asked and his reply was dropped unheard (owed_answer); his own goals never start a game.
                 if not context.get('owed_answer'):raise ValueError('JeopardyNeedsAPersonsWords')
@@ -2129,6 +2140,11 @@ class CoreState:
             return {'text':args['text'],'source_turn_id':turn_id,
                     'records':[{'observation_id':key,'status':'retracted'} for key in args['observation_ids']],
                     'replacement_saved':False},True
+        if name == 'parlor_game':
+            self._source_allowed(args, name)
+            from . import parlor
+            person = ((context or {}).get('personal_memory') or {}).get('person_id')
+            return {'text': args['text'], **parlor.apply(conn, args, person, capture.session_id, self.wall_clock())}, True
         if name == 'note_bit':
             from . import conversation_memory, jokes
             reaction = args['reaction']
@@ -3088,6 +3104,9 @@ class CoreState:
         if name in {'retract_visual','revise_visual'}:
             self.agency.clear(name)
             self.initiative.invitations.invalidate(name,erase=True)
+        if name == 'forget_person':
+            self.director.outcomes.pop(data.get('person_id'), None)
+            self.director.reset()
         if name == 'voice_mode' and data['switch'] == 'line':
             if not data['requested']:
                 self.voice_modes.line_at = self.trace.clock()

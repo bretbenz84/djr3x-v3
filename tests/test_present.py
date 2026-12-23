@@ -373,9 +373,9 @@ class LookingAwareness(memory_tests.MemoryFixture):
     def test_he_speaks_of_his_eyes_not_a_camera_frame(self):
         from r3x.adapters.hosted import PERSONA
         self.assertIn('The camera is your eyes', PERSONA)
-        self.assertIn('Never say frame, image, picture', PERSONA)
+        self.assertIn('never frame, image, picture', PERSONA)
 
     def test_a_recognized_face_he_sees_is_named_not_a_stranger(self):
         from r3x.adapters.hosted import PERSONA
-        self.assertIn('a person you see whose face is\n  recognized', PERSONA)
+        self.assertIn('A recognized face is that person', PERSONA)
         self.assertIn('never "a man" or "someone"', PERSONA)

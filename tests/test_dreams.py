@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from r3x import dreams, reflection
 from r3x.conversation_memory import record
+from tests.directors import plan_first
 from tests import test_agency_plan as plans, test_memory_core as memory
 from tests.test_curiosity import say
 from tests import test_claude_replies as wire
@@ -49,7 +50,7 @@ class DreamTests(TasteFixture):
         self.store.close()
         self.store.start()
         self.wall += after
-        self.state = memory.CoreState(self.store, memory.SpeakerTracker(memory.NS), self.trace)
+        self.state = plan_first(memory.CoreState(self.store, memory.SpeakerTracker(memory.NS), self.trace))
         self.state.wall_clock = lambda: self.wall
         self.state.dreams.boundary(waking=True)
 

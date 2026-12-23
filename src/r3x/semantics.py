@@ -360,6 +360,11 @@ TOOLS += (schema('respond_with_intent',
     'No extra generation. Memory-based proactive speech must use use_memory_opportunity instead.',
     {'text': TEXT, 'intent_update': update_schema(), 'used_material': USED_MATERIAL, 'asked_about': ASKED_ABOUT,
      'about_experience': ABOUT_EXPERIENCE, 'feeling_after': AFTER}),)
+from .parlor import GAMES as PARLOR_GAMES, TOOL as PARLOR_TOOL, WINNERS as PARLOR_WINNERS
+TOOLS += (schema(*PARLOR_TOOL,
+    {'action': {'type': 'string', 'enum': ['start', 'settle', 'drop']}, 'game': {'type': 'string', 'enum': list(PARLOR_GAMES)},
+     'premise': TEXT, 'secret': NULL_TEXT, 'winner': {'type': ['string', 'null'], 'enum': [*PARLOR_WINNERS, None]},
+     'text': NULL_TEXT}),)
 TOOLS += (schema('note_bit',
     'Keep a comic premise in a few words. shared: they just built on your last line and together you '
     'invented a bit worth bringing back. Keep just the playful idea, never a personal fact. For a clear '
@@ -585,7 +590,7 @@ INITIATIVE_TOOLS = frozenset({'conversation_settings'})
 # After conversation_settings the turn says so in plain words (session._change_initiative).
 AFTER_SETTINGS_WORDS_ONLY = frozenset({'quiet', 'silent', 'changed'})
 SPOKEN_RESULT_TOOLS = frozenset({'remember_followup', 'remember_interest', 'record_claim', 'correct_claim',
-                                 'retract_claim', 'settle_question', 'name_room', 'name_place', 'correct_room', 'note_bit',
+                                 'retract_claim', 'settle_question', 'name_room', 'name_place', 'correct_room', 'note_bit', 'parlor_game',
                                  'voice_mode', 'callout', 'house_devices', 'music', 'relay_message', 'deliver_message', 'repeat_after_me'})
 # Owner, October 25 (a0afcf85): "He often refuses to save memories and tells me so... never talk about
 # failing to save it." Two refused facts became "I couldn't save that detail" in the continuation.
@@ -743,14 +748,14 @@ def grounded_tools(context):
                  'pose': {'set_robot_pose','set_robot_joints'}, 'drive': {'drive_base'},
                  'impression': {'impersonate'}}[context['agency_step']['kind']]
         step = context['agency_step']
+        if step.get('opens_game'):
+            names = {'parlor_game'}   # The offer and its secret are kept together (parlor.py).
         # A spoken idea can always be let go. Holding it for a later opening is a
         # different decision, available once after someone speaks.
         if step['kind'] in {'contribute', 'gesture', 'impression'}:
             names.add('remain_silent')
             if step.get('people_spoke_since_planned') and not step.get('deferred'):
                 names.add('wait_for')
-        if (step.get('wake') or {}).get('when') == 'view_changed':
-            names.add('remain_silent')
         # Owner, October 22: a visor a person shut a while ago is his to raise, on any beat.
         if context.get('visor_over_eyes', {}).get('yours_to_raise') and context.get('robot_pose_enabled'):
             names = names | {'set_robot_pose'}
@@ -841,6 +846,7 @@ def grounded_tools(context):
         # cost a second model call and 4-9 s before he answered. Not offered when it cannot be accepted.
         if (name=='conversation_feedback' and 'speaker' in context and not context.get('trigger')
                 and (not context['speaker'].get('track_id') or context['speaker'].get('reason')=='tentative_continuity')):continue
+        if name=='parlor_game' and (context.get('trigger') and not (context.get('agency_step') or {}).get('opens_game') or not (context.get('personal_memory') or {}).get('person_id')):continue
         if name=='tell_joke' and (not context.get('joke_available') or context.get('trigger') or context.get('agency_step')):continue
         if name=='roast' and (context.get('trigger') or context.get('agency_step') or not context.get('roast_available')):continue
         # Offered with the devices Homebridge lists, on a person's turn only (the context has it on no other).

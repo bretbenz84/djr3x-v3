@@ -921,6 +921,8 @@ class Session:
         rex = {}
         if mood := self.state.mood.describe():
             rex['mood'] = mood
+        if feeling := self.state.director.describe(self.trace.clock()):
+            rex['feeling_now'] = feeling
         looking = self._looking(faces, names)
         if looking:
             rex['looking'] = looking
@@ -953,7 +955,7 @@ class Session:
     def _beat_voices(self, context, step):
         """The voices one of his own beats may perform in, or None: no cloner, the cameo budget
         spent, or nobody answering his lines (a big bit is the wrong reply to being ignored)."""
-        from .agency import IGNORED_LINES
+        from .director import IGNORED_LINES
         if (not context.get('impression_enabled') or step.get('unanswered_lines', 0) >= IGNORED_LINES
                 or step.get('wonder')):
             return None
@@ -1077,7 +1079,7 @@ class Session:
                 'drive': context.get('drive'),
                 'inspection_directions': context.get('inspection_directions', [])},
             'place': context.get('place'),
-            'room': {'image_attached': bool(images), 'watch_view': getattr(self.state, 'objects', None) is not None,
+            'room': {'image_attached': bool(images),
                      'objects': [t for t in targets if t.get('kind') == 'object'],
                      'visual_memory': [r for r in context.get('visual_memory', []) if r.get('audience') == 'general'][:8],
                      'meaning': 'Detector labels are coarse and miss photos, paintings and small things; the image shows more. '
@@ -1476,6 +1478,7 @@ class Session:
                     if not exchange.delivered(burst, said.completed_reaction, said.completed_at, cancel):
                         return
                     self.state.mood.laughed_together(turn_id, said.completed_reaction)
+                    self.state.director.amused(said.completed_at)
                     self.last_interaction_at = said.completed_at
                     self.trace.emit('laugh_delivered', turn_id=turn_id, tag=said.completed_reaction,
                                     onset_to_audio=said.first_audio_at-burst.start,
@@ -1493,6 +1496,110 @@ class Session:
                     self._cancel = self._delivery = None
                 if self._woken is cancel:
                     self._woken = None
+            self._processing.release()
+
+    # ---- What he feels like doing (director.py; owner, December 23) ----
+    def quiet_for(self, now):
+        return now - max(self.last_trusted_speech_at, self.last_interaction_at)
+
+    def _director_heard(self, heard, delivery, calls, opportunity, step, private_game):
+        """A line of his was heard: was it a joke waiting for its laugh, and was it his own idea?"""
+        director = self.state.director
+        now = delivery.completed_at or self.trace.clock()
+        invited = any(isinstance(c.arguments, dict) and c.arguments.get('if_they_laugh') for c in calls)
+        joke = bool(delivery.medium == 'audio' and not private_game and not heard.rstrip().endswith('?')
+                    and (invited or (step or {}).get('joke') or any(c.name == 'tell_joke' for c in calls)))
+        own = (step.get('director') or 'aim') if step else None
+        with self._lock:
+            if opportunity is not None and opportunity.kind == 'visual_arrival':
+                director.arrived(now)
+            director.said(heard, now, joke=joke, own=own, person=(step or {}).get('subject_person'))
+        if step and step.get('opener'):
+            from . import parlor
+            try:
+                with self.state.store.transaction() as conn:
+                    parlor.opener_used(conn, step['opener'], self.state.wall_clock())
+            except Exception as exc:
+                self.trace.emit('state_finalize_failed', turn_id='opener', error_type=type(exc).__name__)
+
+    def feel_like(self, now, quiet, company):
+        """The director's turn, once nothing pressing is waiting. True when a beat is ready to run now."""
+        from . import director as directing, moves
+        state = self.state
+        director = state.director
+        with self._lock:
+            if director.settled:
+                rows, director.settled = director.settled, []
+                try:
+                    with state.store.transaction() as conn:
+                        directing.save(conn, rows)
+                except Exception as exc:
+                    self.trace.emit('state_finalize_failed', turn_id='director', error_type=type(exc).__name__)
+            if (director.joke or director.owed) and state.present.smiled_at_last_line():
+                director.amused(now)
+            said = state.present.last_rex or {}
+            decision = director.tick(now, quiet, company=company, uncertain=bool(state.present.empty_views >= 8),
+                                     question=bool(said.get('question') and state.present.speech_at < said['at']))
+            if decision in (None, 'cue', 'wince'):
+                cue = director.cue(now, decision) if decision else None
+            else:
+                cue = None
+                options, person = moves.offered(state, self.session_id, now, human_turns=self.human_turns, rng=director.rng)
+                if person and person != director.speaking_to:
+                    director.speaking_to = person
+                    director.outcomes.setdefault(person, directing.load(state.store, person))
+                if state.agency.idea_waiting(now) and state.agency.subject_present(now):
+                    options.append(directing.Move('aim', ''))
+                move = director.dud(now) if decision == 'dud' else director.choose(options, now)
+                if move is None:
+                    director.acted('nothing', quiet)
+                    return False
+                levels = {name: round(director.level(name, now), 2) for name in (*directing.HALF_LIFE, 'boredom')}
+                self.trace.emit('director_move', move=move.kind, quiet=round(quiet, 1), unanswered=state.present.unanswered,
+                                feelings=levels, offered=sorted({o.kind for o in options}))
+                if move.kind == 'aim':
+                    return True
+                if move.kind == 'company':
+                    cue = director.cue(now)
+                    director.acted('company', quiet)
+                else:
+                    return state.agency.insert_beat(move.direction, now, kind=move.kind_of_beat, director=move.kind,
+                        scope='audience' if move.private else 'general', subject_person=person if move.private else None,
+                        joke=move.joke, purpose='It was what I felt like doing.', **move.marks)
+        if cue:
+            self._flicker(*cue)
+        return False
+
+    def _flicker(self, name, primitive, size, sound):
+        """A feeling shows for a moment with no words and no model call."""
+        if getattr(self.output, 'gestures', None) is None or not self._processing.acquire(blocking=False):
+            return
+        cancel, turn_id = Cancellation(), 'feeling-' + uuid4().hex[:12]
+        said = Delivery() if sound else Delivery(status='suppressed', medium='none')
+        try:
+            with self._lock:
+                if self.closed or self._cancel is not None:
+                    return
+                self._cancel = cancel
+                heard_from = self._latest_speech
+            from .performance import Gesture, Performance
+            def still_quiet():
+                return self._latest_speech == heard_from and not self.closed
+            cancel.guard = still_quiet
+            gesture = Gesture(turn_id, primitive, 'unfocused', size, self.trace.clock() + 8.)
+            phrases = Queue()
+            put_phrase(phrases, Performance(sound, gesture, 'with_speech', still_quiet, lambda: None), cancel)
+            put_phrase(phrases, None, cancel)
+            self.trace.emit('director_cue', turn_id=turn_id, cue=name, expression=primitive, sound=sound or None)
+            self.output.run(phrases, cancel, turn_id, said)
+        except Cancelled:
+            pass
+        except Exception as exc:
+            self.trace.emit('director_cue_failed', turn_id=turn_id, error_type=type(exc).__name__)
+        finally:
+            with self._lock:
+                if self._cancel is cancel:
+                    self._cancel = None
             self._processing.release()
 
     def _say_saved(self, text, turn_id):
@@ -2159,6 +2266,7 @@ class Session:
                         self.state.agency.human_spoke(
                             speaker.get('person_id') if speaker.get('state') == 'supported' else None, speech_end)
                         self.state.initiative.heard_people(speech_end)
+                        self.state.director.person_spoke(speech_end)
                         self.state.present.saw_faces(context.get('faces', []), self.trace.clock())
             if (not opportunity and not transcript.trusted and not self._owed_reply
                     and not (game_on and self.state.jeopardy.answering() and not transcript.not_a_voice)):
@@ -2539,6 +2647,10 @@ class Session:
                                     and context.get('visual_arrival', {}).get('person_id') == humor_person)
                 if (not game_on and not context.get('sentry') and not self.state.frozen
                         and (not arriving or familiar_arrival) and context.get('trigger') != 'pet_arrival'):
+                    from . import parlor
+                    game = parlor.context(self.state.store, humor_person, self.session_id, self.state.wall_clock())
+                    if game:
+                        context['parlor'] = game
                     offered_back = jokes.callbacks(self.state.store, self.session_id, humor_person, humor_audience,
                                                    self.state.wall_clock())
                     if offered_back: context['callbacks'] = offered_back
@@ -2702,16 +2814,6 @@ class Session:
                             agency_step = agency.step(self.trace.clock())
                     from . import curiosity
                     while agency_step:
-                        if agency_step['wake']['when'] == 'view_changed':
-                            # A preceding skipped step or an inline plan can bypass the scheduler.
-                            now = self.trace.clock()
-                            since = max(agency.record['beat_since'], self.last_trusted_speech_at)
-                            changes = self.state.present.changes_since(since, now)
-                            if not changes or now-agency.record['beat_since'] > agency_step['wake']['seconds']:
-                                agency_step = None
-                                delivery.status, delivery.medium = 'suppressed', 'none'
-                                return delivery
-                            context['right_now']['newly_in_view'] = changes
                         if (agency_step['kind'] == 'inspect'
                                 and self.trace.clock() - self.last_look_at < RECENT_LOOK_SECONDS):
                             # October 22 (0421a222): "one more peek", "one last look" at the same droid on top
@@ -2752,7 +2854,7 @@ class Session:
                 if agency_step.get('wonder'):
                     # Owner, October 23: one "Do you ever think..." after a long quiet; what he already asked is spent.
                     from . import hypotheticals
-                    wonder_person = (self.state.agency.record or {}).get('subject_person') if agency_step['scope'] == 'audience' else None
+                    wonder_person = agency_step.get('subject_person') if agency_step['scope'] == 'audience' else None
                     context['hypotheticals'] = {'asked_before': hypotheticals.asked_before(self.state.store, wonder_person),
                                                 'meaning': GUIDE['hypotheticals']}
                 if agency_step['scope']=='general':
@@ -2769,7 +2871,8 @@ class Session:
                                             rapport=[], own=False)
                     except Exception as exc:
                         self.trace.emit('tastes_failed', turn_id=turn_id, error_type=type(exc).__name__)
-                if agency_step['goal_kind'] not in {'get_to_know','investigate','explore'}:
+                if not agency_step.get('look') and (agency_step.get('director')
+                        or agency_step['goal_kind'] not in {'get_to_know','investigate','explore'}):
                     # Hosted probe, October 2: a catch-up beat with a camera frame attached opened
                     # with a remark about the frame instead of the planned question. Only beats
                     # that need to see get one; looks and inspections fetch their own.
@@ -2778,7 +2881,8 @@ class Session:
                     context['observations'] = [c for c in context.get('observations', []) if c.get('kind') != 'scene']
                 # A plan can outlive its audience. Reconsider against the current scene even
                 # when it was already offered or the plan didn't call for a visual topic.
-                if (not scene_images and context['right_now'].get('audience_uncertain') and not self.state.frozen
+                if (not scene_images and (context['right_now'].get('audience_uncertain') or agency_step.get('look'))
+                        and not self.state.frozen
                         and agency_step['kind'] in {'contribute', 'gesture', 'impression'}):
                     observer = self.state.scene_observer
                     view = observer.snapshot(True) if observer else None
@@ -3096,8 +3200,7 @@ class Session:
                        and len(calls) == 1 and calls[0].name == 'remain_silent' and not generated.strip() else None)
             from .proactive import HUMAN_FLOOR_SECONDS
             quiet = self.trace.clock() - self.last_trusted_speech_at
-            if silence and (agency_step['wake']['when'] == 'view_changed'
-                            or (agency_step.get('unanswered_lines') and not agency_step.get('wonder'))
+            if silence and ((agency_step.get('unanswered_lines') and not agency_step.get('wonder'))
                             or (agency_step.get('wonder') and silence == 'no_response_needed')):
                 # A deliberate pause after noticing something or getting no response
                 # is final. Don't pay for a second opinion that pressures him to fill it.
@@ -3114,7 +3217,7 @@ class Session:
                     'Reconsider in light of that. If they need time or a change of subject would intrude, stay silent.'})))
                 repeated = (self._repeats_recent_line(calls[0])
                             if len(calls) == 1 and not generated.strip() else None)
-            if (not repeated and agency_step and not agency_step.get('wonder') and not agency_step.get('new_thing')
+            if (not repeated and agency_step and not agency_step.get('wonder') and not agency_step.get('opener') and not agency_step.get('new_thing')
                     and not agency_step.get('dark_room')
                     and len(calls) == 1 and not generated.strip() and self._asks_over_open_question(calls[0])):
                 # A "what if" after 45 quiet seconds is the one new question the owner asked for (October 23), and
@@ -4756,6 +4859,7 @@ class Session:
                                                 answering=None if self_talk else (context.get('speaker') or {}).get('speaker_id') or self._memory_subject,
                                                 started=delivery.first_audio_at, self_talk=self_talk)
                     playing = self.state.jeopardy.active or bool(context.get('jeopardy'))
+                    self._director_heard(heard, delivery, calls, opportunity, agency_step, self_talk or playing)
                     if not self_talk and not context.get('sentry') and not playing and not self.state.frozen:
                         if delivery.medium == 'audio' and delivery.status == 'completed':
                             self._joke_followup(heard, context, turn_id, calls, requested_material)
@@ -4796,6 +4900,13 @@ class Session:
             if agency_step and self.state and not agency_deferred:
                 with self._lock:
                     self.state.agency.finish(agency_step,delivery,action_outcome,self.trace.clock(),agency_revision_reason)
+                    if not delivery.completed_text and delivery.status != 'interrupted':
+                        # A silent move, or an idea he let go: the same quiet goes on.
+                        self.state.director.acted(agency_step.get('director') or 'aim', self.quiet_for(self.trace.clock()))
+                    if agency_step.get('opens_game') and not delivery.completed_text and not self.state.frozen:
+                        from . import parlor
+                        with self.state.store.transaction() as conn:
+                            parlor.abandon(conn, agency_step.get('subject_person'), self.session_id)
                 if (agency_step.get('wonder') and delivery.completed_text and delivery.medium == 'audio'
                         and not self.state.frozen):
                     # Only a question actually heard is spent, so the next long quiet gets a different one.

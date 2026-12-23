@@ -156,15 +156,15 @@ drive_port = ""
 # opportunities. Robot: /dev/cu.usbmodem2301 (USB serial 28:84:85:4D:1C:80).
 radar_port = ""
 
-# OpenAI model for private plans and lull execution on standard service, used only with
-# llm_provider = "openai" (with "claude" the planner is claude-sonnet-5-5). No silent fallback.
-agency_planner_model = "gpt-5.6-terra"
+# OpenAI models, used only with llm_provider = "openai" (with "claude" the planner is claude-sonnet-5-5). No silent
+# fallback. The reply model answers people. The planner's writes his ideas for a visit, his own lines, asked roasts and
+# the daily reflection. Cheaper replies: "gpt-6-luna" with reply_service_tier = "fast".
+openai_reply_model = "gpt-6.2-sol"
+agency_planner_model = "gpt-6.2-sol"
 
-# Reply model service tier (owner choice, October 22): "fast" is OpenAI Fast mode (formerly priority
-# processing), up to 2.5x faster by OpenAI's claim at twice the Standard token price; "default" is
-# Standard. Fast traffic can be served at Standard when it ramps; model_usage records served_tier.
-# An asked roast, which the reply waits for, uses the same tier; background joke material stays Standard.
-reply_service_tier = "fast"
+# Reply model service tier: "default" is Standard; "fast" is OpenAI Fast mode at twice the token price.
+# model_usage records served_tier. Asked roasts and jokes always use Fast; plans and his own lines stay Standard.
+reply_service_tier = "default"
 
 # Whose hosted models Rex uses (owner, November 10): "openai" or "claude", for replies, the goal planner,
 # the picture locator and the news search alike. Only that provider's key is needed in secrets.toml;

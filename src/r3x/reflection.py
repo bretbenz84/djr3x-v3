@@ -35,7 +35,7 @@ START_DAYS = 14            # A person never reviewed starts from this far back, 
 # USD per million tokens (input, output), list rates recorded in this repository (tools/baseline_report.py,
 # tools/check_room_naming.py). Cached input is priced as uncached: an upper bound. A model with no rate
 # here is never called, so the allowance cannot be spent blind.
-RATES = {'gpt-5.6-terra': (2., 12.), 'claude-sonnet-5-5': (2., 10.)}
+RATES = {'gpt-5.6-terra': (2., 12.), 'gpt-6.2-sol': (2., 10.), 'claude-sonnet-5-5': (2., 10.)}
 
 INSTRUCTIONS = """You are Rex's private reflection: the slow thinking he does between conversations, about what has
 been happening to him. You never speak to anyone, and nothing you write is said aloud. You get a batch of saved
@@ -96,7 +96,7 @@ Give reasons in a short plain sentence each. When nothing should change: rapport
 goals, empty keep."""
 
 
-def schema(*, dream=False, exchanges=()):
+def schema(*, dream=False, opener=False, exchanges=()):
     text = lambda limit: {'type': 'string', 'maxLength': limit}
     ids = {'type': 'array', 'items': {'type': 'string'}, 'maxItems': BATCH}
     taste = {'type': 'object', 'additionalProperties': False,
@@ -135,12 +135,19 @@ def schema(*, dream=False, exchanges=()):
         source = {'type': 'string', 'enum': list(exchanges)} if exchanges else item['properties']['inspiration']
         result['properties']['dream'] = {**PROPOSAL, 'items': {
             **item, 'properties': {**item['properties'], 'inspiration': source}}}
+    if opener:
+        from .parlor import OPENER_PROPOSAL
+        result['required'].append('opener')
+        item = OPENER_PROPOSAL['items']
+        source = {'type': 'string', 'enum': list(exchanges)} if exchanges else item['properties']['inspiration']
+        result['properties']['opener'] = {**OPENER_PROPOSAL, 'items': {
+            **item, 'properties': {**item['properties'], 'inspiration': source}}}
     return result
 
 
 def schema_for(payload):
     facts = json.loads(payload)
-    return schema(dream='dream_request' in facts, exchanges=[e['id'] for e in facts.get('experiences') or ()])
+    return schema(dream='dream_request' in facts, opener='opener_request' in facts, exchanges=[e['id'] for e in facts.get('experiences') or ()])
 
 
 def day_of(wall):
@@ -310,6 +317,11 @@ def apply(conn, run_id, chosen, proposal, wall_now, usage=None):
         if refused:
             decisions['dream_reason'] = refused
         changed |= saved
+    if chosen.get('opener_request') and (proposal or {}).get('opener'):
+        from . import parlor
+        refused = parlor.propose_opener(conn, run_id, person_id, proposal['opener'], said, wall_now)
+        decisions['opener'] = refused or 'saved'
+        changed |= refused is None
     usage = usage or {}
     usd = cost(run['model'], usage.get('input_tokens'), usage.get('output_tokens')) if usage and run['model'] in RATES \
         else run['usd']
@@ -385,10 +397,12 @@ def plan(store, now, model, monthly_usd, session_id=None, *, consider_dream=Fals
             if consider_dream:
                 from . import dreams
                 request = dreams.request(store, chosen['person_id'])
-                extended = json.dumps({**json.loads(payload), 'dream_request': request}, ensure_ascii=False)
+                # And what he saves for next time (owner, December 23): one line of the same review, no extra call.
+                extended = json.dumps({**json.loads(payload), 'dream_request': request, 'opener_request':
+                    'Leave one idea for how he opens the next visit with this person, or none.'}, ensure_ascii=False)
                 extra_estimate = estimate(model, extended)
                 if extra_estimate <= left:
-                    chosen['dream_request'] = request
+                    chosen['dream_request'], chosen['opener_request'] = request, True
                     payload, usd = extended, extra_estimate
             return {'status': 'ready', 'chosen': chosen, 'payload': payload, 'estimate_usd': round(usd, 4),
                     'model': model, 'left_this_month_usd': round(left, 2),

@@ -183,3 +183,4 @@ class AudienceRecoveryTests(MemoryFixture):
                     self.assertFalse(self.store.rows('SELECT * FROM memory_followup_delivery'))
                 self.assertFalse(self.state.agency.dirty)  # An unheard beat waits; the goal stays.
                 self.state.initiative.forget();self.state.initiative.attempts.clear()
+                self.state.agency.plan_started=float('-inf')   # The same clock again: a fresh plan may be written.

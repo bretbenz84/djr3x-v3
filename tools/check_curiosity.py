@@ -88,7 +88,7 @@ def old_prompts(rev):
     persona = re.search(r'^PERSONA = CHARACTER \+ (""".*?""")', source, re.S | re.M).group(1)
     reminder = re.search(r"voice = (\('Rex\\'s voice for this reply:.*?\))\n", source, re.S)
     if reminder is None:
-        reminder = re.search(r"^VOICE_REMINDER = (\(.*?\))\n", source, re.S | re.M)
+        reminder = re.search(r"^VOICE_REMINDER = (\(.*?\)|\"\"\".*?\"\"\")\n", source, re.S | re.M)
     guide = {}
     exec(show('src/r3x/field_guide.py'), guide)   # The context field guide the persona carried then.
     plan_source = show('src/r3x/agency.py')

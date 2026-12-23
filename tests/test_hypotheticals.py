@@ -61,7 +61,8 @@ class QuietStretchFixture(memory_tests.MemoryFixture):
 class QuietStretchTests(QuietStretchFixture):
     def test_forty_five_quiet_seconds_bring_one_what_if_and_no_second_until_someone_speaks(self):
         self.setup_owner()
-        self.tick(100)                       # His own beat, then nothing: the follow-up waits for an answer.
+        self.tick(100)                       # His own beat, then nothing.
+        self.state.director.tick = lambda *a, **k: None   # He is biding his time.
         spoke_at = self.trace.at
         self.tick(spoke_at + 40)
         self.assertEqual(self.wonders(), [])  # Not yet 45 s.

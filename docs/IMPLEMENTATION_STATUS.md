@@ -6,6 +6,27 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## He decides what he feels like doing — December 23
+
+Supersedes earlier notes on timed plan beats, goals ended for being ignored and lull replies on the full prompt.
+[Diagnosis, what was built and evidence](ENGAGEMENT_PLAN.md).
+
+- `director.py` keeps a few feelings (boredom, curiosity, mischief, affection, embarrassment) that rise and fall by the second.
+  They decide when he does something and what kind of thing. The one conversation owner still writes the words, in
+  the same single generation. A joke with no laugh, smile or word gets one line at his own expense.
+- Feelings show as brief expressions with no model call, colour idle movement, and reach the reply as `right_now.rex.feeling_now`.
+- `moves.py` offers each move only its own material. Anything private needs that person alone. `move_outcomes` keeps
+  counts of what each person answered or laughed at (no words) and goes when they are forgotten.
+- A plan is up to six untimed ideas. Fresh ones replace those the talk has left behind, at most once a minute.
+- `parlor.py` keeps small games, open bets, the score, and one opener saved by the shutdown review.
+- OpenAI requests: his own lines use `own_turn.py`; situational rules and Jeopardy moves travel only when they apply; the
+  persona leads the input with explicit cache marks, because models from GPT-6.2 on bill top-level instructions as fresh
+  input every time. Claude keeps its own prompt.
+- Defaults are now `openai_reply_model` and `agency_planner_model` = `gpt-6.2-sol`, `reply_service_tier` = `default`.
+
+The blocked-I/O suite ran 3,043 tests with 15 skips and no failures. Paid probes used fictional people and text only. No robot hardware was
+operated. [Live checks](INITIAL_TEST_PROGRAM.md#feelings-and-timing) are open.
+
 ## Bret unnamed, a high head, dreams and broken promises — December 23
 
 From session `b0d0a3e0`, Bret alone with Rex. Only 11 of 25 scored clips were named.

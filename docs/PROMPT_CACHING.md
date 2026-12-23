@@ -123,3 +123,11 @@ The final run reused cached input even on its first request. Input was about 19%
 These small sequential runs cannot establish a latency improvement or predict monthly
 spend. A few lines still sounded generic. Neither the pace of spoken replies nor the
 quality of proactive conversation has been accepted on hardware.
+
+## December 23, 2026
+
+Replies use explicit cache marks (`hosted.prefix_marks`): one after the persona and tools, one after the static block and the
+person's lasting memory, one at the end of the history. This moment's notes follow the last mark and are billed as plain
+input, not stored. The persona moved from `instructions` to the first developer message, because models from GPT-6.2 on
+append `instructions` last and bill them as fresh input on every request. In simulated visits on Sol a reply averaged 36,380
+input tokens. His own lines share no prefix with replies and send only the tools they offer (`own_turn.py`).

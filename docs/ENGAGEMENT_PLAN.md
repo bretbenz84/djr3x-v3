@@ -1,7 +1,8 @@
 # Making Rex more engaging: diagnosis and plan (December 23, 2026)
 
-Proposal. Nothing here is built, and no stage is authorized until the owner says so. Evidence is
-from session logs and code at `7e80f40`. No robot run, paid probe or test was made for this review.
+**All six stages were built on December 23, 2026** (owner: "do all 6 steps ... I don't want him to just sit and yap
+at me either, it needs to feel real"). What landed and how it was checked is under [Built](#built). It has not run
+on the robot. The diagnosis below is from session logs and code at `7e80f40`.
 
 ## What the logs show
 
@@ -38,7 +39,7 @@ seven-beat plan, "the cold clear night", written before he had recognized Bret, 
    In the last run the voice reflex fired 0 times and mood only moved between happy and settled.
 6. He is on the charger in 24 of 39 December runs, where his own driving is off, so play must work parked.
 
-## Keep and replace
+## Keep and replace (the proposal)
 
 Keep the single conversation owner, tools, memory, identity rules and output path. Replace the
 long script, and stop adding a prompt rule for each complaint.
@@ -95,8 +96,53 @@ Excludes web search, photo checks and ElevenLabs. The last row assumes about 12,
 - Short games that work parked: predictions with a running score, twenty questions, two truths and a
   lie, "convince me". Four of the last ten recorded arrival greetings were about the telescope.
 
+## Built
+
+| Stage | Where | What changed from the plan above |
+| --- | --- | --- |
+| 1 Pace | `director.py` | Kept in code: 8-14 s before his first line, then 17-27, 30-46 and 48-80 s as lines go unanswered. "At least half of a plan speaks" is prompt guidance; the director decides what runs |
+| 2 Dead jokes | `director.py`, `session._director_heard` | No laugh, smile or word in 5.5 s: one rueful line, then only a wince for the next 100 s |
+| 3 Director | `director.py`, `moves.py`, `agency.py` | Fifteen kinds of move. A plan is now three to six untimed ideas, one of the things he can pick |
+| 4 Prompt | `own_turn.py`, `hosted.py`, `openai_tools.py`, `field_guide.py` | His own lines about 2,000-7,000 tokens (were 60,000). Replies about 36,000 in simulation (were 54,000-73,000 on the robot), of which about 25,000 are reused. The 20,000 target was not reached: the tools alone are about 20,000 |
+| 5 Models | `settings.py` | `gpt-6.2-sol` for replies, plans and his own lines, Standard service |
+| 6 Reasons to return | `parlor.py`, `reflection.py` | Bets, twenty questions, two truths and a lie, "convince me", a running score, and one saved opener |
+
+A structural fault turned up on the way: a plan's follow-up to an unanswered question held back everything behind
+it for up to four minutes. A held idea now holds back nothing.
+
+### Evidence (December 23)
+
+`tools/check_visit.py` plays whole visits with fictional people: production scheduler, session, planner and reply
+models, simulated body, playback and clock. A small model plays the person and Sol scores the transcript. One or two
+visits per case per version, so read the scores as direction only.
+
+| Score of 10, or as named | Before: quiet / busy / playful | After (last three rounds; two for playful) |
+| --- | --- | --- |
+| Alive | 4 / 7 / 7 | 6-8 / 8 / 8 |
+| Good company | 7 / 8 / 6 | 7-8 / 7-8 / 8-9 |
+| Funny | 2 / 7 / 7 | 5-8 / 7-8 / 9 |
+| Lines he starts in a silent visit | 0 in 5 min | 4-5 in 3-4 min |
+| Longest stretch with nothing, silent visit | 280 s | about 40 s |
+| Judged as nagging | no | no |
+
+Reply start (first model output): Sol Standard median .95 s and 90th percentile 1.63 s over 29 replies, against 1.11 and
+1.57 s for Luna Fast over 26, both with the shorter prompt.
+
+Tool choice with the shorter prompt on Sol, fictional text probes: action requests 16 of 16, settings 8 of 8,
+asking names 5 of 5, addressee 23 of 24 (a stray search phrase got an answer), saving 4 of 5 in both runs. There is no
+matching run of the old prompt on the same day.
+
+Cost in simulation: $0.028 a reply and $0.011 a line or plan of his own. At December's pace that is about $45-60 a month;
+real visits carry more saved memory than the fictional person. `reply_service_tier = "fast"` doubles the reply part.
+
+### Still open
+
+Everything a person would notice in the room: the timing, whether the wince and the glances read as feeling, whether the
+dead-joke line is fired when someone did laugh, and whether it is fun. His own weights for each kind of move are first
+guesses; `move_outcomes` shifts them by what each person answers.
+
 ## How to judge it
 
-Sit quiet for five minutes, once before and once after each stage. Targets: first self-started line within
-12 s, at least 25 lines per 10 quiet minutes, at least 60% answered, a dud acknowledged at
-least half the time, first audio still under 4 s. The owner's own verdict outranks all of them.
+Sit quiet for five minutes. Expect a first line within about 15 s, six to eight lines in all, small wordless reactions between them, and
+fewer things said *to* you the longer you say nothing. (The 25 lines per 10 minutes first proposed here would have been yapping.)
+At least 60% of his lines answered on ordinary visits, first audio still under 4 s. The owner's own verdict outranks all of them.

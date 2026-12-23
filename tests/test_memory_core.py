@@ -8,6 +8,7 @@ from r3x.contracts import Cancellation, Capture, ToolCall, Transcript
 from r3x.memory import Memory
 from r3x.speakers import SpeakerTracker, VoiceObservation
 from r3x.state import CoreState
+from tests.directors import plan_first
 from tests.test_voice_core import Trace
 
 
@@ -25,7 +26,7 @@ class MemoryFixture(unittest.TestCase):
         self.path = Path(self.temp.name).resolve()/"core.sqlite3"
         self.store = Memory(self.path)
         self.store.start()
-        self.state = CoreState(self.store,SpeakerTracker(NS),Trace())
+        self.state = plan_first(CoreState(self.store,SpeakerTracker(NS),Trace()))
         self.at = 100.
 
     def tearDown(self):

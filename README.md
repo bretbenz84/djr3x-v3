@@ -76,6 +76,11 @@ running.
 ### Have a mind of his own
 - When nobody needs him, he picks something to do: catch up with someone he knows, get to know a
   stranger, go look at something interesting in the room, or liven up a quiet moment.
+- He gets bored, curious, mischievous, fond or embarrassed, and it changes what he does next: a question about your life, a
+  tease, an old joke with a new twist, a small favor he wants from you, a thought muttered to himself. When a joke dies he
+  owns up to it. If you'd rather sit quietly he settles down and keeps you company instead of pressing.
+  ([How it works](docs/ENGAGEMENT_PLAN.md#built); not yet run on the robot.)
+- He may open a visit with something he saved from the last one, like a bet you still have to settle.
 - A familiar hello can be short and warm, pick up a thread or come with a gesture.
   During a lull he can try out an idea of his own, ask a real question or let the moment pass.
   [Listening checks for familiar company](docs/INITIAL_TEST_PROGRAM.md#familiar-company) are pending.
@@ -106,7 +111,7 @@ running.
 
 ### Put on a show
 - **Jokes.** Ask "Got a joke about that?" or "Another one." With OpenAI and
-  `joke_writer_enabled` (default on), Luna can ask Sol Fast for one joke using up to six recent
+  `joke_writer_enabled` (default on), the reply model can ask Sol Fast for one joke using up to six recent
   exchanges with the same audience. Rex delivers it directly and listens for a laugh when shared
   laughter is enabled. Ordinary banter stays with the reply model. No jokes are generated in the background.
 - **Impressions.** "Do an impression of Jimmy Carter" (or of someone he knows, or of you) and he
@@ -138,6 +143,8 @@ running.
   his throttle hand rising as a glass as he begins, held up while he speaks and lowered when he finishes.
   If he's holding a cup, he keeps
   holding it.
+- **Small games.** Twenty questions, two truths and a lie, a bet on something you'll both find out, or talk him out of a
+  ridiculous opinion. He keeps score and minds losing.
 - **Jeopardy.** "Let's play Jeopardy" for up to four players, with real boards, music, Daily Doubles
   and Final Jeopardy. Rex hosts and judges the answers. The board can be shown on a TV.
 - **Celebrity entrances.** Tell him "treat PJ like Kings royalty whenever he shows up" and that person

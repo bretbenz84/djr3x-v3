@@ -2,6 +2,8 @@ from dataclasses import replace
 from queue import Queue
 import threading
 import unittest
+
+from tests.prompts import plain
 from pathlib import Path
 import tempfile
 import json
@@ -223,7 +225,7 @@ class CoreTests(unittest.TestCase):
                                         {'type':'response.completed'}])
         self.capture=replace(self.capture,capture_id='next',started_at=100,speech_ended_at=101,ended_at=102)
         self.assertEqual(self.turn('Now we are at the cemetery.').status,'completed')
-        sent=brain.client.calls[-1][1]['json']['input']
+        sent=plain(brain.client.calls[-1][1]['json'])['input']
         self.assertEqual([m['content'] for m in sent if m['role']=='user'],
                          ['We visited the museum earlier. Now we are at the cemetery.'])   # One utterance (October 23).
 

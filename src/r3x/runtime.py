@@ -1006,6 +1006,7 @@ class VoiceRuntime:
                         if agency.insert_beat(change_beat(news), now, new_thing=list(news['things']),
                                               missing_thing=bool(news['gone'])):
                             news['queued'] = True
+                            self.session.state.director.noticed(now)
                     # A dark room with a light of his that is off (owner, December 4): he offers, once.
                     offer = self.dark_room.poll() if self.dark_room is not None and not news else None
                     if offer:
@@ -1024,10 +1025,8 @@ class VoiceRuntime:
                             if agency.insert_beat(lived_beat(lived), now, lived=lived['id']):
                                 owner.experience_mentioned(lived['id'])
                                 self.trace.emit('experience_beat', experience_id=lived['id'])
-                if agency.needs_plan(now):
-                    if self.session.planning_active():
-                        self.initiative_gate('planning_goal')
-                        return
+                planning = self.session.planning_active()
+                if agency.needs_plan(now) and not planning:
                     if (agency.ending_reason(now) in {'startup', 'restart'} and now - self.started_at < GREETING_FIRST_SECONDS
                             and self.arrivals.greeting_pending()):
                         # October 22: a goal planned in the first seconds was replaced by the greeting's own
@@ -1035,20 +1034,21 @@ class VoiceRuntime:
                         self.initiative_gate('greeting_first')
                         return
                     from .agency import PLAN_MIN_INTERVAL_SECONDS
-                    if (now >= agency.planner_retry_at and not _after_planning and
-                            now-agency.plan_started >= PLAN_MIN_INTERVAL_SECONDS):
-                        planning_only = True  # Prepared in the background; executed at a lull.
-                    elif quiet_seconds < self.lull_seconds or not agency.due(now):
-                        self.initiative_gate('planner_retry_wait')
-                        return
-                elif agency.wants_next_plan(now) and not self.session.planning_active() and not _after_planning:
-                    planning_only = True  # The next plan, written while this goal's last beats run.
-                else:
+                    planning_only = (now >= agency.planner_retry_at and not _after_planning and
+                                     now-agency.plan_started >= PLAN_MIN_INTERVAL_SECONDS)
+                elif agency.wants_next_plan(now) and not planning and not _after_planning:
+                    planning_only = True  # Fresh ideas, written while he carries on.
+                if not planning_only:
+                    # He never waits for a plan: the director has something for this moment with or without one.
                     with self.session._lock:
-                        ready = agency.ready(now, quiet_seconds, self.lull_seconds)
+                        ready = agency.pressing(now, quiet_seconds, self.lull_seconds)
+                    if ready is None:
+                        if quiet_seconds < self.lull_seconds or not agency.due(now):
+                            self.initiative_gate('conversation_active')
+                            return
+                        ready = self.session.feel_like(now, quiet_seconds, state.in_group())
                     if not ready:
-                        # The beat's own wake-up has not come (or its moment passed and it was let go).
-                        self.initiative_gate('goal_waiting:' + str(agency.waiting))
+                        self.initiative_gate('biding_his_time' if agency.waiting is None else 'goal_waiting:' + str(agency.waiting))
                         return
             source = self.session.state.conversation_source
             if event is None:

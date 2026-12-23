@@ -10,7 +10,7 @@ from r3x.adapters.expression import ExpressionReader, MAX_FACES
 from r3x.contracts import Capture, ProviderFailure, Transcript
 from r3x.expressions import LOST_SECONDS, ExpressionWatch, looks
 from r3x.faces import FaceSample, FaceTracker
-from r3x.field_guide import GUIDE, slim
+from r3x.field_guide import BRIEF, GUIDE, slim
 from r3x.output import OutputOwner
 from r3x.present import LOOK_KEEP_SECONDS, OWN_A_SMILE_SECONDS, Present
 from r3x.runtime import VoiceRuntime
@@ -144,7 +144,7 @@ class LooksOnFaceRows(unittest.TestCase):
         shown = ' '.join(str(item.get('content')) for item in payload['input'])
         self.assertNotIn('expression_moment', shown)
         self.assertIn('"faces_at_it": [{"who": "Bret", "look": "smiled"}]', shown)
-        self.assertIn(GUIDE['right_now.expressions'], payload['instructions'])
+        self.assertIn(BRIEF['right_now.expressions'], payload['instructions'])
 
     def test_a_smile_to_own_is_the_last_thing_he_reads_and_only_then(self):
         def last(conversation):

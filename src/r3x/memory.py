@@ -188,6 +188,11 @@ class Memory:
         self.connection.executescript(experience_schema)
         from .dreams import SCHEMA as dream_schema
         self.connection.executescript(dream_schema)
+        # What each of his moves got from each person, small games and what he saved for next time (December 23).
+        from .director import SCHEMA as director_schema
+        self.connection.executescript(director_schema)
+        from .parlor import SCHEMA as parlor_schema
+        self.connection.executescript(parlor_schema)
         self.validate_schema()
 
     def validate_schema(self):

@@ -16,7 +16,8 @@ from r3x.callouts import ENTRANCE_GAP_SECONDS, RIFF_SECONDS
 from uuid import uuid4
 
 from r3x.contracts import Capture, ToolCall, Transcript
-from r3x.field_guide import GUIDE
+from r3x.adapters.hosted import SITUATION_RULES
+from r3x.field_guide import BRIEF, GUIDE
 from r3x.output import OutputOwner
 from r3x.photo_memory import PhotoMemory
 from r3x.scenario import SyntheticSink, SyntheticTTS
@@ -392,11 +393,11 @@ class CalloutRequestTests(unittest.TestCase):
         payload, _ = send({'event_id': 'e', 'trigger': 'visual_arrival',
                            'callouts': {'here': [entry], 'meaning': GUIDE['callouts']}})
         sent = json.dumps(payload['input'])
-        self.assertIn('callout_entrance', sent)
+        self.assertIn(SITUATION_RULES['callout_entrance'][:60], sent)
         self.assertNotIn(GUIDE['callouts'], sent)
-        self.assertIn(GUIDE['callouts'], payload['instructions'])
+        self.assertIn(BRIEF['callouts'], payload['instructions'])
         plain, _ = send({'source_turn_id': 't', 'callouts': {'here': [{**entry, 'entrance_due': False}]}})
-        self.assertNotIn('callout_entrance', json.dumps(plain['input']))
+        self.assertNotIn(SITUATION_RULES['callout_entrance'][:60], json.dumps(plain['input']))
 
     def test_bodies_are_fair_game_in_every_joke_rule(self):
         # Owner, October 25: "I don't know why bodies are off limits... He should be able to joke about people's bodies."

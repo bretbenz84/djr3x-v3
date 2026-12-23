@@ -58,7 +58,6 @@ class PacingTests(memory_tests.MemoryFixture):
         self.executor.choose = None
         self.assertIsNone(self.tick(let_go_at + 1))                # A short pause...
         self.assertEqual(self.tick(let_go_at + 3.5).status, 'completed')   # ...not a whole new lull.
-        self.assertEqual(self.state.agency.record['outcomes'][-1]['step'], 2)
 
     def test_the_next_plan_is_written_ahead_and_follows_the_last_beat_at_once(self):
         # Writing it only after the last beat left 8-13 s of silence.
@@ -111,9 +110,7 @@ class PacingTests(memory_tests.MemoryFixture):
         self.say('Okay, you can talk again.', switch('conversation_settings', talk='normal', every_minutes=None, idle_motion=None, for_minutes=None))
         self.assertFalse(self.state.initiative.quiet)
         self.tick(self.trace.at + 30)
-        self.assertEqual(self.state.agency.record['id'], goal)
-        self.assertEqual(self.state.agency.record['outcomes'][-1]['step'], 1)
-        self.assertEqual(len(self.planner.requests), 1)
+        self.assertIn('completed', [o['status'] for o in self.state.agency.record['outcomes']])   # He starts things again.
 
 
 class ChimeInTests(memory_tests.MemoryFixture):
@@ -337,7 +334,7 @@ class FastModeTests(memory_tests.MemoryFixture):
         from r3x.contracts import Snapshot
         from r3x.settings import Settings
         from tests.test_adapters import Client, Response
-        self.assertEqual(Settings().reply_service_tier, 'fast')
+        self.assertEqual(Settings().reply_service_tier, 'default')   # December 23: Sol on Standard starts as soon.
         with self.assertRaises(ValueError):
             Settings(reply_service_tier='priority-ish')
         rows = []

@@ -294,7 +294,7 @@ class ThreadTests(MemoryFixture):
         agency = self.state.agency
         agency.load()
         agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 100)
-        agency.replace('ignored')
+        agency.replace('revised')
         nxt = draft()
         nxt['subject'] = 'the plant by the window'
         agency.install(nxt, '[]', {}, ['contribute'], agency.revision, 110)
@@ -302,7 +302,7 @@ class ThreadTests(MemoryFixture):
         # Run 7813a081: for a goal about a person the subject is only their name; his own words say what it was.
         self.assertEqual(shown['before_this'], {'subject': 'a waltz for three-legged droids',
                                                 'in_your_words': draft()['narrative'],
-                                                'why_it_ended': 'nobody picked it up, so you let it go'})
+                                                'why_it_ended': "it turned out not to work, so you dropped it"})
 
     def test_a_goal_whose_beats_never_ran_is_not_said_to_be_done(self):
         # Review, November 28: every beat skipped still read "you had done what you set out to do".
@@ -321,16 +321,16 @@ class ThreadTests(MemoryFixture):
         agency = self.state.agency
         agency.load()
         agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 100)
-        agency.replace('ignored')
+        agency.replace('revised')
         agency.install(draft(), '[]', {}, ['contribute'], agency.revision, 110)
         self.assertIn('before_this', agency.summary(111))
         restarted = AgencyPlan(self.store, self.state.trace, self.state.present)
         restarted.load()
         restarted.install(draft(), '[]', {}, ['contribute'], restarted.revision, 5)
         self.assertNotIn('before_this', restarted.summary(6))
-        restarted.replace('ignored')
+        restarted.replace('revised')
         restarted.install(draft(), '[]', {}, ['contribute'], restarted.revision, 20)
-        self.assertEqual(restarted.summary(21)['before_this']['why_it_ended'], 'nobody picked it up, so you let it go')
+        self.assertEqual(restarted.summary(21)['before_this']['why_it_ended'], "it turned out not to work, so you dropped it")
 
     def test_a_dropped_goal_about_one_person_is_shown_only_on_their_turns(self):
         agency = self.state.agency

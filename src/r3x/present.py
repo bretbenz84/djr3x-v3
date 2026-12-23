@@ -468,6 +468,10 @@ class Present:
         line = self.last_rex
         return bool(line) and line['started'] <= row['since'] <= line['at'] + AFTER_LINE_SECONDS
 
+    def smiled_at_last_line(self):
+        with self.lock:
+            return any(r['look'] == 'smile' and self._at_last_line(r) for r in self.looks.values())
+
     def _smile_answers(self):
         if self.unanswered and any(r['look'] == 'smile' and self._at_last_line(r) for r in self.looks.values()):
             self.unanswered = 0

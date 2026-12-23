@@ -60,8 +60,10 @@ class OvertakenGoalTests(memory_tests.MemoryFixture):
         self.say('Toby is the loud one.')
         self.say('Max just sleeps.')                           # Two more turns: stale again.
         self.tick(self.trace.at + 20)
-        self.assertEqual(self.executor.snapshots[-1].context['agency_step']['index'], 3)
-        self.assertTrue(self.executor.snapshots[-1].context['agency_step']['overtaken'])
+        # December 23: ideas the talk has left behind give way to fresh ones already written.
+        self.assertNotEqual(self.state.agency.record['id'], record['id'])
+        self.assertEqual(self.executor.snapshots[-1].context['agency_step']['index'], 0)
+        self.assertFalse(self.executor.snapshots[-1].context['agency_step']['overtaken'])
 
     def test_one_answer_to_a_beat_keeps_the_goal(self):
         self.setup_owner()
@@ -107,14 +109,14 @@ class OvertakenGoalTests(memory_tests.MemoryFixture):
         brain = OpenAIBrain('fake-key'); brain.client = Client(response)
         context = {'trigger': 'reconsideration', 'conversation_intent': {'revision': 0}, 'people': [], 'faces': [],
                    'agency_step': {'kind': 'contribute', 'scope': 'audience', 'subject': 'the telescope',
-                                   'people_spoke_since_planned': True, 'overtaken': True}}
+                                   'people_spoke_since_planned': True, 'overtaken': True, 'instruction': 'Admire the mount.'}}
         list(brain.reply(Snapshot('s', 't', 0, (), context=context, tools_enabled=True), Cancellation()))
         notes = json.dumps(brain.client.calls[0][1]['json']['input'])
         self.assertIn('THE CONVERSATION MOVED ON', notes)
         self.assertIn('the telescope', notes)
-        self.assertIn('No forced bridge back', notes)
+        self.assertIn('No going back to it cold', notes)
         self.assertIn('remain_silent', notes)
-        offered = brain.client.calls[0][1]['json']['tool_choice']['tools']
+        offered = brain.client.calls[0][1]['json']['tools']
         self.assertIn('remain_silent', {tool['name'] for tool in offered})
 
 

@@ -9,6 +9,7 @@ from r3x.adapters.hosted import OpenAIBrain, PERSONA
 from r3x.contracts import Cancellation, ProviderFailure, Snapshot, ToolCall, ToolText
 from r3x.session import CREDIT_LINES
 from r3x.settings import Secrets, Settings
+from tests.prompts import plain
 from tests.test_adapters import Client, Response
 from tests.test_credit_notice import Refused
 
@@ -153,10 +154,12 @@ class PromptCopyTests(unittest.TestCase):
         from r3x import agency
         from r3x.adapters import hosted
         openai, claude = self.payload(OpenAIBrain('o'), self.BEAT), self.payload(ClaudeBrain('c'), self.BEAT)
-        self.assertIn(json.dumps(hosted.PERSONA, ensure_ascii=False)[1:-1], openai)
+        from r3x.adapters import own_turn
+        self.assertIn(json.dumps(own_turn.WHO, ensure_ascii=False)[1:-1], openai)   # A line of his own: the short brief.
+        self.assertNotIn(json.dumps(own_turn.WHO, ensure_ascii=False)[1:-1], claude)
         self.assertIn(json.dumps(claude_prompt.PERSONA, ensure_ascii=False)[1:-1], claude)
         self.assertNotEqual(hosted.PERSONA, claude_prompt.PERSONA)
-        self.assertIn('change what the hello DOES', ' '.join(hosted.PERSONA.split()))
+        self.assertIn('change what the hello DOES', ' '.join(hosted.SECTIONS['initiative'].split()))
         self.assertNotIn('change what the hello DOES', ' '.join(claude_prompt.PERSONA.split()))
         self.assertIn('NameHeardOverWheels', claude_prompt.PERSONA)
         self.assertNotIn('NameHeardOverWheels', hosted.PERSONA)
@@ -392,7 +395,7 @@ class ChoiceTests(unittest.TestCase):
     def test_settings_choose_the_reply_model_and_openai_stays_the_default(self):
         secrets = Secrets(openai_api_key='o', elevenlabs_api_key='e', anthropic_api_key='a')
         chosen = reply_brain(Settings(), secrets)
-        self.assertEqual((type(chosen), chosen.capability.model, chosen.key), (OpenAIBrain, 'gpt-6-luna', 'o'))
+        self.assertEqual((type(chosen), chosen.capability.model, chosen.key), (OpenAIBrain, 'gpt-6.2-sol', 'o'))
         chosen = reply_brain(Settings(llm_provider='claude', claude_reply_model='claude-haiku-5-5'), secrets)
         self.assertEqual((type(chosen), chosen.capability.model, chosen.key), (ClaudeBrain, 'claude-haiku-5-5', 'a'))
         for wrong in ({'llm_provider': 'other'}, {'claude_reply_model': 'claude-opus-5-5'}):
@@ -411,7 +414,7 @@ class ChoiceTests(unittest.TestCase):
                         {'impersonation': {'available': True, 'famous': ['reagan']}}):
             made.client = Client(Response([{'type': 'response.output_text.delta', 'delta': 'Hm.'}, done]))
             list(made.reply(Snapshot('s', 't', 0, HEARD, context=context), Cancellation()))
-            starts.append(made.client.calls[-1][1]['json']['input'][0])
+            starts.append(plain(made.client.calls[-1][1]['json'])['input'][0])
         self.assertEqual(starts[0]['role'], 'developer')
         self.assertIn('Ronald Reagan', starts[0]['content'])
         self.assertEqual(starts[0], starts[1])

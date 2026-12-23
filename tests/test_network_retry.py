@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 from r3x.adapters.hosted import OpenAIBrain
 from r3x.contracts import Cancellation, Cancelled, ProviderFailure, Snapshot
+from tests.prompts import plain
 from tests.test_adapters import Response, Client
 
 
@@ -28,7 +29,7 @@ class NetworkRetryTests(unittest.TestCase):
         self.assertEqual(self.delays,[2,4])
         inputs=[c[1]['json']['input'] for c in client.calls]
         self.assertEqual(inputs,[inputs[0]]*3)                       # The same request each retry.
-        self.assertEqual(inputs[0][:len(snapshot.messages)],list(snapshot.messages))
+        self.assertEqual(plain(client.calls[0][1]['json'])['input'][:len(snapshot.messages)],list(snapshot.messages))
         self.assertEqual(inputs[0][-1]['role'],'developer')          # The per-reply voice reminder (October 19).
         self.assertEqual(self.rows[-1]['event'],'openai_recovered')
         self.assertNotIn('private transport details',str(self.rows))

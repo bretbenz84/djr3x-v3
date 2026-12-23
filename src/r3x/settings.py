@@ -6,6 +6,9 @@ import os
 import tomllib
 
 
+OPENAI_MODELS = frozenset({'gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna', 'gpt-5.6-terra', 'gpt-6-terra', 'gpt-6-sol', 'gpt-6-astra'})
+
+
 @dataclass(frozen=True)
 class Settings:
     profile: str = "dev-mac"
@@ -43,11 +46,15 @@ class Settings:
     camera_height: int = 720
     camera_framerate: float = 30.0
     record_evaluation: bool = False
-    agency_planner_model: str = "gpt-5.6-terra"   # OpenAI plans and lull replies.
+    # OpenAI models (owner, December 23: a larger monthly budget and newer models). The reply model answers people;
+    # the planner's writes his ideas for a visit, his own lines, asked roasts and the daily reflection.
+    openai_reply_model: str = "gpt-6.2-sol"
+    agency_planner_model: str = "gpt-6.2-sol"
     # OpenAI service tier for the reply model (owner, October 22): "fast" (Fast mode, formerly priority
     # processing) at twice the Standard token price, or "default" (Standard). An asked roast, which the reply
-    # waits for, uses it too (December 11); the planner stays Standard. Requested jokes use Sol Fast.
-    reply_service_tier: str = "fast"
+    # waits for, and requested jokes always use Fast; the planner stays Standard. December 23: with a shorter prompt Sol
+    # on Standard started its replies as soon as Luna on Fast had (median .95 s against 1.11 s), so Standard is the default.
+    reply_service_tier: str = "default"
     # Whose hosted models Rex uses (owner, November 10): "openai" or "claude", for replies, the goal planner,
     # the picture locator and the news search alike. docs/CLAUDE_REPLIES.md.
     llm_provider: str = "openai"
@@ -100,8 +107,10 @@ class Settings:
     music_volume: int = 50
 
     def __post_init__(self) -> None:
-        if self.agency_planner_model not in {"gpt-6-terra", "gpt-6-sol", "gpt-6-astra", "gpt-5.6-terra"}:
+        if self.agency_planner_model not in OPENAI_MODELS:
             raise ValueError("UnsupportedAgencyPlannerModel")
+        if self.openai_reply_model not in OPENAI_MODELS:
+            raise ValueError("UnsupportedReplyModel")
         if self.reply_service_tier not in {"default", "fast"}:
             raise ValueError("UnsupportedReplyServiceTier")
         if self.llm_provider not in {"openai", "claude"}:
