@@ -21,6 +21,12 @@ def proposal(facts):
         'scene': 'The dog lends my turntables roller skates. The bass escapes down the hall.'}]}
 
 
+def another(facts):
+    result = proposal(facts)
+    result['dream'][0].update(detail='singing toaster', scene='A singing toaster runs the cantina.')
+    return result
+
+
 class DreamTests(TasteFixture):
     def setUp(self):
         super().setUp()
@@ -31,7 +37,7 @@ class DreamTests(TasteFixture):
         return self.store.rows('SELECT * FROM rex_dreams')
 
     def make(self, early=True, scary=False):
-        with patch('r3x.dreams.random.random', side_effect=[0, 0 if scary else .8]), \
+        with patch('r3x.dreams.random.random', return_value=0 if scary else .8), \
                 patch('r3x.dreams.random.randrange', return_value=0 if early else 1):
             result = self.reflect(proposal)
         self.assertEqual(result.get('dream'), 'saved', result)
@@ -130,17 +136,15 @@ class DreamTests(TasteFixture):
         self.assertIn('reassurance', self.brain.snapshots[0].context['private_dream']['meaning'])
         self.assertIsNotNone(self.rows()[0]['shared_at'])
 
-    def test_pass_and_another_review_do_not_replace_it_and_an_unused_story_expires(self):
+    def test_a_pass_leaves_it_until_the_next_dream_and_an_unused_story_expires(self):
         self.make()
         self.wake()
         self.assertIn('private_dream', self.hello('I had a dream.'))
         self.assertIsNone(self.rows()[0]['shared_turn'])
         self.tomorrow()
-        self.exchange(self.person, 'I fixed the turntable.')
-        with patch('r3x.dreams.random.random', return_value=0):
-            self.reflect(proposal)
-        self.assertNotIn('dream_request', self.reflector.calls[0])
-        self.assertEqual(self.rows()[0]['inspiration'], self.source)
+        newer = self.exchange(self.person, 'I fixed the turntable.')
+        self.assertEqual(self.reflect(another)['dream'], 'saved')
+        self.assertEqual([r['inspiration'] for r in self.rows()], [newer])   # The newest night's dream.
         self.wake(dreams.EXPIRES)
         self.assertFalse(self.rows())
 
@@ -155,9 +159,15 @@ class DreamTests(TasteFixture):
             self.store.forget(conn, self.person)
         self.assertFalse(self.rows())
 
-    def test_a_week_without_a_dream_asks_for_one(self):
-        with patch('r3x.dreams.random.random', return_value=.8):
-            self.assertEqual(self.reflect(proposal)['dream'], 'saved')
+    def test_every_daily_review_dreams_even_the_day_after_one_was_told(self):
+        self.make()
+        self.wake()
+        self.hello(STORY)
+        self.assertIsNotNone(self.rows()[0]['shared_at'])
+        self.tomorrow()
+        self.exchange(self.person, 'I fixed the turntable.')
+        self.assertEqual(self.reflect(another)['dream'], 'saved')
+        self.assertEqual(len(self.rows()), 2)
 
     def test_only_an_exchange_can_be_cited_and_a_refusal_says_why(self):
         def lived(facts):
@@ -169,23 +179,20 @@ class DreamTests(TasteFixture):
         cite = reflection.schema_for(json.dumps(self.reflector.calls[0]))['properties']['dream']['items']['properties']
         self.assertEqual(cite['inspiration']['enum'], [self.source])
 
+    def test_a_phrase_that_rewords_the_scene_joins_it(self):
+        def reworded(facts):
+            result = proposal(facts)
+            result['dream'][0]['detail'] = 'The moon clicks into a pink ring.'
+            return result
+        self.assertEqual(self.reflect(reworded)['dream'], 'saved')
+        self.assertTrue(self.rows()[0]['scene'].endswith('The moon clicks into a pink ring.'))
+
     def test_punctuation_in_the_phrase_does_not_lose_a_dream(self):
         def hyphen(facts):
             result = proposal(facts)
             result['dream'][0]['detail'] = 'Roller-skates.'
             return result
         self.assertEqual(self.reflect(hyphen)['dream'], 'saved')
-
-    def test_ineligible_review_ignores_unsolicited_dream(self):
-        self.make()
-        self.wake()
-        self.hello(STORY)      # Told, within the week: the next one is left to chance.
-        self.tomorrow()
-        self.exchange(self.person, 'I fixed the turntable.')
-        with patch('r3x.dreams.random.random', return_value=.8):
-            self.reflect(proposal)
-        self.assertNotIn('dream_request', self.reflector.calls[0])
-        self.assertEqual(len(self.rows()), 1)
 
     def test_a_dream_does_not_take_shape_during_provider_startup_or_on_a_crash(self):
         self.make()

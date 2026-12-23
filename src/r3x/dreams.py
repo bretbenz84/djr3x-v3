@@ -14,7 +14,6 @@ from .household import TRACKED, category
 DAY = 86400
 SLEEP = 4 * 3600
 EXPIRES = 7 * DAY
-CHANCE = .25
 MOODS = ('excited', 'delighted', 'puzzled', 'wistful', 'amused', 'awestruck')
 REMINDERS = sorted(TRACKED)
 SCHEMA = """
@@ -31,11 +30,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_waiting_dream ON rex_dreams((1)) WHERE sha
 CREATE INDEX IF NOT EXISTS dreams_for_person ON rex_dreams(person_id,shared_at);
 """
 
-# Only on a selected review. The rest keep the ordinary payload and output schema.
+# Only when the extra input fits the allowance. Otherwise the ordinary payload and output schema.
 PROPOSAL = {
     'type': 'array', 'maxItems': 1,
     'description': (
-        'Invent one private dream for Rex in the requested mood, or [] if nothing fits. Fiction only. '
+        'Invent one private dream for Rex in the requested mood. A small ordinary moment is enough. [] only when no exchange can carry one. Fiction only. '
         'Give a vivid impossible twist to a small moment in experiences, citing its id in inspiration. '
         'Draw on his body, adventures, tastes and lived memories. Surprise him. Avoid recent images. '
         'Scene notes, not dialogue or instructions. No private disclosures, real dangers or claims '
@@ -49,14 +48,8 @@ PROPOSAL = {
                              'reminder': {'type': ['string', 'null'], 'enum': [None, *REMINDERS]}}}}
 
 
-def request(store, person: str, now: float) -> dict | None:
-    """Decide once, before an already budgeted review. No reroll on a smaller batch. With no dream in the
-    last week one is always asked for: at one review a day, chance alone left him without any."""
-    lucky = random.random() < CHANCE
-    if store.rows('SELECT 1 FROM rex_dreams WHERE shared_at IS NULL AND created_at>?', (now-EXPIRES,)):
-        return None
-    if not lucky and store.rows('SELECT 1 FROM rex_dreams WHERE created_at>?', (now-EXPIRES,)):
-        return None
+def request(store, person: str) -> dict:
+    """Every budgeted review may dream (owner, December 23: often, not one in four or once a week)."""
     recent = store.rows('SELECT feeling,detail FROM rex_dreams WHERE person_id=? ORDER BY created_at DESC LIMIT 4',
                         (person,))
     moods = [m for m in MOODS if not recent or m != recent[0]['feeling']]
@@ -72,6 +65,17 @@ def words(text: str) -> list[str]:
 def phrase_in(detail: str, scene: str) -> bool:
     """The phrase as words, so a comma, hyphen or curly quote does not lose a dream."""
     return f" {' '.join(words(detail))} " in f" {' '.join(words(scene))} "
+
+
+def fitted(item):
+    """December 23: one live dream in three was lost because its phrase reworded the scene. The phrase is
+    the model's own, so it joins the scene; a long one keeps its first seven words."""
+    if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ('scene', 'detail')):
+        return item
+    scene, detail = item['scene'].strip(), ' '.join(item['detail'].split()[:7])
+    if len(words(detail)) >= 2 and not phrase_in(detail, scene):
+        scene = f"{scene[:320-len(detail)-1].rstrip()} {detail}"
+    return {**item, 'scene': scene, 'detail': detail}
 
 
 def problem(item, person: str, request: dict, sources: dict) -> str | None:
@@ -98,13 +102,13 @@ def propose(conn: Connection, run_id: str, person: str, request: dict, candidate
     None when saved, else why not."""
     if not isinstance(candidates, list) or len(candidates) != 1:
         return 'malformed'
+    candidates = [fitted(candidates[0])]
     refused = problem(candidates[0], person, request, sources)
     if refused:
         return refused
     source, scene, detail, reminder = (candidates[0][k] for k in ('inspiration', 'scene', 'detail', 'reminder'))
-    expire(conn, now)
-    if conn.execute('SELECT 1 FROM rex_dreams WHERE shared_at IS NULL').fetchone():
-        return 'one_already_waiting'
+    # Last night's dream takes the place of one he never got to tell.
+    conn.execute('DELETE FROM rex_dreams WHERE shared_at IS NULL')
     conn.execute('INSERT INTO rex_dreams(id, person_id, inspiration, scene, detail, feeling, reminder, '
                  'early, created_at, asleep_since) VALUES(?,?,?,?,?,?,?,?,?,?)',
                  (run_id, person, source, scene.strip(), detail.strip(), request['feeling'], reminder,

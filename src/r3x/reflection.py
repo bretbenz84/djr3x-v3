@@ -384,13 +384,12 @@ def plan(store, now, model, monthly_usd, session_id=None, *, consider_dream=Fals
         if usd <= left:
             if consider_dream:
                 from . import dreams
-                request = dreams.request(store, chosen['person_id'], now)
-                if request:
-                    extended = json.dumps({**json.loads(payload), 'dream_request': request}, ensure_ascii=False)
-                    extra_estimate = estimate(model, extended)
-                    if extra_estimate <= left:
-                        chosen['dream_request'] = request
-                        payload, usd = extended, extra_estimate
+                request = dreams.request(store, chosen['person_id'])
+                extended = json.dumps({**json.loads(payload), 'dream_request': request}, ensure_ascii=False)
+                extra_estimate = estimate(model, extended)
+                if extra_estimate <= left:
+                    chosen['dream_request'] = request
+                    payload, usd = extended, extra_estimate
             return {'status': 'ready', 'chosen': chosen, 'payload': payload, 'estimate_usd': round(usd, 4),
                     'model': model, 'left_this_month_usd': round(left, 2),
                     'people_waiting': len(waiting)}

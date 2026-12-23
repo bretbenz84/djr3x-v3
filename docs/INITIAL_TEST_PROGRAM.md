@@ -152,8 +152,8 @@ December 17, 2026. During an ordinary supervised visit, keep drive disabled for 
 December 17, 2026. Observe this over normal visits with daily reflection enabled.
 
 1. After a one-on-one conversation and a normal shutdown, look for a
-   `reflection_finished` event with `dream` set to `saved`. After a week without a dream every
-   review asks for one, otherwise about one in four. `dream_reason` explains a refusal.
+   `reflection_finished` event with `dream` set to `saved`. Every daily review asks for one.
+   `dream_reason` explains a refusal.
    There should be no separate dream request to a model.
 2. After at least four hours off, let the same person greet Rex alone. Check the usual
    startup sounds and motion. Give him time for an ordinary conversation and a lull.

@@ -95,9 +95,9 @@ running.
   ask why and he explains. He keeps his opinion out of it when someone is upset or the talk is between
   other people. With the daily reflection switched on (`reflection_enabled`, a few cents a day), he can
   pick up new tastes from what happens in conversation and learn how he gets on with each person.
-- That same review can occasionally leave him a dream. After at least four hours off, he might share
+- That same review usually leaves him a dream. After at least four hours off, he might share
   it with you during a hello or suddenly remember it in a lull. A nightmare might leave him wanting
-  a little reassurance. He can hold an untold dream for a week. Once he tells it, you can ask about
+  a little reassurance. He keeps an untold dream until the next one, a week at most. Once he tells it, you can ask about
   it again. His startup sounds and movements stay the same.
 - He can bring up news headlines, local weather and stories about things you've told him you're
   interested in, but only when a conversation has run out of steam.

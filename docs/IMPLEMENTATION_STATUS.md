@@ -27,14 +27,20 @@ From session `b0d0a3e0`, Bret alone with Rex. Only 11 of 25 scored clips were na
 - **Release.** `release_poses` was refused whole while the arms were kept clear. It now leaves kept
   arms alone, releases the rest and returns a raised or lowered neck to normal.
 - **Dreams.** None had ever been saved. One of five eligible reviews asked for one and it was refused
-  with no reason logged. A review now always asks when there was no dream in the last week, then
-  one in four. Only listed exchanges can be cited, punctuation in the phrase no longer
+  with no reason logged. Owner, later that day: dream often. Every daily review now asks for one
+  when it fits the allowance, and a new dream replaces an untold one. Only listed exchanges can be cited, punctuation in the phrase no longer
   matters, and a refusal logs `dream_reason`.
 - **Room temperature.** The climate sensor in the base is silent (last seen reporting December 15).
-  Replies are now told so before choosing to check it. The sensor itself still needs a look.
+  Replies are now told so before choosing to check it. The sensor itself still needs a look
+  (the owner suspects a power cycle). "It's cold" after Rex's own line about the night or cars means
+  outside, so the OpenAI prompt sends him to the weather.
 
-The full suite ran 3,042 tests with 15 skips and no failures. These are blocked-I/O checks with synthetic voices, faces and servos, plus log replays. No hosted
-model, saved audio or robot was used. Live acceptance is open.
+The full suite ran 3,042 tests with 15 skips and no failures, using synthetic voices, faces and
+servos. Log replays cover the voice and face rules. With the real reply model, "It's cold" after the
+heated-seats line chose the weather in 6 of 6 runs, sensor silent or working. "Is it cold in here?"
+read the sensor in 2 of 3 and got only a reaction in the third. With the real reflection model on a
+private copy, 2 of 3 dreams were saved, then 3 of 3 once a reworded phrase joins its scene. No saved
+audio or robot was used. Live acceptance is open.
 
 ## Group speech, playback and room stops — December 21
 
@@ -270,7 +276,7 @@ rejected the plan because it was unavailable.
 
 ## Dreams — December 17
 
-- (Superseded December 23: a week without a dream always requests one.) With daily reflection
+- (Superseded December 23: every daily review requests one and the newest replaces an untold one.) With daily reflection
   enabled, one in four eligible reviews on average can request a dream
   if the extra input fits the allowance. The review uses the existing call and output limit.
   On a synthetic review with two recent details, the existing estimator put the additional
