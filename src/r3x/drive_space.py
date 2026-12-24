@@ -465,8 +465,10 @@ def clearance(telemetry, matrix, now, *, rear_matrix=None, telemetry_age=.5, mat
         'right_m': least([ring.get('rf'), ring.get('rb')]),
         'rear_m': rear,
         # The rear-left beam alone (the rear depth grid folded into rl looks straight back, not
-        # where the poker arm reaches): the poker arm's sensor since December 11.
+        # where the poker arm reaches): the poker arm's sensor since December 11, with left-back
+        # beside it since December 23.
         'rear_left_m': least([ring.get('rl_radial') if 'rl_radial' in ring else ring.get('rl')]),
+        'left_back_m': ring.get('lb'),
         'front_radial_left_m': least([ring.get('fl_radial') or ring.get('fl')]),
         'front_radial_right_m': least([ring.get('fr_radial') or ring.get('fr')]),
         'front_band_left_m': sectors['left'] if sectors else None,
@@ -490,7 +492,14 @@ def clearance(telemetry, matrix, now, *, rear_matrix=None, telemetry_age=.5, mat
 # Owner, December 11: a new, shorter poker arm points back-left and reaches only about 1.5 ft
 # (0.46 m), nearest the rear-left sensor: only that beam keeps it in now (the left side pair no
 # longer counts), and only for something within 0.5 m.
+# Owner, December 23 (run 2439f5c1): the arm came out into a trash can and its hand broke. The
+# rear-left beam read 0.66 m and the left side 0.12 m. The arm points between the rear-left and
+# left-back beams, so their average counts now too. An average alone would call a can at 0.12 m
+# clear whenever the other beam sees open floor, so each beam also has its own limit. Left-back's
+# is shorter: a wall beside him at 0.36 m may still leave the arm out (December 18), and at about
+# 0.3 m the wall would meet its tip.
 POKER_KEEP_CLEAR_M = .50
+POKER_SIDE_CLEAR_M = .35
 THROTTLE_KEEP_CLEAR_M = .30
 THROTTLE_EXTEND_CLEAR_M = .50
 
@@ -524,18 +533,22 @@ def throttle_room_m(space: dict) -> float | None:
 
 
 def arm_readings(space: dict) -> dict:
-    """What the reaching arms' sensors read, for the trace: the rear-left beam (poker), the front
-    right and straight ahead (throttle)."""
-    return {'rear_left_m': space.get('rear_left_m'), 'front_right_m': throttle_front_m(space),
+    """What the reaching arms' sensors read, for the trace: the rear-left and left-back beams
+    (poker), the front right and straight ahead (throttle)."""
+    return {'rear_left_m': space.get('rear_left_m'), 'left_back_m': space.get('left_back_m'),
+            'front_right_m': throttle_front_m(space),
             'ahead_m': space.get('front_center_m')}
 
 
 def poker_clearance(space: dict) -> str:
-    """Only the rear-left beam measures the poker arm's reach."""
-    rear = space.get('rear_left_m')
-    if rear is None:
+    """The poker arm points between the rear-left and left-back beams: clear only when their
+    average and each beam alone leave it room. Either one missing is unknown, not clear."""
+    rear, side = space.get('rear_left_m'), space.get('left_back_m')
+    if (rear is not None and rear < POKER_KEEP_CLEAR_M) or (side is not None and side < POKER_SIDE_CLEAR_M):
+        return 'too_close'
+    if rear is None or side is None:
         return 'no_reading'
-    return 'clear' if rear >= POKER_KEEP_CLEAR_M else 'too_close'
+    return 'clear' if (rear + side) / 2 >= POKER_KEEP_CLEAR_M else 'too_close'
 
 
 def arms_blocked(space: dict) -> frozenset[str]:
@@ -997,6 +1010,8 @@ def stationary_arm_blocks(telemetry, space, remembered, grid, camera, left_basel
     for x, y in remembered:
         gap = math.hypot(x, y) - RING_RADIUS
         if x < 0 and 0 < y < -x and gap < POKER_KEEP_CLEAR_M:
+            recent.add('poker')
+        if x < 0 and y >= -x and gap < POKER_SIDE_CLEAR_M:   # The left-back beam's side of the arm.
             recent.add('poker')
         if x > 0 and 0 <= y < x and gap < .30:
             recent.add('hero')

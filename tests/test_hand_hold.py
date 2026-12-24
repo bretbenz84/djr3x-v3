@@ -22,7 +22,7 @@ from tests.test_memory_core import MemoryFixture
 from tests.test_servos import Clock, PulsePort
 from tests.test_voice_core import Brain
 
-CLEAR = {'front_right_m': .9, 'front_radial_right_m': .85}
+CLEAR = {'front_right_m': .9, 'front_radial_right_m': .85, 'left_back_m': 1.5}
 
 
 class HandWatchTests(unittest.TestCase):
@@ -696,7 +696,7 @@ class HandConversationTests(MemoryFixture):
         from r3x.actions import how_it_went
         action = self.state.actions.recent[-1]
         self.assertEqual(action['motion']['status'], 'partial')
-        self.assertIn('no rear-left reading', how_it_went(action))
+        self.assertIn('no reading behind you on the left', how_it_went(action))
 
     def test_one_clear_reading_does_not_release_the_poker_arm_or_blame_a_blockage(self):
         robot, clock, port = self.robot()
@@ -720,7 +720,7 @@ class HandConversationTests(MemoryFixture):
         self.assertEqual((port.pose[12], port.pose[13]), (POKER_NEAR_OBSTACLE[12][1], POKER_NEAR_OBSTACLE[13][0]))   # Least far out.
         receipt = [m for m in session.history if 'Robot pose controller receipt' in str(m.get('content'))][-1]
         self.assertIn('PokerArmLimitedByObstacle', receipt['content'])
-        self.assertIn('0.5 m', receipt['content'])
+        self.assertIn('left-back sensors read something close', receipt['content'])
 
     def test_hold_this_with_a_full_hand_says_to_let_go_first(self):
         robot, clock, port = self.robot()

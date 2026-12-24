@@ -160,18 +160,18 @@ POSE_REFUSALS = {
     # Run 6549d643 (owner, November 21): a kept poker arm and fingers that never arrived were each said as "I couldn't
     # complete that movement.", and the model called the arm "a mystery" and blamed the wiring.
     'ArmKeptClearOfObstacle:poker': ("Something's too close behind me on my left for that arm.",
-        'Nothing moved: your poker arm stays folded while your rear-left sensor reads something within 0.5 m. It '
-        'comes out by itself once that sensor has read clear for two seconds. Say so once; it is not a fault.'),
+        'Nothing moved: your poker arm stays folded while your rear-left and left-back sensors read something close. It '
+        'comes out by itself once they have read clear for two seconds. Say so once; it is not a fault.'),
     # Owner, November 24: beside an obstacle the poker elbow and forearm come out a little instead of not at all.
     'PokerArmReadingUnavailable': ("I can't get a reading behind me on the left, so I'm keeping that arm close.",
-        'Your rear-left range reading is unavailable. The poker arm is limited. You do not know whether '
+        'Your rear-left or left-back range reading is unavailable. The poker arm is limited. You do not know whether '
         'anything is there. It can come out once you have two seconds of clear readings.'),
     'PokerArmWaitingForClearance': ("I'm waiting for a steady clear reading before I reach any farther.",
-        'The latest rear-left reading is clear. The poker arm is still limited until cleared for release.'),
+        'The latest readings behind you on the left are clear. The poker arm is still limited until cleared for release.'),
     'PokerArmLimitedByObstacle': ("Something's close behind me on my left, so that's as far as that arm goes.",
-        'It moved only part of the way: while your rear-left sensor reads something within 0.5 m the poker arm '
-        'comes out just a little and its swing stays put. It goes the rest of the way by itself once that sensor '
-        'has read clear for two seconds. Say so once; it is not a fault.'),
+        'It moved only part of the way: while your rear-left and left-back sensors read something close the poker arm '
+        'comes out just a little and its swing stays put. It goes the rest of the way by itself once they '
+        'have read clear for two seconds. Say so once; it is not a fault.'),
     'ArmKeptClearOfObstacle:throttle': (REACH_BLOCKED_LINE, REACH_BLOCKED_MEANING),
     'ArmKeptClearOfObstacle': ("Something's too close for my arms to move.",   # Several arms kept at once.
         'Nothing moved: your arms stay in while something is close to them, and come out by themselves once it is '

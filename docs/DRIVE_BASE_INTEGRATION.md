@@ -143,7 +143,7 @@ wheel control and stop zones. No firmware change is needed.
   temporarily disables both wall centring and front steering corrections.
   Rex stops if he loses that clearance or heading, or drifts more than 10°.
   Firmware stop zones and emergency side repulsion remain active. A lateral wall
-  alone does not put the poker in the rear-left obstacle zone.
+  alone does not put the poker in the rear-left obstacle zone, unless left-back reads it within 0.35 m (December 23).
 - A plan can add tucks between legs. Arms never unfold between legs. A turn checks
   the longer swing radius for an arm left out. A required throttle fold with no
   valid route refuses the move. If a new hazard threatens an arm left out while
@@ -168,7 +168,8 @@ wheel control and stop zones. No firmware change is needed.
   A missing scale or a look away
   cannot clear an existing camera warning. With no usable fit and no previous
   warning Rex has only ToF and recent range history to go on.
-- At wake the poker uses its rear-left beam (0.50 m), the throttle its
+- At wake and at rest the poker uses its rear-left beam (0.50 m), left-back beam (0.35 m) and their
+  average (0.50 m; December 23, [trash can](SERVO_INTEGRATION.md#december-23--the-poker-arm-and-the-trash-can)), the throttle its
   front-right beam and corroborated front bands (0.30 m). A lone grid cell
   cannot restart the wake timer. The hero checks the front-left radial at
   0.50 m and the left and centre grid bands at 0.30 m. The low left-front

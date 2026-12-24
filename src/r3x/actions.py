@@ -15,7 +15,7 @@ WHY_NOT = (
     (('ServoUnavailableOrParked',), 'your head and arms were not ready to move'),
     (('ServoArrivalTimeout',), 'the move got stuck partway'),
     (('ThrottleExtensionBlocked', 'ArmKeptClearOfObstacle'), 'something was too close for that arm'),
-    (('PokerArmReadingUnavailable',), 'you had no rear-left reading'),
+    (('PokerArmReadingUnavailable',), 'you had no reading behind you on the left'),
     (('PokerArmLimitedByObstacle',), 'something was too close behind you on the left'),
     (('PokerArmWaitingForClearance',), 'you were waiting for a steady clear reading'),
     (('AlreadyHoldingSomething',), 'your hand was already holding something'),

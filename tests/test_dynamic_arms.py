@@ -125,6 +125,27 @@ class DynamicArms(ArmFixture, unittest.TestCase):
         self.robot._arm_return.join(3.)
         self.assertFalse(self.robot.kept_arms)
 
+    def test_a_can_only_the_left_back_beam_sees_keeps_the_poker_in_until_it_is_gone(self):
+        # Run 2439f5c1 (owner, December 23): the arm came out into a trash can and the hand broke.
+        self.room(rl=663, rl_radial=663, lb=117)
+        self.drive.tick_arm_clearance()      # Already out when the can shows up: it goes in.
+        self.assertIn('poker', self.robot.kept_arms)
+        self.assertEqual(self.pose(dict(POKER_DRIVE)), dict(POKER_DRIVE))
+        for _ in range(4):                   # And stays in however long the can stands there.
+            self.clock.wait(4.)
+            settle()
+            self.assertNotIn('poker', self.drive.tick_arm_clearance() or ())
+            if self.robot._arm_return is not None:
+                self.robot._arm_return.join(3.)
+        self.assertEqual(self.pose(dict(POKER_DRIVE)), dict(POKER_DRIVE))
+        self.room(rl=2000, lb=1500)
+        self.clock.wait(9.)                  # Past what he remembers seeing there.
+        settle()
+        self.drive.tick_arm_clearance()
+        self.clock.wait(2.1)
+        settle()
+        self.assertIn('poker', self.drive.tick_arm_clearance())
+
     def test_a_missing_right_back_cannot_rule_out_a_tight_passage(self):
         self.room(rb=-1, lf=360, lb=450)
         self.drive.tick_arm_clearance()

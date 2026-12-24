@@ -6,6 +6,26 @@ and movement while talking. The follow-on adds optional live composition, confir
 handoff, operator tools and microphone protection. **Not activated or validated on
 hardware.** The owner asked to leave V2 running and prepare cutover for later.
 
+## December 23 — the poker arm and the trash can
+
+Owner: the arm came out into a trash can beside him, and the magnetic hand fell off and broke. Run `2439f5c1`,
+15:58:28: rear-left read 0.66 m and the nearer left-side sensor 0.12 m (the log kept only the nearer of the
+two). Since December 11 only rear-left counted, so the arm came out.
+
+The arm points between the rear-left and left-back sensors. `drive_space.poker_clearance` now keeps it in, or
+tucks it if it is already out, when any of these holds:
+
+- The average of the two is under 0.5 m (owner's request).
+- Rear-left alone is under 0.5 m, as before.
+- Left-back alone is under 0.35 m. An average alone would pass a can at 0.12 m whenever rear-left saw open floor.
+
+A wall beside him at 0.36 m with open floor behind still leaves the arm out (December 18). Either sensor missing
+keeps it in. What left-back saw within 0.35 m also counts for eight seconds after he moves. The `arm_clearance`
+trace now has `left_back_m`. Mac-side only, no firmware change.
+
+Limit: something narrow standing between the two beams is seen by neither, and is forgotten after eight seconds.
+Synthetic checks, including the logged distances; not yet run on the robot.
+
 ## December 18 — wink direction and talking visor
 
 The owner confirmed that plain `WINK` closes Rex's left eye. The knowing laugh

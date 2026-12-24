@@ -17,7 +17,7 @@ from .adapters.esp32 import DriveLink, RadarLink, open_serial
 from .contracts import Cancellation, Cancelled, ProviderFailure
 from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, RING, camera_arm_hazards, proximity_arms, stationary_arm_blocks,
                           ExtensionGrid, extension_hazards, POKER_KEEP_CLEAR_M, THROTTLE_EXTEND_CLEAR_M,
-                          allowed_turn, arm_readings, arms_blocked, beside_gap, body_room,
+                          allowed_turn, arm_readings, arms_blocked, beside_gap, body_room, poker_clearance,
                           camera_points, clearance, corner_gaps, corner_points, corner_steer, describe_bearing, face_range,
                           front_room, front_surface, image_bearing, move_allowance, out_of_view, radar_bodies,
                           seen_points, steer, wall_angle, wrap, AXLE_AFT, BODY_HALF_WIDTH, CORNER_SLOW_M, FRONT_MARGIN, NECK_TRAVEL_DEG,
@@ -4676,7 +4676,7 @@ class DriveBase:
             self._arm_blocked_shown = None
             return None
         # A missing reading becoming an actual obstacle matters even while the arm stays in.
-        shown = (kept & blocked, 'poker' in kept and space.get('rear_left_m') is None,
+        shown = (kept & blocked, 'poker' in kept and poker_clearance(space) == 'no_reading',
                  details.get('blocks'), details.get('unavailable'))
         if self.trace and shown != self._arm_blocked_shown and kept & blocked:
             # Run 6549d643 (November 21): the poker arm stayed in all run and nothing said what it saw.

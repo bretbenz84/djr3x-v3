@@ -6,6 +6,12 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## The poker arm and the trash can — December 23
+
+The poker arm came out into a trash can only a left-side sensor saw, and the hand broke. It now needs room at the
+rear-left and left-back sensors: their average and each one alone. Synthetic checks only; the live check is a soft
+object at his left-back with the arm in, then taken away. [Details](SERVO_INTEGRATION.md#december-23--the-poker-arm-and-the-trash-can).
+
 ## Going to whoever asked, and getting to know JT — December 23
 
 From session `2439f5c1`: Bret and JT in the living room, eight minutes.

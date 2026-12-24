@@ -4,6 +4,7 @@ danced to while it plays, "stop" or "stop dancing" ends it, and "wiggle your fin
 Fake serial, fake clock, fake lights and scripted model calls only. Nothing here moves the robot, and
 whether the reply model picks dance, arm_dance or finger_wiggle from the descriptions is a paid probe's
 job, not this file's."""
+import time
 from uuid import uuid4
 
 from r3x.contracts import Cancellation, Capture, ToolCall, Transcript
@@ -288,6 +289,12 @@ class WheeledDanceTests(DanceRobot):
             settle()
             start = len(self.port.packets)
             self.robot.execute_pose('dance', Cancellation(), 'd')
+            # Something at the left-back tucks the poker arm first; the dance goes on once that is done.
+            deadline = time.monotonic() + 5.
+            while self.robot.dance._thread is None and time.monotonic() < deadline:
+                self.robot.before_frame(allow_idle=True)
+                time.sleep(.01)
+            self.phrase()
             self.phrase()
             self.assertTrue(sent(self.port, start))
             self.assertEqual(self.turns(), [])

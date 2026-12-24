@@ -1196,7 +1196,7 @@ class ArmClearanceTests(ArmFixture, unittest.TestCase):
         before = self.pose((6, 12, 13))
         with patch.object(self.drive, 'space', return_value={}) as sensor:
             for distance in (None, None, .4, .37, None):
-                sensor.return_value = {'rear_left_m': distance, 'front_right_m': .8}
+                sensor.return_value = {'rear_left_m': distance, 'left_back_m': 1.5, 'front_right_m': .8}
                 self.assertIsNone(self.drive.tick_arm_clearance())
         records = [row['rear_left_m'] for row in self.drive.trace.rows if row['event'] == 'arm_clearance']
         self.assertEqual(records, [None, .4, None])
@@ -1320,10 +1320,10 @@ class GeometryTests(unittest.TestCase):
         # Owner, December 11: the new poker arm reaches back-left, nearest the rear-left sensor. Firmware folds the rear
         # depth grid (straight back) into rl; something right behind him must not keep the arm in.
         tof = {'fl': 3000, 'fr': 3000, 'fl_radial': 3000, 'fr_radial': 3000, 'rl': 300, 'rr': 300,
-               'rl_radial': 1800, 'rr_radial': 1800, 'lf': 200, 'lb': 200, 'rf': 1500, 'rb': 1500}
+               'rl_radial': 1800, 'rr_radial': 1800, 'lf': 200, 'lb': 400, 'rf': 1500, 'rb': 1500}
         space = clearance({'received_at': 1., 'tof_mm': tof}, {'grid': [3500]*64, 'rej': [4095]*8, 'received_at': 1.}, 1.)
         self.assertEqual(space['rear_left_m'], 1.8)
-        self.assertNotIn('poker', arms_blocked(space))     # A wall beside his left no longer counts either.
+        self.assertNotIn('poker', arms_blocked(space))     # Nor a wall beside his left, past arm's length.
         space = clearance({'received_at': 1., 'tof_mm': {**tof, 'rl_radial': 450}},
                           {'grid': [3500]*64, 'rej': [4095]*8, 'received_at': 1.}, 1.)
         self.assertIn('poker', arms_blocked(space))

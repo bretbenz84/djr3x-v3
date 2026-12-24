@@ -441,7 +441,7 @@ class ThrottleSpaceTests(unittest.TestCase):
     """Owner, November 20: the throttle arm is on his right and reaches straight ahead."""
     # Read-only reading on the charger, November 20: open at the front left, 0.46 m at the front right.
     NOV20 = {'front_m': .472, 'front_left_m': 1.088, 'front_center_m': .62, 'front_right_m': .472,
-             'front_radial_right_m': .456, 'left_m': .421, 'right_m': .701, 'rear_left_m': 2.}
+             'front_radial_right_m': .456, 'left_m': .421, 'right_m': .701, 'rear_left_m': 2., 'left_back_m': .55}
 
     def test_only_the_front_right_keeps_the_throttle_in_and_under_a_third_of_a_metre(self):
         from r3x.drive_space import arms_blocked
@@ -453,6 +453,20 @@ class ThrottleSpaceTests(unittest.TestCase):
         self.assertIn('poker', arms_blocked({**self.NOV20, 'rear_left_m': .45}))   # ...the rear-left beam within 0.5 m does.
         self.assertNotIn('poker', arms_blocked({**self.NOV20, 'rear_left_m': .55}))
         self.assertIn('poker', arms_blocked({**self.NOV20, 'rear_left_m': None}))   # No reading keeps it in.
+
+    def test_the_poker_arm_needs_room_at_the_rear_left_and_the_left_back_together(self):
+        # Owner, December 23 (run 2439f5c1): out into a trash can at rear-left 0.66 m, left side 0.12 m.
+        from r3x.drive_space import poker_clearance
+        def reads(rear, side):
+            return poker_clearance({'rear_left_m': rear, 'left_back_m': side})
+        self.assertEqual(reads(.663, .117), 'too_close')
+        self.assertEqual(reads(.52, .4), 'too_close')     # Neither beam alone, but their average.
+        self.assertEqual(reads(4., .117), 'too_close')    # Open floor at one beam never averages the can away.
+        self.assertEqual(reads(.45, 2.), 'too_close')
+        self.assertEqual(reads(None, .117), 'too_close')
+        self.assertEqual(reads(1.56, .36), 'clear')       # A wall beside him (December 18).
+        self.assertEqual(reads(2., None), 'no_reading')
+        self.assertEqual(reads(None, 2.), 'no_reading')
 
     # Run 3010103e (owner, November 27): after the kitchen look-around, a cabinet 12-15 cm ahead of his left and
     # middle, the front-right beam reading nothing and the depth matrix's right band 3.5 m. The arm came out.
