@@ -38,6 +38,8 @@ IGNORED_LINES = 2              # Unanswered lines in a row that count as being i
 CUE_FROM = 12.                 # A wait at least this long shows on him partway through...
 CUE_AGAIN = (10., 16.)         # ...and again this often, so a long quiet is never a switched-off Rex.
 THINKING = 2.5                 # Their move in a game: people think before they answer.
+PICK_UP_AFTER = 5.             # A thought someone left hanging: he asks for the rest once this quiet has passed.
+PICK_UP_WITHIN = 30.           # Later than this it is stale.
 FRET_REST = 90.                # Seconds before he fidgets with boredom again; other feelings may still show.
 HALF_LIFE = {'curiosity': 150., 'mischief': 120., 'affection': 240., 'embarrassment': 60.}
 
@@ -59,6 +61,7 @@ APPETITE = {
     'opener': (40., {}),       # Saved since last time: nearly always how he starts.
     'dream': (5., {}),
     'aim': (3., {'curiosity': 1.}),
+    'get_to_know': (12., {'curiosity': 3.}),   # Someone new comes before most things he could do.
     'question': (2.2, {'curiosity': 2., 'affection': 1.5}),
     'follow_up': (2.4, {'affection': 1.5, 'curiosity': 1.}),
     'callback': (1.6, {'affection': 1.5, 'mischief': 1.5}),
@@ -96,6 +99,9 @@ DIRECTIONS = {
     'dud': 'Your last line was a joke and it died: no laugh, no smile, nothing. It was: "{line}" Do what anyone does when '
            'their own joke dies in the air: a few plain words at your own expense. {how} Under ten '
            'words. Do not quote, name or explain the joke or its subject, make a new joke of it, or bring them into it.',
+    'pick_up': 'Someone was telling you something and stopped partway: "{text}" It has been quiet since, so they are waiting to '
+               'see whether you care. React to the part you did hear, in a few words, and ask for the rest of it. If a word '
+               'sounds misheard, ask about that instead of guessing. One short line.',
     'ignored': 'Your last few lines went by and that is fine. One short, wry line at your own expense about how you are '
                'coming across tonight, then you let them be. Nothing about them, their silence or being ignored.',
 }
@@ -124,6 +130,8 @@ class Director:
         self.recent = deque(maxlen=8)  # Kinds of thing he did, newest last.
         self.owed = None               # His last own line, until someone responds or its time passes.
         self.joke = None               # A delivered joke still waiting for its laugh.
+        self.hanging = None            # Words left unfinished, for him to pick up: {'text', 'at'}.
+        self.told = None               # The same, once more words came: joined if those trail off too.
         self.dud_at = float('-inf')
         self.fretted_at = float('-inf')
         self.owned_up = False          # This silence already had its line at his own expense.
@@ -170,9 +178,16 @@ class Director:
             else:
                 self._settle()
         self.joke = None
+        self.told, self.hanging = self.hanging or self.told, None
         self.owned_up = False
         self.boredom = 0.
         self.wait = self.cue_at = None
+
+    def left_hanging(self, text, now):
+        """They stopped partway and he kept quiet for them. Fragments close together are one thread."""
+        before = self.told if self.told and now - self.told['at'] <= PICK_UP_WITHIN else None
+        said = ' '.join(t for t in (before and before['text'], (text or '').strip()) if t)
+        self.hanging, self.told = {'text': said[-400:], 'at': now}, None
 
     def amused(self, now):
         """A laugh or a smile at his line."""
@@ -193,6 +208,7 @@ class Director:
     def said(self, text, now, *, joke=False, own=None, person=None):
         """A line of his that was heard to its end. `own` is the move when nobody asked for it."""
         self.joke = {'line': text[:300], 'at': now} if joke else None
+        self.hanging = self.told = None
         self.wait = self.cue_at = None
         self.boredom = 0.
         if own:
@@ -229,6 +245,10 @@ class Director:
         """None while he waits; 'dud' for a joke that just died; 'cue' for a flicker of feeling; 'act'."""
         if self.owed and now - self.owed['at'] > ANSWERED_WITHIN:
             self._settle()
+        if self.hanging and now - self.hanging['at'] > PICK_UP_WITHIN:
+            self.hanging = None
+        if self.hanging:
+            return 'pick_up' if quiet >= PICK_UP_AFTER else None
         if self.joke and now - self.joke['at'] > JOKE_LANDS_WITHIN + 10:
             self.joke = None   # Something else had the floor meanwhile (a song, a game): too late to mind.
         if self.joke and now - self.joke['at'] >= JOKE_LANDS_WITHIN and quiet >= JOKE_LANDS_WITHIN - .5:
@@ -254,6 +274,10 @@ class Director:
     def dud(self, now):
         joke, self.joke, self.dud_at = self.joke, None, now
         return Move('dud', DIRECTIONS['dud'].format(line=joke['line'], how=self.rng.choice(RUEFUL)), kind_of_beat='gesture')
+
+    def pick_up(self, now):
+        hanging, self.hanging = self.hanging, None
+        return Move('pick_up', DIRECTIONS['pick_up'].format(text=hanging['text']), question=True)
 
     def cue(self, now, reason='cue'):
         """(name, expression, size, sound) for a flicker of feeling that needs no words."""
@@ -288,6 +312,10 @@ class Director:
             weight *= (answered + laughed + 2.) / (tries + 3.) * 1.5
             if ignored >= IGNORED_LINES:
                 weight *= .1 if move.kind in ADDRESSED else 3.
+            if move.kind == 'get_to_know':
+                # Getting to know someone is one question after another, as long as they answer; less each time.
+                weights.append(weight * .8 ** done.count(move.kind))
+                continue
             if done[-1:] == [move.kind]:
                 weight *= .02
             elif move.kind in done[-3:]:

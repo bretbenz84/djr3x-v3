@@ -94,6 +94,7 @@ OUTCOME_FIELDS = ('event_id', 'kind', 'status', 'heard_complete_phrases', 'targe
 # until nobody has spoken this long. Was a fixed two minutes; October 24 (b5ef657c): one line taken
 # as meant for someone else, with the owner alone, kept him silent and still for four minutes.
 HUMAN_FLOOR_SECONDS = 20.
+UNFINISHED_FLOOR_SECONDS = 4.5   # Someone who stopped partway: a moment to go on, then he may ask (December 23).
 
 
 def public_outcome(row):
@@ -184,7 +185,7 @@ class Initiative:
         """Words heard while people hold the floor keep it theirs until they go quiet."""
         for row in self.feedback:
             if row['action'] == 'yield_floor' and row['expires_at'] > at:
-                row['expires_at'] = max(row['expires_at'], at + HUMAN_FLOOR_SECONDS)
+                row['expires_at'] = max(row['expires_at'], at + (UNFINISHED_FLOOR_SECONDS if row.get('unfinished') else HUMAN_FLOOR_SECONDS))
 
     def scheduling_context(self, source):
         return {'revision': self.schedule_revision, 'source_id': source,

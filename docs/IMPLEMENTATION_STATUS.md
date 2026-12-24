@@ -6,6 +6,43 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Going to whoever asked, and getting to know JT — December 23
+
+From session `2439f5c1`: Bret and JT in the living room, eight minutes.
+
+- **Wrong person.** "Come here" was defined as the nearest person, twice, and that was JT. Bret's voice was unnamed both times
+  (sound from two directions) but scored .51 and .67 against his saved voice, and one of the two faces resembled his.
+  `CoreState.likely_asker` now joins voice and face for the wheels only: it names no speaker and reaches no learning or memory.
+  Come here goes to `speaker` when that person is in view, and he does not switch to someone else if their face drops out.
+  When two people are in view and nothing says who asked, he asks (`WhoAskedUnclear`). After a turn they dictated, he
+  goes to the person straight ahead, not the largest face.
+- **"Stop! Why are you going?"** did not halt him: only a bare stop did, and the stop detector scored it .42 over the
+  motors. A stop said first now halts moving wheels whatever follows.
+- **JT unanswered.** "I did." got silence, and so did his story, twice, as an unfinished thought. An unfinished thought held
+  every line of Rex's for 20 s. It now holds him 4.5 s, then he asks for the rest (`pick_up`). Silence after someone new answers him is questioned once.
+- **No personal questions.** Every one needed that person alone with Rex. `acquaintance.py` adds `get_to_know`: a general
+  question to someone new, by name, with others present and nothing private in it. New means no saved voice, or under five
+  things they told him themselves. After two questions running he gives something of his own. The plan had said
+  "stay put and let him tell me a little about himself if he feels like it"; the planner is now told not to wait.
+- **Cancelled lines.** Two lines were dropped because Bret's blurred face came back into view and counted as an arrival.
+- **What was learned.** JT's face: five pictures, recognized most of the rest of the visit. His voice: linked to his name, two of the
+  three clips and 4.5 of the 8 seconds it needs. That is kept, and his next clear sentences add to it.
+
+Checks: 3,067 blocked-I/O tests with 15 skips and no failures, including the production session with a scripted model and a simulated base.
+Paid text probes with fictional people: come-here and nearby drive requests 11 of 11, and a simulated two-minute guest visit
+(one run before; five after, while the wording was tuned. The first asked eight questions and was judged nagging,
+which led to the two-question rule. The last is shown):
+
+| | Before | Now |
+| --- | ---: | ---: |
+| Guest's turns answered within 15 s | 2 of 8 (within 10 s) | 8 of 8 |
+| Questions to the guest | 0 | 4 |
+| Longest stretch with nothing | 34 s | 13 s |
+| Judged nagging | no | no |
+
+One run is direction, not proof. Real voices, faces, wheels and a real guest are untested:
+[live checks](INITIAL_TEST_PROGRAM.md#someone-new-and-who-asked).
+
 ## Wheels lost to one slow write, and no more whispering — December 23
 
 From sessions `2c067a70` and `ec479ed3`. Asked to roll forward a foot, Rex said "My wheels aren't connected".

@@ -32,6 +32,14 @@ class StopPhraseTests(unittest.TestCase):
             self.assertFalse(is_stop_command(text), text)
 
 
+    def test_a_stop_said_first_halts_the_wheels_whatever_follows(self):
+        from r3x.session import opens_with_stop, stop_heard_over
+        for text in ('Stop! Why are you going?', 'Rex, stop. Wrong person.', 'Hold it! Back up.'):
+            self.assertTrue(opens_with_stop(text) and stop_heard_over(text, ''), text)
+        for text in ('Whoa! Look at that.', 'Stop by the store later. Okay?', "Don't stop. Keep going.", 'Come here. Stop there.'):
+            self.assertFalse(opens_with_stop(text), text)
+
+
 class HeardWhileBusyTests(unittest.TestCase):
     def test_a_stop_is_transcribed_and_obeyed_while_the_conversation_queue_is_full(self):
         trace = Trace()

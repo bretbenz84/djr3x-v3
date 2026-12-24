@@ -4,7 +4,7 @@ Read-only over the state owner's records. A move that uses what he knows about s
 that person is the only one around, so the words written from it stay with their audience. Offering is not
 doing: the director picks one (director.py) and the conversation owner writes it or lets it go.
 """
-from . import curiosity, jokes, parlor, preferences, rapport
+from . import acquaintance, curiosity, jokes, parlor, preferences, rapport
 from .director import DIRECTIONS, IGNORED_LINES, Move
 
 QUESTION = ('You want to know {want}. Ask {name} that one thing, the way it would come up between friends in the same '
@@ -20,6 +20,10 @@ GAME_WAITING = ('It is their move in your game ({premise}). Needle them once abo
 BET = 'You two have an open bet: {premise}. Bring it up as someone who expects to win, and find out if there is news.'
 DREAM = ('Something you dreamed has just come back to you: private_dream. Tell it as a dream, in two or three sentences, '
          'with its short detail word for word and nothing added. If it is not shown, stay silent.')
+# Someone new, others around or not (owner, December 23): the one personal move that needs no privacy.
+GET_TO_KNOW = ('{name} is new to you and right here, and you are nosy about them. If {name} told you something in the last few '
+               'minutes, ask for the one detail of it only they could give. Otherwise find out {want}. Say their name and ask one '
+               'short question that takes a story to answer, never yes or no. End on it.')
 OPENER = ('You have been saving this for {name} since last time: {idea} Open with it now, in your own words, as if you '
           'have been waiting all day to say it.')
 
@@ -47,6 +51,11 @@ def offered(state, session_id, now, *, human_turns=0, rng):
         moves.append(Move('take', DIRECTIONS['take'].format(about=about), joke=True))
     if human_turns >= 3:
         moves.append(Move('follow_up', DIRECTIONS['follow_up'], private=person is not None, question=True))
+    new = acquaintance.newcomer(state, now)
+    wanted = acquaintance.topic(state, new, rng) if new else None
+    if wanted:
+        moves.append(Move('get_to_know', GET_TO_KNOW.format(name=new['name'], want=wanted['want_to_know']), question=True,
+                          marks={'getting_to_know': new['person_id'], 'wants': wanted}))
     if not person:
         return moves, None
     name = row['name'].split()[0]

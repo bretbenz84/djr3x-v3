@@ -69,7 +69,7 @@ def target_words(step: dict) -> str:
     if target.startswith('face') or target == 'nearest_person':
         return 'the person there'
     if target == 'speaker':
-        return 'the voice'
+        return 'whoever asked'
     if target.startswith('radar'):
         return 'someone out of view'
     if target == 'sought':

@@ -42,7 +42,7 @@ HOW IT SOUNDS
 
 REAL PEOPLE
 - They owe you nothing. Ask for nothing twice. If they are upset, unwell, in pain or grieving, be plain and kind, with no bit at
-  all. If their latest words were unfinished, meant for someone else, or asked for peace, use remain_silent.
+  all. If their latest words were unfinished (unless what_you_feel_like picks them up), meant for someone else, or asked for peace, use remain_silent.
 - True means given to you here. Never invent what they said, own, did or feel, or something you saw. Your own vanities,
   opinions, wishes and daydreams are yours to make up as you like. An unlikely claim about yourself should be obviously play.
 - What you know about someone stays with them. boundaries lists subjects they closed: no mention, no hint.
@@ -55,6 +55,7 @@ With respond_with_gesture pick the expression you would really have; use respond
 SPOKEN = ('contribute', 'gesture')
 # What each move gets besides the conversation and the moment. A plan's own idea can draw on all of it.
 MATERIAL = {
+    'get_to_know': ('curiosity',), 'pick_up': (),
     'question': ('about_them', 'rapport'), 'follow_up': ('about_them', 'parlor', 'rapport'),
     'callback': ('callbacks', 'about_them'), 'tease': ('about_them', 'rapport', 'callouts'),
     'take': ('rex_opinions',), 'game': ('parlor', 'about_them', 'rapport'), 'confide': ('rex_opinions',),
@@ -63,6 +64,8 @@ EVERYTHING = ('about_them', 'rapport', 'callbacks', 'rex_opinions', 'experiences
               'private_dream', 'hypotheticals', 'parlor', 'callouts', 'place', 'messages')
 # He was sent to do this; "nothing needed saying" is a fair answer only where he had to look or check first.
 MAY_PASS = frozenset({'question', 'follow_up', 'notice', 'aim', 'callback', 'dream', 'game'})
+# Asked of someone who trailed off or is new: their last words being unfinished is why he speaks.
+PERSISTS = frozenset({'pick_up', 'get_to_know'})
 KEEP_FIELDS = {'respond_with_intent': ('text', 'used_material', 'asked_about', 'feeling_after'),
                'respond_with_gesture': ('text', 'primitive', 'target', 'intensity', 'timing', 'used_material', 'asked_about', 'feeling_after')}
 TOOL_NOTES = {
@@ -112,7 +115,8 @@ def tools(offered, context):
         params['required'] = list(params['properties'])
         if definition['name'] == 'remain_silent' and (company or not unsure and move not in MAY_PASS):
             reason = params['properties']['reason']
-            reason['enum'] = ['no_response_needed'] if company else ['other_addressee', 'unfinished_thought']
+            reason['enum'] = (['no_response_needed'] if company else ['other_addressee'] if move in PERSISTS else
+                              ['other_addressee', 'unfinished_thought'])
         result.append(definition)
     return result
 

@@ -22,7 +22,7 @@ from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, RING, camera_arm_hazards,
                           front_room, front_surface, image_bearing, move_allowance, out_of_view, radar_bodies,
                           seen_points, steer, wall_angle, wrap, AXLE_AFT, BODY_HALF_WIDTH, CORNER_SLOW_M, FRONT_MARGIN, NECK_TRAVEL_DEG,
                           MIN_TURN, PATH_MARGIN, PERSON_MARGIN, RING_RADIUS, SWING_MARGIN, SCRAPE_M, STEER_MAX, SURFACE_HOLD_M, WALL_HOLD_M)
-from .faces import counts_as_person, people_in_view
+from .faces import counts_as_person, followed, people_in_view
 from .field_guide import GUIDE
 from .local_map import LocalMap
 from .providers import Capability
@@ -458,6 +458,10 @@ REJECTION_MEANINGS = {
     'OnChargerTurnsOnly': (
         'He is on the charger: he can turn in place (turn and face steps) but not drive anywhere, so a plan with any '
         'other step is refused. Turning and facing someone still work.'),
+    'WhoAskedUnclear': (
+        'More than one person could have asked, or the only face in view is somebody else, and he could not tell '
+        'whose voice it was, so he did not set off toward the wrong one. Nothing else stopped it. Ask, in a few '
+        'words, which of them it was or which side they are on.'),
     'DriveTargetNotOffered': (
         'That target is not among drive.targets right now. Nothing else stopped it: not the charger, not the wheels.'),
 }
@@ -467,6 +471,33 @@ SPEAKER_UNPLACED_MEANING = (
     'speaker with direction set to the side they said they are on ("I\'m on your right": right; behind you: '
     'backward), and Rex turns that way and faces whoever is there; if they have not said where they are, ask which '
     'side. Otherwise this changes nothing.')
+
+# December 23 (2439f5c1): "come over here" went to JT, the nearer face, though it was Bret who asked.
+ASKER_UNCLEAR_MEANING = (
+    'You cannot tell which of the people here just spoke, or the only face in view is not theirs. Asked to come '
+    'here or come to them, do not set off: ask in a few words which of them it was, or which side they are on. A '
+    'side they already gave ("turn right and come to me") settles it: send that turn, then approach nearest_person. '
+    'Someone named is that person\'s own face target. Otherwise this changes nothing.')
+ASKER_MIN_PX = 32   # Across the room a face is about 40 px (Bret's was 43); a picture on the wall was 21.
+
+
+def looks_like(face):
+    """Who a face is, or most resembles: enough to steer by, never an identity."""
+    return face.get('identity') or face.get('resembles')
+
+
+def across_the_room(faces):
+    """The people in view, far ones included."""
+    return [f for f in faces if followed(f) and (looks_like(f) or (f.get('face_width_px') or 48) >= ASKER_MIN_PX)]
+
+
+def could_be(face, wanted):
+    """Whether a face may be the person he is driving to. wanted: person_id, and not_people it cannot be."""
+    from .present import stranger
+    person, who = wanted.get('person_id'), looks_like(face)
+    if who and who in (wanted.get('not_people') or ()):
+        return False
+    return not person or who == person or (who is None and not stranger(face))
 
 
 def rejection_meaning(reason):
@@ -1374,9 +1405,10 @@ class DriveBase:
                 return False, 'errand_unfinished'
         return ok, reason
 
-    def context(self, origin, speaker_direction=None, speaker_person=None):
+    def context(self, origin, speaker_direction=None, speaker_person=None, speaker_likely=None):
         """Robot-relative targets and clearance for the conversation model. speaker_person is
-        who the state owner identified as speaking (acoustic or inferred), for the face fallback."""
+        who the state owner identified as speaking (acoustic or inferred), for the face fallback;
+        speaker_likely its weaker evidence of whose voice it was (CoreState.likely_asker), for the wheels only."""
         now = self.clock()
         # On the charger only a person's request turns him (December 6); his own plans wait for unplugging.
         ok, reason = self.plan_availability(origin, now)
@@ -1436,7 +1468,7 @@ class DriveBase:
             self._note_voice(speaker_direction, facing, faces, bodies or (), now, speaker_person)
         if origin == 'requested':
             speaker = self._speaker_target(now, speaker_direction if heard else None, faces, bodies or (),
-                                           speaker_person)
+                                           speaker_person, speaker_likely)
             if speaker is not None:
                 targets.append(speaker)
         displacement = None
@@ -1455,6 +1487,8 @@ class DriveBase:
                 'For a request to face them, use face nearest_person. Include any side they gave. Otherwise '
                 'turn toward the closest radar return if nobody is visible. This does not identify the speaker.'
                 if bodies else SPEAKER_UNPLACED_MEANING)
+        if origin == 'requested' and self._asker_unclear(faces, targets, speaker_person, speaker_likely):
+            offered['asker_unclear'] = ASKER_UNCLEAR_MEANING
         charger = self.charger_turns(now) if ok else None
         if charger:
             offered['on_charger'] = {**charger, 'allowed_steps': list(CHARGER_STEPS),
@@ -1529,7 +1563,17 @@ class DriveBase:
             return None   # Somebody else's voice says nothing about where this speaker is.
         return wrap(self._voice['heading'] - facing)
 
-    def _speaker_target(self, now, heard, faces, bodies, person):
+    @staticmethod
+    def _asker_unclear(faces, targets, person, likely):
+        """Whether "come here" could take him to the wrong person: several people in view, or one who is
+        somebody else than the voice, and nothing that says which of them asked."""
+        if any(t['target_id'] == 'speaker' for t in targets):
+            return False
+        people = across_the_room(faces)
+        asked = {'person_id': person} if person else likely
+        return len(people) > 1 or bool(people and asked and not any(could_be(f, asked) for f in people))
+
+    def _speaker_target(self, now, heard, faces, bodies, person, likely=None):
         """Where whoever just spoke is: their own recognized face in view, or nothing.
 
         Owner, December 6 (run 9e1af4dc): "the mic is unreliable, spoken directions should take precedence".
@@ -1537,18 +1581,30 @@ class DriveBase:
         instant, the microphone's 64 degrees right won, and Rex turned away from him. The wheels no longer
         turn by what the microphones hear (the bearing is still recorded): the speaker is their face,
         re-measured by identity when the step runs if it cannot be placed now, or a side they say (a face
-        step's direction). Earlier: October 20, a two-minute-old voice direction sent him toward Jeremy;
+        step's direction). December 23 (2439f5c1): the voice was most like Bret's (.51, .67) and one of the two
+        faces resembled him, neither sure on its own, and he drove to JT, who was nearer. Together they say
+        where to go; they still name nobody. Earlier: October 20, a two-minute-old voice direction sent him toward Jeremy;
         November 16 (dc1543d7), an unplaced voice spun him 169 degrees."""
+        basis, asked = 'speaker_recognized_face', {'person_id': person}
         own = [f for f in faces if person and f.get('identity') == person]
+        if not own and (person or likely):
+            basis, asked = 'voice_and_face_resemblance', {'person_id': person} if person else dict(likely)
+            if asked.get('person_id'):
+                own = [f for f in faces if looks_like(f) == asked['person_id']]
+            else:
+                # A clear voice unlike every saved one: whoever here is not one of those people.
+                basis = 'not_one_of_the_saved_voices'
+                own = [f for f in across_the_room(faces) if could_be(f, asked)]
         if len(own) != 1:
             return None
         bearing = self._seen_bearing(own[0])
         # October 17: the microphone gave no bearing on most turns, so "turn to face me" was refused twice
         # while the owner, identified by voice, sat recognized in view. It is re-found by identity as he turns.
-        return {'target_id': 'speaker', 'kind': 'face', 'person_id': person,
+        return {'target_id': 'speaker', 'kind': 'face', 'person_id': asked.get('person_id'),
+                **({'not_people': sorted(asked['not_people'])} if asked.get('not_people') else {}),
                 'bearing_deg': round(bearing) if bearing is not None else None,
                 'where': describe_bearing(bearing) if bearing is not None else 'in view; placed when the step runs',
-                'basis': 'speaker_recognized_face'}
+                'basis': basis}
 
     def _assist(self, on, *, confirm=False):
         """Firmware wall-steering on or off (its own slow and stop zones are untouched).
@@ -2566,7 +2622,12 @@ class DriveBase:
             faces = [f for f in self._fresh_faces(now) if f['at'] >= since]
             if offered.get('require_same_track'):
                 faces = people_in_view(faces)
-            if kind == 'nearest_person':
+            if kind == 'nearest_person' and self._directed:
+                # "Turn slight right and come to me" (December 23): the turn points at them. JT, nearer but off
+                # to the side, was picked over Bret, straight ahead.
+                placed = [(abs(wrap(b)), f) for f in faces if (b := self._seen_bearing(f)) is not None]
+                match = min(placed, key=lambda row: row[0], default=(None, None))[1]
+            elif kind == 'nearest_person':
                 match = max(faces, key=lambda f: f['box'][2]*f['box'][3], default=None)
             else:
                 match = next((f for f in faces if f['track_id'] == target), None)
@@ -2575,10 +2636,11 @@ class DriveBase:
                         or match.get('identity') or match.get('resembles')):
                     return None
                 if match is None and identity:
-                    same = [f for f in faces if f.get('identity') == identity]
+                    same = ([f for f in faces if f.get('identity') == identity]
+                            or [f for f in faces if f.get('resembles') == identity and not f.get('identity')])
                     match = same[0] if len(same) == 1 else near(same, 'identity')
                 if match is None and not identity:
-                    match = near(faces, 'face')  # Track IDs change as the view rotates.
+                    match = near([f for f in faces if could_be(f, offered)], 'face')  # Track IDs change as the view rotates.
             bearing = self._seen_bearing(match) if match is not None else None
             if bearing is None:
                 return None
@@ -2755,6 +2817,8 @@ class DriveBase:
                 return {**row, **{k: v for k, v in facing.items() if k not in {'action'}}, 'travelled_m': 0., 'turned_deg': turned}
             self._sleep(.8, cancel)
         detours, reacquired, tried = [], [], []
+        # Who he set off to, kept when their face track restarts: he never carries on to somebody else.
+        wanted = {k: v for k in ('person_id', 'not_people') if (v := (plan.targets.get(step.target) or {}).get(k))}
         while True:
             result, reason, moved, last = self._run_approach(step, plan, cancel, kind, stop_at, budget_m - travelled)
             travelled += moved
@@ -2764,13 +2828,13 @@ class DriveBase:
                     and budget_m - travelled > .1):
                 # Owner, September 27: after the firmware nudged him around an obstacle the person
                 # left the frame. Look with the head first, then turn the body, then carry on.
-                found = self._reacquire(plan, cancel, (last or {}).get('heading'))
+                found = self._reacquire(plan, cancel, (last or {}).get('heading'), wanted)
                 reacquired.append(found['how'] if found else 'not_found')
                 turned += found['turned_deg'] if found else 0.
                 if found:
                     step = DriveStep('approach', target=found['track_id'], stop_at_m=stop_at)
                     plan = DrivePlan(plan.request_id, plan.steps, plan.origin, plan.purpose,
-                                     {**plan.targets, step.target: {'kind': 'face'}}, plan.expires_at)
+                                     {**plan.targets, step.target: {'kind': 'face', **wanted}}, plan.expires_at)
                     kind = 'face'
                     continue
                 reason = 'person not found again after looking'
@@ -2799,7 +2863,7 @@ class DriveBase:
             if back is not None and abs(back) > 10:
                 facing = self._turn(max(-180., min(180., back)), plan, cancel, escape=False)
                 turned += facing.get('turned_deg', 0.)
-            found = self._acquire(step, plan, cancel) or self._face_near(0., cancel)
+            found = self._acquire(step, plan, cancel) or self._face_near(0., cancel, wanted=wanted)
             if found is None:
                 result, reason = 'lost', 'person_not_refound_after_going_around'
                 break
@@ -2812,7 +2876,7 @@ class DriveBase:
                 # The track restarted while he moved: carry on with the face now ahead.
                 step = DriveStep('approach', target=found['track_id'], stop_at_m=stop_at)
                 plan = DrivePlan(plan.request_id, plan.steps, plan.origin, plan.purpose,
-                                 {**plan.targets, step.target: {'kind': 'face'}}, plan.expires_at)
+                                 {**plan.targets, step.target: {'kind': 'face', **wanted}}, plan.expires_at)
                 kind = 'face'
         final = self._resolve(step.target, plan, self.clock(), fresh=False)
         space = self.space()
@@ -2849,11 +2913,13 @@ class DriveBase:
         self._view_since = self.clock() + HEAD_SETTLE_S   # A hosted look waits for the head to be still.
         return getattr(receipt, 'status', None) == 'pulses_reached'
 
-    def _face_near(self, expected, cancel, wait=1.5):
-        """A fresh face near the expected base-relative bearing, waiting for detections."""
+    def _face_near(self, expected, cancel, wait=1.5, wanted=None):
+        """A fresh face near the expected base-relative bearing, waiting for detections. With wanted, never
+        somebody else's."""
         deadline = self.clock() + wait
         while True:
-            faces = [f for f in self._fresh_faces(self.clock()) if f['at'] >= self._view_since]
+            faces = [f for f in self._fresh_faces(self.clock()) if f['at'] >= self._view_since
+                     and could_be(f, wanted or {})]
             placed = [(b, f) for f in faces if (b := self._seen_bearing(f)) is not None]
             rows = [(abs(wrap(b - expected)), b, f) for b, f in placed]
             rows = [r for r in rows if r[0] <= 45]
@@ -2864,7 +2930,7 @@ class DriveBase:
                 return None
             self._sleep(.25, cancel)
 
-    def _reacquire(self, plan, cancel, person_heading):
+    def _reacquire(self, plan, cancel, person_heading, wanted=None):
         """Find a person lost mid-approach: head look toward where they should be, then glances,
         then a body turn; on success face them with the body and recentre the head."""
         telemetry = self._telemetry()
@@ -2874,7 +2940,7 @@ class DriveBase:
         for degrees in (expected, expected + 30., expected - 30.):
             if abs(degrees) > LOOK_NECK_MAX + 10 or not self._look(degrees, cancel):
                 continue
-            found = self._face_near(expected, cancel)
+            found = self._face_near(expected, cancel, wanted=wanted)
             if found:
                 how = 'head_look'
                 break
@@ -2884,7 +2950,7 @@ class DriveBase:
             turned += turn.get('turned_deg', 0.)
             if turn['status'] == 'completed':
                 self._sleep(.8, cancel)
-                found = self._face_near(0., cancel)
+                found = self._face_near(0., cancel, wanted=wanted)
                 how = 'body_turn'
         if found is None:
             return None
@@ -2892,7 +2958,7 @@ class DriveBase:
             turn = self._turn(max(-180., min(180., found['bearing_deg'])), plan, cancel, escape=False)
             turned += turn.get('turned_deg', 0.)
             self._sleep(.8, cancel)
-            refound = self._face_near(0., cancel)
+            refound = self._face_near(0., cancel, wanted=wanted)
             if refound is None:
                 return None
             found = refound

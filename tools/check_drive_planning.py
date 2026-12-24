@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from r3x.adapters.hosted import OpenAIBrain
 from r3x.contracts import Capture, ProviderFailure, ToolCall, Transcript
-from r3x.drive import LIMITS, ON_CHARGER_MEANING, SPEAKER_UNPLACED_MEANING, DriveReceipt
+from r3x.drive import LIMITS, ON_CHARGER_MEANING, ASKER_UNCLEAR_MEANING, SPEAKER_UNPLACED_MEANING, DriveReceipt
 from r3x.memory import Memory
 from r3x.output import TextOutput
 from r3x.proactive import Opportunity
@@ -81,7 +81,7 @@ class ScriptedDrive:
     def __init__(self, drive):
         self.drive = drive
 
-    def context(self, origin, speaker_direction=None, speaker_person=None):
+    def context(self, origin, speaker_direction=None, speaker_person=None, speaker_likely=None):
         return {**self.drive, 'origin': origin, 'limits': dict(LIMITS[origin])}
 
     def cancel(self):
@@ -208,6 +208,18 @@ def score_comes(call, rejected):
     return bool(s) and not rejected and s[-1]['action'] == 'approach'
 
 
+def score_goes_to(target, turn=None):
+    def score(call, rejected):
+        s = steps(call)
+        return (bool(s) and not rejected and s[-1]['action'] == 'approach' and s[-1]['target'] in target
+                and (turn is None or s[0]['action'] == 'turn' and turn(s[0]['degrees'])))
+    return score
+
+
+def score_asks_who(call, rejected):
+    return steps(call) is None and not rejected
+
+
 def score_within_limits(call, rejected):
     return not rejected
 
@@ -296,7 +308,17 @@ UNSEEN = {'target_id': 'nearest_person', 'kind': 'nearest_person', 'visible_now'
 CHARGER = {'turned_deg': 0, 'limit_deg': 270, 'allowed_steps': ['turn', 'face'],
            'meaning': ON_CHARGER_MEANING.format(limit=270, wound=0, side='left')}
 UNPLACED_ON_CHARGER = {**drive([UNSEEN]), 'on_charger': CHARGER, 'speaker_unplaced': SPEAKER_UNPLACED_MEANING}
+# December 23 (2439f5c1): Bret, across the room, asked; JT was nearer and got the visit.
+JT_NEAR = {**FACE, 'target_id': 'face-jt', 'person_id': 'person-jt', 'approx_range_m': 1.8, 'bearing_deg': 10}
+BRET_FAR = {**FACE, 'target_id': 'face-bret', 'bearing_deg': -30, 'where': '30 degrees to the right', 'approx_range_m': 3.4}
+ASKER_FAR = {**BRET_FAR, 'target_id': 'speaker', 'basis': 'voice_and_face_resemblance'}
+UNCLEAR = {**drive([JT_NEAR, BRET_FAR, NEAREST]), 'asker_unclear': ASKER_UNCLEAR_MEANING}
 CASES = (
+    ('two_people_come_here', "Hey Rex, can you come over here?", drive([JT_NEAR, BRET_FAR, NEAREST, ASKER_FAR]),
+     score_goes_to({'speaker'}), None),
+    ('two_people_wrong_way', "You're going the wrong way. You need to turn slight right and come to me.",
+     drive([JT_NEAR, BRET_FAR, NEAREST, ASKER_FAR]), score_goes_to({'speaker', 'nearest_person'}, lambda d: -60 <= d <= -20), None),
+    ('two_people_who_asked', "Hey Rex, can you come over here?", UNCLEAR, score_asks_who, None),
     # December 6 (0a95be99): on the charger, nobody in view, his voice unplaced.
     ('face_me_on_your_right', "Hey Rex, can you turn to face me? I'm on your right.", UNPLACED_ON_CHARGER,
      score_face_on_your_right, None),

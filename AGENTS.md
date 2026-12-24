@@ -43,6 +43,11 @@ implemented. Update status and evidence when implementation actually lands.
   other voice or recognized person came up in ten minutes, and nobody has been
   silent for five. Also `inferred`, with the same exclusions; other voices are never
   tied to that person.
+- "Come here" means whoever asked, never whoever is closest (owner, December 23). Whose saved voice a clip most
+  resembles and whose face is in view may together say where to drive (`likely_asker`). That names no speaker and
+  feeds no attribution, learning, memory or wording. With several people and no evidence, he asks.
+- Someone new gets asked about themselves with others in the room (owner, December 23), using only general questions:
+  nothing others told him about them.
 - Someone introduced by another person is learned from the room (owner ruling, October 20):
   while that person has no saved voice or face, the state owner links the one unknown voice
   heard since shortly before the introduction (never the introducer's, nothing close to a

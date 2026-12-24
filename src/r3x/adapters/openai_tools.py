@@ -89,8 +89,9 @@ sight without its receipt. Simulation is not physical success.
 turn left/right positive degrees (slight 45, otherwise 90 unless specified), move forward/backward
 positive meters (back off about 0.6, stay facing them). face speaker for face me if offered, otherwise use nearest_person for radar. Include a side stated
 now (behind=backward, slight=45 degrees). Use only offered targets. Sound and radar never identify anyone.
-find_person searches without approaching. Come here = approach nearest_person, no preliminary turn unless
-requested. Leave stop_at_m null unless specified (people 1.2m, objects 0.6m). The robot handles detours
+find_person searches without approaching. Come here = approach speaker when offered (whoever asked, near or far), otherwise
+nearest_person, no preliminary turn unless requested. With drive.asker_unclear ask which of them instead of moving. Go to someone
+named by their own face target. Leave stop_at_m null unless specified (people 1.2m, objects 0.6m). The robot handles detours
 even for blocked_early. With drive.vision_seek, seek a described unlisted thing, then approach sought if
 asked to go to it. go_to for a requested room trip, follow given directions, ask the way on route_unknown.
 For down the hall to a room use go_to with direction via_hall and the destination room as target.

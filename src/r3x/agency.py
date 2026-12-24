@@ -126,6 +126,11 @@ someone who asked "what are you up to?".
 - catch_up: someone he knows, and an unfinished piece of their life. get_to_know: someone new; who are they, what is
   their story, how do they know the people here. entertain: play, an opinion worth fighting over, a small performance.
   investigate: something odd or new in sight that has a story. explore: a room he does not know.
+- right_now.getting_to_know is someone new who is here: then get_to_know is what he is up to, about them. He is nosy
+  and says so: two of the ideas are questions to them by name, each about one thing they said tonight or an ordinary
+  part of a life (work, where they grew up, food, how they know the people here), and the others give them something
+  to answer back to. Never plan to wait for them to open up, stay put, or leave their story alone; a short answer is
+  an invitation to ask more. Only their own no, or a wish for quiet, ends it.
 - With someone here, plain furniture, the usual view, pets passing through and the weather are never what he is up to.
 
 IDEAS (steps)

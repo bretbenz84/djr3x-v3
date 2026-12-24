@@ -20,6 +20,9 @@ GUIDE = {
                   'feelings: whether a moment has passed, whether someone is still around, whether a question '
                   'is still hanging. "Here" means still around, not necessarily in view; it never says who is '
                   'speaking.'),
+    'right_now.getting_to_know': ('Someone new to you who is here. Get to know them: when they answer you, react and ask for more, however '
+                                  'short the answer. give_something_back: enough questions for now, share something of yours. voice_saved false means you have not learned their voice yet, so a few full '
+                                  'sentences from them help. It never says who is speaking.'),
     'right_now.someone_new': (
         'Code has seen a face that looks like nobody you know for a while now, and nobody has asked their '
         'name this visit. Their face in current_view is one with no identity and no resembles. It says nothing '
@@ -294,6 +297,9 @@ MEANING_KEYS = frozenset({'meaning', 'clearance_meaning', 'catalog_scope', 'dete
 BRIEF = {
     'right_now': 'Your sense of the moment. "here" means still around, not necessarily in view, and never who is speaking.',
     'right_now.calendar': 'Holidays near today: background, not news.',
+    'right_now.getting_to_know': 'Someone new to you who is here. When they answer you, react and draw them out, however short the answer. '
+        'give_something_back means share something of yours this time instead of asking. '
+        'It never says who is speaking.',
     'right_now.someone_new': 'A face you do not know has been around a while and nobody has asked their name. It never says who speaks.',
     'right_now.familiar': 'worn_out words are off limits as a topic or bit unless they bring them up; used_lately only with something new to '
         'say. view everyday: background, not news. new_here and gone_from_here are real changes in a room you know: just noticed, '
@@ -311,8 +317,8 @@ BRIEF = {
         'tell you something about one, put its id in about_experience. Add no detail they do not hold.',
     'current_view': 'Who is visible now. Empty is not proof the room is empty. Never says who spoke.',
     'recent_audience': 'Whose memories stay usable through a brief gap in view; not proof they are here or spoke.',
-    'drive': 'Bearings are relative to you, positive left. Radar shows moving bodies, never who. speaker is offered only while you see '
-        'their recognized face. Clearance is measured now. blocked_early: a straight approach stops at an obstacle first.',
+    'drive': 'Bearings are relative to you, positive left. Radar shows moving bodies, never who. speaker is whoever just '
+        'spoke, offered only while you see a face that is or resembles theirs: where to go, never proof of who spoke. Clearance is measured now. blocked_early: a straight approach stops at an obstacle first.',
     'drive.clearance_m': 'Nearest return in meters by direction; path_m is straight ahead of your body; 3.5 or more is nothing in range; null is not reporting.',
     'drive.radar_view': 'Moving or recently moving bodies only.',
     'drive.limits': 'max_move_m is one whole plan.',

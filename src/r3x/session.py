@@ -6,6 +6,7 @@ import threading
 import time
 from uuid import uuid4
 
+from . import acquaintance
 from .contracts import ASR, Brain, Cancellation, Cancelled, Capture, ProviderFailure, Snapshot, Transcript, ToolCall, ToolText
 from .field_guide import GUIDE
 from .addressee import CONVERSATIONAL, guarded
@@ -360,6 +361,13 @@ def is_stop_command(text: str) -> bool:
     return phrases > 0
 
 
+def opens_with_stop(text: str) -> bool:
+    """A stop said first, with more after it: "Stop! Why are you going?" (December 23, 2439f5c1: he rolled on
+    to the wrong person). For moving wheels only. A lone "Whoa!" before other words is a remark."""
+    first = re.split(r'[.!?]', text.strip(), maxsplit=1)[0]
+    return is_stop_command(first) and not set(re.findall(r'[a-z]+', first.lower())) <= {'whoa', 'oh'}
+
+
 def stop_heard_over(text: str, own: str) -> bool:
     """A stop phrase or collision warning in sound captured while Rex himself was speaking
     (syntax only, like is_stop_command). Owner, October 24: he talks while he rolls, and a stop
@@ -367,6 +375,8 @@ def stop_heard_over(text: str, own: str) -> bool:
     are set aside and the strict rule applies to what is left: his own "whoa" never stops him."""
     def words(value):
         return re.findall(r"[a-z']+", value.lower().replace("’", "'"))
+    if not own and opens_with_stop(text):
+        return True
     mine = set(words(own))
     rest = ' '.join(w for w in words(text) if w not in mine)
     return is_stop_command(rest) or (is_collision_warning(text) and not is_collision_warning(own))
@@ -729,7 +739,8 @@ class Session:
         if row is None:
             self.trace.emit('curiosity_topic_not_offered', turn_id=turn_id, topic=topic[:80])
             return
-        person = (context.get('personal_memory') or {}).get('person_id')
+        person = ((context.get('agency_step') or {}).get('getting_to_know')
+                  or (context.get('personal_memory') or {}).get('person_id'))
         try:
             with self.state.store.transaction() as conn:
                 curiosity.record(conn, row, person, self.state.wall_clock())
@@ -938,6 +949,9 @@ class Session:
         familiar = self._familiar(here=[p['person_id'] for p in picture['people_here']])
         if familiar:
             picture['familiar'] = familiar
+        new = acquaintance.picture(self.state, self.trace.clock())
+        if new:
+            picture['getting_to_know'] = new
         return picture
 
     def _familiar(self, context=None, here=None):
@@ -1538,7 +1552,8 @@ class Session:
             if (director.joke or director.owed) and state.present.smiled_at_last_line():
                 director.amused(now)
             said = state.present.last_rex or {}
-            decision = director.tick(now, quiet, company=company, uncertain=bool(state.present.empty_views >= 8),
+            # Company slows him down for people talking to each other, never for someone he is getting to know.
+            decision = director.tick(now, quiet, company=company and acquaintance.newcomer(state, now) is None, uncertain=bool(state.present.empty_views >= 8),
                                      question=bool(said.get('question') and state.present.speech_at < said['at']),
                                      playing=bool(director.wait is None and not state.present.unanswered
                                                   and parlor.on(state.store, self.session_id)))
@@ -1553,7 +1568,8 @@ class Session:
                 playing = state.present.unanswered < directing.IGNORED_LINES and parlor.on(state.store, self.session_id)
                 if not playing and state.agency.idea_waiting(now) and state.agency.subject_present(now):
                     options.append(directing.Move('aim', ''))
-                move = director.dud(now) if decision == 'dud' else director.choose(options, now)
+                move = (director.dud(now) if decision == 'dud' else director.pick_up(now) if decision == 'pick_up'
+                        else director.choose(options, now))
                 if move is None:
                     director.acted('nothing', quiet)
                     return False
@@ -2545,7 +2561,8 @@ class Session:
             if self.state and not self.state.frozen and getattr(self.output,'drive',None) is not None:
                 context['drive'] = self.output.drive.context('self_initiated' if opportunity else 'requested',
                     speaker_direction=None if opportunity else (context.get('speaker') or {}).get('direction'),
-                    speaker_person=None if opportunity else (context.get('speaker') or {}).get('speaker_id'))
+                    speaker_person=None if opportunity else (context.get('speaker') or {}).get('speaker_id'),
+                    **({'speaker_likely': likely} if not opportunity and (likely := self.state.likely_asker()) else {}))
                 if not opportunity:
                     recent = context['drive'].get('recent_motion') or ()
                     if recent and capture.ended_at <= (recent[-1].get('started_at') or 0):
@@ -2862,6 +2879,9 @@ class Session:
                                                 'meaning': GUIDE['hypotheticals']}
                 if agency_step['scope']=='general':
                     self._general_beat(context)
+                if agency_step.get('wants'):
+                    # The general question he has for someone new, recorded as asked only if he asks it.
+                    context['curiosity'] = {'still_unknown': [agency_step['wants']], 'meaning': GUIDE['curiosity']}
                 if self.tastes_enabled and agency_step['kind'] == 'contribute' and not agency_step.get('overtaken'):
                     # The planner can introduce a subject nobody has mentioned. Give the performer
                     # the relevant stance too, so a heard line can put it to rest across visits.
@@ -3197,6 +3217,20 @@ class Session:
                     'A clue is open and someone just spoke. If their words were any attempt at a response, right or '
                     'wrong, rule on it now with jeopardy_ruling. Stay silent only if the words were not meant as a '
                     'response (talk to someone else or a pet, an unfinished thought).'})))
+            new = (context.get('right_now') or {}).get('getting_to_know') if self.state else None
+            if (new and not opportunity and not game_on and not context.get('sentry') and transcript.trusted
+                    and len(calls) == 1 and calls[0].name == 'remain_silent' and not generated.strip()
+                    and calls[0].arguments.get('reason') == 'no_response_needed' and not self.state.initiative.silent
+                    and acquaintance.answering(self.state, new, self.trace.clock())):
+                # December 23 (2439f5c1): "Bret told me you helped bring Max into the world." "I did." Silence.
+                # Asked about once; then the silence stands.
+                from dataclasses import replace as replace_snapshot
+                self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='newcomer_silence_retry',
+                                reasoning_effort=getattr(self.brain, 'reasoning_effort', None))
+                calls = generate(replace_snapshot(snapshot, messages=(*snapshot.messages, {'role': 'developer', 'content':
+                    f"You were just talking to {new['name']}, who is new to you, and these words are most likely the answer. "
+                    'However short, it is an opening: react to it in a few words and ask for more of the story. Stay '
+                    'silent only if the words were plainly for someone else, a goodbye or a wish to be left alone.'})))
             repeated = (self._repeats_recent_line(calls[0])
                         if (agency_step or company_change) and len(calls) == 1 and not generated.strip() else None)
             silence = (calls[0].arguments.get('reason') if agency_step and agency_step['kind'] in {'contribute', 'gesture'}
@@ -3734,13 +3768,17 @@ class Session:
                         put_phrase(phrases,text,cancel)
                     def drive_followup(call, output, images=(), inspection=None, replan=False, wordless=False, arrived=False,
                                        retry=False, reached=None, short=None):
+                        # Still the same person asking: a second try goes to them too.
+                        asker = {} if origin != 'requested' else {
+                            'speaker_person': (context.get('speaker') or {}).get('speaker_id'),
+                            **({'speaker_likely': likely} if (likely := self.state.likely_asker()) else {})}
                         # One bounded continuation: explain a refusal/incomplete motion,
                         # or answer look_after from a frame captured after motion.
                         continuation = (*call.preamble,
                             {'type':'function_call','call_id':call.call_id,'name':call.name,'arguments':json.dumps(call.arguments)},
                             {'type':'function_call_output','call_id':call.call_id,'output':json.dumps(output)})
                         followup_context = {**{k:v for k,v in context.items() if k!='scene_description'},
-                            'drive':self.output.drive.context(origin) if self.output.drive else None}
+                            'drive':self.output.drive.context(origin, **asker) if self.output.drive else None}
                         if retry:
                             followup_context['drive_refusal_replan'] = True
                         if inspection is not None:
@@ -4269,9 +4307,15 @@ class Session:
                         # counted from the last words heard: on his own beat long after anyone spoke, nothing
                         # is held. October 13: "Max, why are you crying?" held him two minutes; October 24
                         # (b5ef657c): two fixed two-minute holds with the owner alone.
-                        from .proactive import HUMAN_FLOOR_SECONDS
-                        self.proactive_hold_until = max(self.proactive_hold_until,
-                                                        self.last_trusted_speech_at + HUMAN_FLOOR_SECONDS)
+                        from .proactive import HUMAN_FLOOR_SECONDS, UNFINISHED_FLOOR_SECONDS
+                        # December 23 (2439f5c1): JT's story, left at "He started crying, and then", waited
+                        # twenty seconds. A thought left hanging holds him only a moment, then he asks for the rest.
+                        hanging = result.data['reason'] == 'unfinished_thought' and not opportunity
+                        if hanging:
+                            self.state.director.left_hanging((noise_after['current'][2] if noise_after else transcript).text,
+                                                             self.trace.clock())
+                        self.proactive_hold_until = max(self.proactive_hold_until, self.last_trusted_speech_at
+                                                        + (UNFINISHED_FLOOR_SECONDS if hanging else HUMAN_FLOOR_SECONDS))
                         if result.data['reason']!='talking_to_animal':
                             self.state.initiative.cancel_schedule('quiet_or_human_floor')
                     self.history.extend((

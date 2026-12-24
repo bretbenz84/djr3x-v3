@@ -14,7 +14,7 @@ from .group_turns import TurnQueue
 from .laughter import possible_laugh
 from .thermal import ThermalGauge, name as thermal_name
 from .speakers import VoicePreview
-from .session import FRAGMENT_JOIN_SECONDS, is_collision_warning, is_quiet_command, is_stop_command, stop_heard_over
+from .session import FRAGMENT_JOIN_SECONDS, is_collision_warning, is_quiet_command, is_stop_command, opens_with_stop, stop_heard_over
 
 # Voiced time within one utterance before it yields an unheard reply. Live September 28:
 # every phantom "Oh."/"Okay." noise capture had <= 0.48 s voiced; real speech >= 0.64 s.
@@ -497,7 +497,7 @@ class VoiceRuntime:
                     guarded = self.guarding()
                     shutdown = command in SHUTDOWN_COMMANDS
                     warning = (self.drive is not None and self.drive.moving.is_set()
-                               and is_collision_warning(transcript.text))
+                               and (is_collision_warning(transcript.text) or opens_with_stop(transcript.text)))
                     if (capture.self_noise_risk and transcript.trusted and not shutdown and not warning
                             and not is_stop_command(transcript.text)
                             and (transcript.avg_logprob is None or transcript.avg_logprob < SELF_NOISE_LOGPROB)):
@@ -1090,7 +1090,10 @@ class VoiceRuntime:
             # A tiny or weak detection (a portrait, a false positive) is not a newcomer.
             return [f for f in self.arrivals.faces if 0 <= at-f['at'] <= 1.5 and
                     (f.get('identity') or (f.get('face_width_px') or 48) >= 48)]
-        visible_at_start = max(len(event.faces), len(company(now)), 1)
+        # December 23 (2439f5c1): Bret's blurred face dropped out and came back, and twice a line to JT was thrown
+        # away as if someone had walked in. A second person seen this lately was already here.
+        from .present import HERE_SECONDS
+        visible_at_start = max(len(event.faces), len(company(now)), 2 if now - present.company_at <= HERE_SECONDS else 1)
         def valid():
             nonlocal invalidation_reason
             # Sample the producer timestamp before the clock: a microphone frame

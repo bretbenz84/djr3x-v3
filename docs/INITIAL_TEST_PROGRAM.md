@@ -778,6 +778,19 @@ Deliberate false self-identification is a limit to document, not something a cos
 threshold or text model can solve universally. The prototype learns a voice-to-claimed-
 identity association; it is not legal identity verification.
 
+## Someone new, and who asked
+
+December 23. Two people, Rex off the charger, clear floor.
+
+1. Stand farther away than the other person and say "Hey Rex, come over here." He should come to you, or ask which side you are on.
+   Swap and repeat. `drive_step` and `tool_proposed` show the target (`speaker`).
+2. Have him head for the wrong place, then say "Turn slight right and come to me."
+3. While he rolls, say "Stop! Why are you going?" He should halt at once.
+4. Introduce someone new and let them talk to him for five minutes. He should answer them, ask about their life by name,
+   and give something of his own between questions. Have them stop mid-story: he should ask for the rest within about six seconds.
+5. Look for `face_learning_saved`, `newcomer_voice_linked` and their voice being saved after three clear sentences.
+6. Nothing you told him privately about them should come up.
+
 ## Feelings and timing
 
 December 23. One person, robot awake and on the charger unless noted. The session log's `director_move` and `director_cue` rows

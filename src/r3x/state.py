@@ -56,6 +56,11 @@ CARRY_GAP_SECONDS = 300.      # Nobody speaking this long ends the conversation 
 # December 23 (b0d0a3e0): asking that of motion-blurred and very short clips left Bret, alone with
 # Rex, unnamed on 14 of 25 scored clips. Those rest on nobody else being around (owner, October 16).
 CARRY_VOICE_FLOOR = .25
+# Where to drive when someone says "come here" (December 23, 2439f5c1). Weaker than naming a speaker, and used
+# for nothing else: Bret's two unnamed calls scored .51 and .67; JT has scored .16-.46 against Bret. A still,
+# clear clip under the second number is none of the people whose voices are saved (JT's were .31).
+ASKER_VOICE_FLOOR = .48
+ASKER_UNLIKE_ANYONE = .38
 # A person spoken about is linked by a name someone said this recently in the conversation, so
 # "he plays the cello" right after "Sam Rivera is my partner" is about Sam (October 16).
 MENTION_SECONDS = 600.
@@ -621,6 +626,15 @@ class CoreState:
                 # and was refused. Coming to whoever asked is an approach to the nearest person,
                 # which looks for them first; it names nobody.
                 raw = {**raw, 'target': 'nearest_person'}
+            if (action == 'approach' and raw.get('target') == 'nearest_person' and origin == 'requested'
+                    and not any(s.action == 'turn' for s in steps)):
+                # December 23 (2439f5c1): "come over here" from Bret, across the room, became an approach to the
+                # nearest person, who was JT. Coming to whoever asked is an approach to them. A turn they
+                # dictated first still wins (spoken directions, December 6).
+                if 'speaker' in offered:
+                    raw = {**raw, 'target': 'speaker'}
+                elif drive.get('asker_unclear'):
+                    raise ValueError('WhoAskedUnclear')
             if (action == 'face' and named == 'speaker' and 'speaker' not in offered and steps
                     and origin != 'self_initiated' and 'nearest_person' in offered):
                 # December 1 (522663b2): "Can you turn around and face me again?" became a half turn and
@@ -894,6 +908,30 @@ class CoreState:
         if conversation and now-conversation['last_at'] <= COMPANY_SECONDS:
             people.add(conversation['person'])
         return len(people) > 1 or bool(not named_only and people and now-self.present.company_at < COMPANY_SECONDS)
+
+    def likely_asker(self):
+        """Whose voice the current words most resemble, for the wheels only (drive.context speaker_likely).
+
+        {'person_id'}: the saved voice it is most like, or the newcomer whose voice is being gathered.
+        {'not_people'}: a clear voice unlike every saved one. None: no idea. Never a speaker: nothing here
+        reaches attribution, learning, enrollment, memory or the words he uses."""
+        if not self.current:
+            return None
+        _, _, transcript, _, attribution = self.current
+        if attribution.speaker_id or not transcript.trusted:
+            return None
+        track = self.tracker.tracks.get(attribution.track_id)
+        if track is not None and track.person_id and attribution.reason != 'tentative_continuity':
+            return {'person_id': track.person_id}
+        ranked = attribution.candidates
+        if not ranked:
+            return None
+        if ranked[0][1] >= ASKER_VOICE_FLOOR:
+            clear = len(ranked) == 1 or ranked[0][1] - ranked[1][1] >= self.tracker.policy.margin
+            return {'person_id': ranked[0][0]} if clear else None
+        if attribution.reason == 'session_track' and ranked[0][1] < ASKER_UNLIKE_ANYONE:
+            return {'not_people': tuple(self.store.profiles(self.tracker.namespace))}
+        return None
 
     def infer_speaker(self, attribution, capture, transcript, observation, faces):
         """Layer presence over a near-threshold voice (owner, October 14). Mouth motion is not
@@ -2225,6 +2263,9 @@ class CoreState:
                 try:
                     data['feedback'], _ = self._feedback(dict(action='yield_floor',reference_id=None,
                         topic=None,source_turn_id=turn_id,text=None))
+                    if args['reason'] == 'unfinished_thought':
+                        from .proactive import UNFINISHED_FLOOR_SECONDS
+                        data['feedback'].update(unfinished=True, expires_at=data['feedback']['at'] + UNFINISHED_FLOOR_SECONDS)
                 except ValueError:
                     # Silence remains valid even when source/track evidence cannot support a note.
                     pass

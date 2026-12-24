@@ -52,6 +52,12 @@ CASES = {
                 'person': 'You are Sam, relaxed on the couch, in a playful mood. You tease back, take up games and questions, '
                           'and give real answers about your life in one or two sentences. If Rex is dull, generic or '
                           'repeats himself you say so or go quiet.'},
+    # December 23 (run 2439f5c1): JT, introduced, answered in a few words and was left to it.
+    'guest': {'opening': ("Rex, I'd like you to meet Casey, my partner. Casey is on your left.",), 'guest': 'Casey',
+              'person': 'You are two people. Casey, just introduced to Rex, is a little shy with robots: friendly, answers Rex in two to ten words, '
+                        'sometimes trails off partway through a story, and tells more only when Rex shows interest. Casey is a pastry chef who '
+                        'grew up in Duluth and once drove a stray dog named Olive across four states. Sam mostly lets the two of them talk '
+                        'and says something about one time in five. Casey answers only what was said to Casey or to everyone. who is whoever speaks.'},
 }
 PERSON = """You play a person at home with Rex, a droid. {person}
 Facts about you: {facts}.
@@ -149,6 +155,9 @@ def seed(store):
         for i, (predicate, value) in enumerate(FACTS):
             conn.execute(CLAIM_INSERT, (f'fixture-claim-{i}', friend, predicate, value, friend, None, 'fixture-turn',
                                         'self_report', 'accepted', None, 1, None, None))
+        vector = json.dumps((1., 0., 0.))   # A saved voice, so only a guest's is unknown.
+        conn.execute('INSERT INTO recordings VALUES(?,?,?,?,?,?)', ('fixture-voice', friend, 'fixture', b'', 16000, '{}'))
+        conn.execute('INSERT INTO embeddings VALUES(?,?,?)', ('fixture-voice', 'synthetic-visit:3', vector))
         jokes.bank(conn, 'earlier-visit', friend, 'person:' + friend,
                    'Sam bet Rex that Biscuit could not eat a whole sock and lost', time.time() - 3 * 86400)
     return friend
@@ -185,7 +194,7 @@ def run_case(name, folder, key, minutes, models, label, asker):
             store.start()
             try:
                 friend = seed(store)
-                world.people = [('sam', friend, 1.3, 0.)]
+                world.people = [('sam', friend, 1.3, 0.)] if not case.get('guest') else [('sam', friend, 2.4, -.8), ('guest', None, 1.4, .5)]
                 state = CoreState(store, SpeakerTracker('synthetic-visit:3'), trace)
                 woke = clock()
                 evening = time.mktime((*time.localtime()[:3], 20, 40, 0, 0, 0, -1))
@@ -219,16 +228,17 @@ def run_case(name, folder, key, minutes, models, label, asker):
                 def heard(text, own):
                     lines.append({'at': clock() - begin, 'who': 'Rex', 'text': text, 'own': own})
 
-                def human(words):
+                def human(words, who='Sam'):
+                    voice = (1., 0., 0.) if who == 'Sam' else (.35, .9367, 0.)
                     clock.wait(max(.6, len(words) / SPEECH_CHARS_PER_SECOND))
                     now = clock()
-                    lines.append({'at': now - begin, 'who': 'Sam', 'text': words})
+                    lines.append({'at': now - begin, 'who': who, 'text': words})
                     session.note_speech(now)
                     clock.wait(.7)
                     before = clock()
                     result = session.process_turn(
                         Capture(uuid4().hex, session_id, bytes(96000), now - 3, now, now), Transcript(words, -.01, True),
-                        session.revision, VoiceObservation('synthetic-visit:3', (1., 0., 0.), ((0., 2., (1., 0., 0.)),), 3., 1.),
+                        session.revision, VoiceObservation('synthetic-visit:3', voice, ((0., 2., voice),), 3., 1., motion=who != 'Sam'),
                         faces=faces(now), latest_faces=faces)
                     if result.completed_text:
                         heard(' '.join(result.completed_text), False)
@@ -244,16 +254,17 @@ def run_case(name, folder, key, minutes, models, label, asker):
                     """The pretend person decides what to do about Rex's last line."""
                     if not case['person']:
                         return
-                    transcript = '\n'.join(f"{r['who']}: {r['text']}" for r in lines[-14:] if r['who'] in ('Rex', 'Sam'))
+                    transcript = '\n'.join(f"{r['who']}: {r['text']}" for r in lines[-14:] if r['who'] in ('Rex', 'Sam', case.get('guest')))
                     answer = asker.ask('gpt-6-luna', PERSON.format(person=case['person'], facts='; '.join(v for _, v in FACTS)),
-                                       transcript, {'say': {'type': ['string', 'null']}, 'smile': {'type': 'boolean'}})
+                                       transcript, {'say': {'type': ['string', 'null']}, 'smile': {'type': 'boolean'},
+                                        **({'who': {'type': 'string', 'enum': ['Sam', case['guest']]}} if case.get('guest') else {})})
                     if answer['smile']:
                         smile.update(until=clock() + 3., id=uuid4().hex, since=clock())
                         state.present.saw_faces(faces(clock()), clock())
                         lines.append({'at': clock() - begin, 'who': 'act', 'text': 'Sam smiles'})
                     if answer['say']:
                         clock.wait(1.2)
-                        human(answer['say'])
+                        human(answer['say'], answer.get('who', 'Sam'))
                         return True
 
                 tick_faces()
@@ -262,6 +273,14 @@ def run_case(name, folder, key, minutes, models, label, asker):
                 for words in case['opening']:
                     human(words)
                     clock.wait(2.)
+                if case.get('guest'):
+                    known = next((p['id'] for p in store.people() if p['name'].startswith(case['guest'])), None)
+                    if known:   # His camera learns the face at an introduction; the pictures here have none to learn.
+                        world.people = [(t, known if t == 'guest' else i, x, y) for t, i, x, y in world.people]
+                    tick_faces()
+                    for _ in range(4):
+                        if not respond():
+                            break
                 real = time.monotonic()
                 shown = 0
                 while clock() - begin < minutes * 60 and time.monotonic() - real < 1500:
@@ -308,7 +327,15 @@ def run_case(name, folder, key, minutes, models, label, asker):
     own = [r['at'] for r in lines if r.get('own')]
     seen = sorted(r['at'] for r in lines if r['who'] != 'note')
     usage = [r for r in rows if r['event'] == 'model_usage']
-    result = {'case': name, 'label': label, 'transcript': transcript, 'verdict': verdict,
+    guest = {}
+    if case.get('guest'):
+        said = [i for i, r in enumerate(lines) if r['who'] == case['guest']]
+        spoken = [r for r in lines if r['who'] in ('Rex', 'Sam', case['guest'])]
+        guest = {'guest_turns': len(said), 'guest_turns_answered_within_15s': sum(any(
+                     r['who'] == 'Rex' and 0 < r['at'] - lines[i]['at'] <= 15 for r in lines[i:]) for i in said),
+                 'questions_to_guest': sum(r['who'] == 'Rex' and '?' in r['text'] and (
+                     case['guest'] in r['text'] or i and spoken[i - 1]['who'] == case['guest']) for i, r in enumerate(spoken))}
+    result = {'case': name, **guest, 'label': label, 'transcript': transcript, 'verdict': verdict,
               'own_lines': len(own), 'own_lines_per_10_min': round(len(own) / minutes * 10, 1),
               'first_own_line_after': round(own[0] - max([r['at'] for r in lines if r['who'] == 'Sam' and r['at'] < own[0]], default=0), 1) if own else None,
               'longest_nothing': round(max((b - a for a, b in zip(seen, [*seen[1:], minutes * 60])), default=0), 1),

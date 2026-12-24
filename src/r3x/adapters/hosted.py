@@ -755,7 +755,8 @@ class OpenAIBrain(HTTPProvider):
         drive_context = snapshot.context.get('drive') or {}
         voice = next((t for t in drive_context.get('targets', ()) if t.get('target_id') == 'speaker'), None)
         if (voice and drive_context.get('available') and not snapshot.continuation
-                and not snapshot.context.get('agency_step') and abs(voice.get('bearing_deg') or 0) >= 50):
+                and not snapshot.context.get('agency_step') and abs(voice.get('bearing_deg') or 0) >= 50
+                and voice.get('basis') in (None, 'speaker_recognized_face')):
             # Owner, October 3: facing away, he answered a voice from the side or behind
             # without turning until asked ("can you turn over to face me?").
             notes.append('\nFACE THE SPEAKER: the person who just spoke is ' + str(voice.get('where')) +
@@ -795,8 +796,9 @@ class OpenAIBrain(HTTPProvider):
                 'Explicit movement requests always use drive_base, with stacked requests as ordered steps: include every '
                 'part asked for. For a requested move then power off, set shut_down_after true on that drive_base call. '
                 'For "turn to face me" use face target speaker if offered, otherwise nearest_person, never look_center. A radar-only turn gives a direction, never proof you see them. '
-                '"Come here" or "come to me" is one approach to nearest_person, even with nobody in view: Rex '
-                'looks for the person first. Bearings in drive.targets are measured from where the base faces now; a request heard '
+                '"Come here" or "come to me" means the person who asked, never whoever is closest: one approach to speaker when '
+                'offered, otherwise to nearest_person, even with nobody in view: Rex '
+                'looks for the person first. With drive.asker_unclear, ask which of them it was instead of moving. Bearings in drive.targets are measured from where the base faces now; a request heard '
                 'while a turn was still running refers to the position after that turn (see drive.recent_motion), so do not '
                 'repeat the turn. If you must leave a part out, say which part. '
                 'drive.recent_motion.steps_run lists exactly what ran; a part not listed there did not happen. Explain receipts '
@@ -985,6 +987,21 @@ class OpenAIBrain(HTTPProvider):
                     'a name. This one question is wanted, not a tacked-on follow-up. The one exception: when they are '
                     'tired, worn out, upset or telling you something serious, give only the answer and no question at '
                     'all; their name waits for a lighter moment.'))
+            new = (snapshot.context.get('right_now') or {}).get('getting_to_know')
+            if new and not snapshot.context.get('trigger'):
+                # Owner, December 23 (2439f5c1): JT answered him five times and got silence or a remark.
+                if new.get('give_something_back'):
+                    ask = (' You have asked two questions running, so this time give them something: your own view, a small '
+                           'confession, a tease about what they told you. No question.')
+                else:
+                    ask = (' Then, unless they just asked you something or are mid-story, one question about THEM: the person behind what they said, their work, '
+                           'where they come from, who they are to the others here, or something from still_to_find_out when the '
+                           'subject has run its course. Never a quiz on a movie, a thing or an opinion, nor about you.')
+                voice += self._prompt('getting_to_know', (
+                    f" {new['name']} is new to you and you want to know them. If these words are theirs, or could be their answer "
+                    'to your last line, they get a reply. A short answer is an opening, not an ending. Start with an honest '
+                    'reaction to what they said.' + ask + ' Not when they are upset, asked for quiet or are talking to '
+                    'someone else. Words from somebody else here get an ordinary reply.'))
             voice += self._humor_notes(snapshot.context)
             if conceded:
                 voice += (' You have already conceded or apologized this conversation (right_now.conversation.concessions). '

@@ -120,3 +120,9 @@ on a turn that is his. A heard face question to an unknown face, or an introduct
 in view, marks the visit asked (no re-ask after a decline); the quiet-moment hello then skips unknown faces.
 Ten minutes with no stranger in view ends the visit. Nothing here uses voices or saves anything; the answer
 goes through `introduce_person` as before. Replay and probe results: docs/IMPLEMENTATION_STATUS.md.
+
+## December 23: talking with them, not only learning them
+
+Run `2439f5c1` saved JT's face at once and linked his voice, then gave him almost nothing to answer, so the voice stayed at
+two of three clips. Someone new is now asked about themselves with others present (`acquaintance.py`), which is also what
+gives enrollment the full sentences it needs. The learning rules are unchanged. See docs/IMPLEMENTATION_STATUS.md.
