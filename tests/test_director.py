@@ -164,6 +164,49 @@ class MovesTests(memory_tests.MemoryFixture):
         self.assertIsNone(person)
         self.assertFalse([m.kind for m in options if m.private])
 
+    def test_callbacks_need_no_saved_bit_but_do_need_company_and_fresh_material(self):
+        sam = self.enroll('Sam')
+        self.state.present.saw_faces([{'track_id': 'a', 'identity': sam, 'at': 100., 'face_width_px': 90}], 100.)
+        options, _ = self.offered()
+        self.assertNotIn('follow_up', {m.kind for m in options})
+        callback = next(m for m in options if m.kind == 'callback')
+        self.assertTrue(callback.private and callback.joke and not callback.question)
+        self.assertNotIn('callback', {m.kind for m in self.offered(turns=0)[0]})
+        d = Director(self.state.trace, self.state.present, random.Random(3))
+        d.said('The jury wants a second opinion.', 101., own='callback', joke=True, person=sam)
+        d.amused(102.)
+        for now in (110., 120., 130.):
+            chosen = d.choose([callback, Move('imagine', 'new')], now)
+            self.assertEqual(chosen.kind, 'imagine')
+            d.said('A new thought.', now, own=chosen.kind)
+        self.assertEqual(d.choose([callback], 140.), callback)
+
+    def test_a_saved_bit_is_chosen_at_speaking_time_and_can_expire_before_then(self):
+        from r3x import jokes
+        from r3x.adapters import own_turn
+        sam = self.enroll('Sam')
+        self.state.present.saw_faces([{'track_id': 'a', 'identity': sam, 'at': 100., 'face_width_px': 90}], 100.)
+        moment = 'The piano demands a solo'
+        audience = jokes.audience_key(sam)
+        wall = self.state.wall_clock()
+        with self.store.transaction() as conn:
+            jokes.bank(conn, 'yesterday', sam, audience, moment, wall - 86400.)
+        move = next(m for m in self.offered(turns=0)[0] if m.kind == 'callback')
+        step = {'scope': 'audience', 'director': move.kind, 'instruction': move.direction}
+        def notes():
+            ready = jokes.callbacks(self.store, 'session', sam, audience, wall)
+            return own_turn.moment({'callbacks': ready}, step)
+        self.assertEqual(notes()['callbacks']['last_time'][0]['moment'], moment)
+        with self.store.transaction() as conn:
+            jokes.callback_used(conn, 'session', audience, sam, moment, wall)
+        self.assertNotIn(moment, str((step, notes())))
+
+    def test_a_directed_question_names_the_topic_for_delivery_tracking(self):
+        sam = self.enroll('Sam')
+        self.state.present.saw_faces([{'track_id': 'a', 'identity': sam, 'at': 100., 'face_width_px': 90}], 100.)
+        question = next(m for m in self.offered()[0] if m.kind == 'question')
+        self.assertIn(question.marks['curious_about'], question.direction)
+
     def test_a_game_takes_two(self):
         sam = self.enroll('Sam')
         self.state.present.saw_faces([{'track_id': 'a', 'identity': sam, 'at': 100., 'face_width_px': 90}], 100.)
@@ -246,6 +289,70 @@ class LiveLoopTests(memory_tests.MemoryFixture):
             self.runtime.audio_seen_at = self.trace.at
             self.state.present.saw_faces([{'track_id': 't', 'identity': None, 'at': self.trace.at, 'face_width_px': 90}], self.trace.at)
             self.runtime.proactive_tick()
+
+    def test_a_callback_gets_the_comeback_and_the_settled_question_only_for_this_audience(self):
+        from r3x.adapters import own_turn
+        from r3x.conversation_memory import earlier_play
+        from r3x.proactive import Opportunity
+        sam = self.enroll('Sam')
+        self.trace.at = 100.
+        face = {'track_id': 'a', 'identity': sam, 'at': 100., 'face_width_px': 90}
+        self.state.present.saw_faces([face], 100.)
+        setup = 'I like crews who have to live with everyone they annoy.'
+        question = 'Trying the new nozzle tonight?'
+        rows = [('human_turn', 'Favorite show?', setup), ('human_turn', 'Oh, like you.', 'Ouch.'),
+                ('reconsideration', '', question), ('human_turn', 'Sunday. We already discussed that.', 'Sunday.'),
+                ('reconsideration', '', 'Will it clog?'), ('human_turn', 'Yes.', 'Oh.'),
+                ('dream', '', 'Private dream.'), ('human_turn', 'Look up.', 'Nice ceiling.')]
+        with self.store.transaction() as conn:
+            for i, (origin, human, heard) in enumerate(rows):
+                conn.execute("INSERT INTO conversation_exchanges VALUES(?, 'session', ?, NULL, ?, ?, ?, 'completed', ?)",
+                             (str(i), sam, i, human, heard, origin))
+            conn.execute("INSERT INTO conversation_exchanges VALUES('x','session',?,NULL,10,'','Unfinished','interrupted','reconsideration')", (sam,))
+            conn.execute("INSERT INTO conversation_exchanges VALUES('y','other',?,NULL,11,'','Older','completed','reconsideration')", (sam,))
+        self.state.agency.insert_beat(directing.DIRECTIONS['callback'], 100., director='callback',
+                                      scope='audience', subject_person=sam, joke=True)
+        event = Opportunity('test', 'session', 100., None, None, (face,), float('-inf'), False, 'reconsideration')
+        self.session.process_opportunity(event, self.session.revision, lambda: True)
+        self.assertEqual(self.count, 1)
+        snapshot = self.executor.snapshots[-1]
+        ctx = snapshot.context
+        step = ctx['agency_step']
+        notes = own_turn.moment(ctx, step)
+        self.assertEqual(notes['earlier_play'], [
+            {'you_said': setup, 'next_words': 'Oh, like you.'},
+            {'you_started': question, 'next_words': 'Sunday. We already discussed that.'},
+            {'you_started': 'Will it clog?', 'next_words': 'Yes.'}])
+        self.assertNotIn('about_them', notes)
+        self.assertFalse(earlier_play(self.store, 'session', ctx, {**step, 'scope': 'general'}))
+        self.assertFalse(earlier_play(self.store, 'session', ctx, {**step, 'subject_person': 'other'}))
+        self.assertFalse(earlier_play(self.store, 'session', {**ctx, 'faces': [face, {}]}, step))
+
+    def test_a_reworded_project_question_is_replaced_before_playback(self):
+        from r3x.adapters import own_turn
+        from r3x.proactive import Opportunity
+        sam = self.enroll('Sam')
+        self.trace.at = 100.
+        face = {'track_id': 'a', 'identity': sam, 'at': 100., 'face_width_px': 90}
+        self.state.present.saw_faces([face], 100.)
+        with self.store.transaction() as conn:
+            conn.execute("""INSERT INTO conversation_exchanges VALUES('x','session',?,NULL,1,'',
+                'When those nozzles arrive, are you trying carbon fiber?', 'completed','reconsideration')""", (sam,))
+        self.state.agency.insert_beat(directing.DIRECTIONS['callback'], 100., director='callback',
+                                      scope='audience', subject_person=sam, joke=True)
+        event = Opportunity('test', 'session', 100., None, None, (face,), float('-inf'), False, 'reconsideration')
+        new = 'I was promised a supporting role. Why am I holding the scenery?'
+        replies = iter(['Think the carbon fiber will clog this time?', new])
+        self.executor.choose = lambda s, c: iter([ToolCall('c', 'respond_with_intent',
+                                                         {'text': next(replies), 'intent_update': None})])
+        result = self.session.process_opportunity(event, self.session.revision, lambda: True)
+        self.assertEqual(result.completed_text, [new])
+        self.assertEqual(len(self.executor.snapshots), 2)
+        retry = self.executor.snapshots[-1]
+        brain = SimpleNamespace(lull_model='test', reasoning_effort='low', own_tier='default')
+        payload = own_turn.build(brain, retry, [], retry.context)
+        self.assertIn(retry.messages[-1], payload['input'])
+        self.assertNotIn('clog this time', str(self.session.history_messages()))
 
     def test_a_silent_person_hears_from_him_with_or_without_a_plan(self):
         def broken(facts, cancel):

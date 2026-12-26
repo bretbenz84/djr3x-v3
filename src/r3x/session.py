@@ -469,7 +469,7 @@ class Session:
         if thread is not None:
             thread.join(timeout)
 
-    def _repeats_recent_line(self, call):
+    def _repeats_recent_line(self, call, earlier_play=()):
         """The part of a beat's line that repeats one of Rex's recent heard lines, or None.
 
         Wording, not meaning: the line itself, or a shared run of REPEAT_RUN words with some
@@ -482,6 +482,16 @@ class Session:
         from .output import plain_text
         def words(value):
             return re.findall(r"[a-z0-9']+", plain_text(value).lower().replace('\u2019', "'"))
+        # A reworded status question can survive the phrase check. Compare only
+        # his own initiatives, never the listener's answer. An actual punchline
+        # may reuse a setup's words, so this extra check is for questions only.
+        if earlier_play and plain_text(text).rstrip().endswith('?'):
+            from .familiarity import words as subjects
+            proposed = subjects(plain_text(text))
+            for pair in earlier_play:
+                opened = pair.get('you_started')
+                if opened and len(proposed.keys() & subjects(opened).keys()) >= 2:
+                    return opened
         said = [words(m['content']) for m in self.history_messages()
                 if m.get('role') == 'assistant' and isinstance(m.get('content'), str)][-REPEAT_LINES:]
         line = words(text)
@@ -2879,6 +2889,11 @@ class Session:
                                                 'meaning': GUIDE['hypotheticals']}
                 if agency_step['scope']=='general':
                     self._general_beat(context)
+                elif agency_step.get('director') in (None, 'callback', 'question', 'tease', 'follow_up'):
+                    from .conversation_memory import earlier_play
+                    earlier = earlier_play(self.state.store, self.session_id, context, agency_step)
+                    if earlier:
+                        context['earlier_play'] = earlier
                 if agency_step.get('wants'):
                     # The general question he has for someone new, recorded as asked only if he asks it.
                     context['curiosity'] = {'still_unknown': [agency_step['wants']], 'meaning': GUIDE['curiosity']}
@@ -3231,7 +3246,7 @@ class Session:
                     f"You were just talking to {new['name']}, who is new to you, and these words are most likely the answer. "
                     'However short, it is an opening: react to it in a few words and ask for more of the story. Stay '
                     'silent only if the words were plainly for someone else, a goodbye or a wish to be left alone.'})))
-            repeated = (self._repeats_recent_line(calls[0])
+            repeated = (self._repeats_recent_line(calls[0], context.get('earlier_play', ()))
                         if (agency_step or company_change) and len(calls) == 1 and not generated.strip() else None)
             silence = (calls[0].arguments.get('reason') if agency_step and agency_step['kind'] in {'contribute', 'gesture'}
                        and len(calls) == 1 and calls[0].name == 'remain_silent' and not generated.strip() else None)
@@ -3252,7 +3267,7 @@ class Session:
                 calls = generate(replace_snapshot(snapshot, messages=(*snapshot.messages, {'role': 'developer', 'content':
                     f'Nobody has said a word for {round(quiet)} seconds, so nobody is talking to each other now. '
                     'Reconsider in light of that. If they need time or a change of subject would intrude, stay silent.'})))
-                repeated = (self._repeats_recent_line(calls[0])
+                repeated = (self._repeats_recent_line(calls[0], context.get('earlier_play', ()))
                             if len(calls) == 1 and not generated.strip() else None)
             if (not repeated and agency_step and not agency_step.get('wonder') and not agency_step.get('opener') and not agency_step.get('new_thing')
                     and not agency_step.get('dark_room')
@@ -3281,9 +3296,9 @@ class Session:
                 self.trace.emit('model_request',turn_id=turn_id,primary_calls=0,purpose='agency_repeat_retry',
                     reasoning_effort=getattr(self.brain,'reasoning_effort',None))
                 calls = generate(replace_snapshot(snapshot, messages=(*snapshot.messages, {'role':'developer','content':
-                    f'You already said "{repeated}". Make a different point in new words, or do the beat silently: '
-                    + agency_step['instruction']})))
-                if len(calls) == 1 and self._repeats_recent_line(calls[0]):
+                    f'You already said "{repeated}". Leave that subject entirely. Surprise them with a fresh thought of your own. '
+                    'A question in new words about the same thing is still a repeat.'})))
+                if len(calls) == 1 and self._repeats_recent_line(calls[0], context.get('earlier_play', ())):
                     raise ProviderFailure('AgencyBeatRepeatedRecentLine')
             if len(calls)==1 and calls[0].name=='revise_agency_plan' and not generated.strip():
                 from .semantics import validate

@@ -129,8 +129,8 @@ someone who asked "what are you up to?".
 - right_now.getting_to_know is someone new who is here: then get_to_know is what he is up to, about them. He is nosy
   and says so: two of the ideas are questions to them by name, each about one thing they said tonight or an ordinary
   part of a life (work, where they grew up, food, how they know the people here), and the others give them something
-  to answer back to. Never plan to wait for them to open up, stay put, or leave their story alone; a short answer is
-  an invitation to ask more. Only their own no, or a wish for quiet, ends it.
+  to answer back to. Never plan to wait for them to open up, stay put, or leave their story alone; after a short answer,
+  try a different subject or give them something of yourself. Only their own no, or a wish for quiet, ends it.
 - With someone here, plain furniture, the usual view, pets passing through and the weather are never what he is up to.
 
 IDEAS (steps)
@@ -140,8 +140,10 @@ IDEAS (steps)
   he remembers, a want of his own, a dare, a small physical bit. At most two questions, never two about one thing.
 - Each instruction is a short direction in under 25 words: the angle and what it is for, never the words, never a
   quoted line. Ground it in one particular detail; an idea that would suit any person on any evening is not worth
-  having. Bad: "Make a brief remark about comfort on a cold night." Good: "Bet him the redesigned mount still slips
-  the first clear night, and name an unreasonable stake."
+  having. Prefer an unexpected consequence or a comeback they earned over an update on unfinished business.
+- For familiar company choose something they would enjoy playing with. A shared joke can pay off in a different
+  situation. A volunteered story can open a bigger question. A short answer or complaint is a reason to change
+  subjects. Count a project, its parts, logistics and progress as one subject. Leave routine details to them.
 - purpose is his own first-person reason, one short sentence, as he would answer if asked why he did it.
 - follows_previous: true only when the idea is meaningless unless the one before it was heard. Rarely.
 - curious_about: the exact subject.curiosity.still_unknown topic id when the idea asks that question, otherwise null.

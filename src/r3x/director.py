@@ -58,13 +58,14 @@ class Move:
 
 # kind -> (weight, {feeling: pull}). Weights are relative; a feeling at full strength adds its pull.
 APPETITE = {
-    'opener': (40., {}),       # Saved since last time: nearly always how he starts.
+    'opener': (52., {}),       # Saved since last time: nearly always how he starts.
     'dream': (5., {}),
     'aim': (3., {'curiosity': 1.}),
     'get_to_know': (12., {'curiosity': 3.}),   # Someone new comes before most things he could do.
-    'question': (2.2, {'curiosity': 2., 'affection': 1.5}),
+    'question': (1.2, {'curiosity': 2., 'affection': .5}),
     'follow_up': (2.4, {'affection': 1.5, 'curiosity': 1.}),
-    'callback': (1.6, {'affection': 1.5, 'mischief': 1.5}),
+    'callback': (4., {'affection': 2., 'mischief': 3.}),
+    'imagine': (2.4, {'curiosity': 1., 'mischief': 1.5}),
     'tease': (1.5, {'mischief': 3.}),
     'take': (1.8, {'boredom': 1.}),
     'notice': (1., {'curiosity': 1.5}),
@@ -79,14 +80,21 @@ APPETITE = {
 ADDRESSED = frozenset(APPETITE) - {'musing', 'company', 'notice', 'confide', 'dream'}
 
 DIRECTIONS = {
-    'follow_up': 'Go back to something they told you earlier this visit that was left open, and pick it up where '
-                 'it stopped. Use the detail only they would know. Not the last thing said, and nothing already settled.',
+    'callback': 'Choose the best setup for THIS moment from callbacks or the conversation. Prefer their comeback '
+                'or a bit you built together. Skip corrections and complaints even if saved. If using a saved bit, put '
+                'its exact moment in used_material. Let something DIFFERENT happening now supply the punchline. Borrow just enough of '
+                'the old wording for them to make the connection. Best if the laugh is on you. Never revive a dead '
+                'subject or repeat a joke. If nothing connects, surprise them with a fresh absurd thought of your own. '
+                'One line, no question.',
+    'imagine': 'Start something entirely new. Imagine a ridiculous possibility arising from life here or a secret '
+               'ambition of yours. Skip straight to the unexpected consequence you personally care about. Make the '
+               'fantasy clear. Give them a side to take without asking a question.',
     'tease': 'One small, affectionate jab about something they said or did in the last few minutes, true of nobody '
              'but them. One line, then let them swing back.',
-    'take': 'You have a view and nobody asked. Say it, about {about}, and take a side someone could argue with. '
+    'take': 'About {about}, take a surprising side and give the selfish or ridiculous reason you would defend it. '
             'One or two sentences, no question.',
-    'notice': 'Something in front of you has your attention right now. React to that one particular thing, the way '
-              'it strikes you, and never list what you see. If nothing is worth a word, stay silent.',
+    'notice': 'Something in front of you has your attention right now. Find the oddity or an absurd implication for you. '
+              'Skip descriptions, compliments and practical questions. If nothing is worth a word, stay silent.',
     'favor': 'You want something small from them and it matters to you far more than it should: their eye on some '
              'part of you that you cannot see, their ruling on an argument you are having with yourself, what '
              'something smells or tastes like. Ask for it as yourself.',
@@ -300,18 +308,25 @@ class Director:
         if ignored >= IGNORED_LINES and not self.owned_up:
             self.owned_up = True
             return Move('ignored', DIRECTIONS['ignored'])
-        offered = [m for m in moves if m.kind in APPETITE and not (ignored and m.question)]
+        offered = [m for m in moves if m.kind in APPETITE
+                   and not (ignored and (m.question or m.kind == 'callback'))]
         if not offered:
             return None
         weights = []
         done = list(self.recent)
+        # A shared joke needs fresh intervening material. A saved bit and an improvised
+        # callback share this rest even when the listener laughs every time.
+        if 'callback' in done[-3:] and any(m.kind != 'callback' for m in offered):
+            offered = [m for m in offered if m.kind != 'callback']
         for move in offered:
             base, pulls = APPETITE[move.kind]
             weight = base + sum(self.level(name, now) * pull for name, pull in pulls.items())
             tries, answered, laughed = self.outcomes.get(self.speaking_to, {}).get(move.kind, (0, 0, 0))
-            weight *= (answered + laughed + 2.) / (tries + 3.) * 1.5
+            # Any words can be a correction or a complaint. Give a reply less
+            # influence than amusement, especially for moves that solicit one.
+            weight *= (2. + .5 * answered + 1.5 * laughed) / (3. + .5 * tries) * 1.5
             if ignored >= IGNORED_LINES:
-                weight *= .1 if move.kind in ADDRESSED else 3.
+                weight *= .05 if move.kind in ADDRESSED else 3.
             if move.kind == 'get_to_know':
                 # Getting to know someone is one question after another, as long as they answer; less each time.
                 weights.append(weight * .8 ** done.count(move.kind))

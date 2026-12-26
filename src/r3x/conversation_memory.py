@@ -374,6 +374,34 @@ def context(store, original, session, now):
     return result
 
 
+def earlier_play(store, session, context, step):
+    """What Rex opened and what followed, plus older setups for an improvised callback.
+
+    Only this visit with this private audience. Adjacent words are neither a verdict
+    nor a speaker identification. Read the existing delivery record, keep no copy.
+    """
+    person = step.get('subject_person')
+    if (step.get('scope') != 'audience' or not person or person != subject(context)
+            or person != (context.get('personal_memory') or {}).get('person_id')
+            or step.get('kind') not in ('gesture', 'contribute')):
+        return []
+    rows = store.rows("""SELECT origin, status, human_text, heard_text FROM conversation_exchanges
+        WHERE person_id=? AND session_id=? ORDER BY created_at DESC, rowid DESC LIMIT 64""", (person, session))
+    started, setups = [], []
+    for i, row in enumerate(rows):
+        if row['status'] != 'completed' or not row['heard_text'] or row['origin'] == 'dream':
+            continue
+        own = row['origin'] in ('reconsideration', 'conversation_lull', 'ambient')
+        following = rows[i-1] if i else None
+        words = following['human_text'] if following and following['origin'] != 'dream' else ''
+        if own and len(started) < 8:
+            started.append((i, {'you_started': row['heard_text'][:180], 'next_words': words[:140]}))
+        elif (not own and step.get('director') == 'callback' and i >= 4 and words and len(setups) < 10
+              and row['human_text']):
+            setups.append((i, {'you_said': row['heard_text'][:180], 'next_words': words[:140]}))
+    return [pair for _, pair in sorted(started + setups, reverse=True)]
+
+
 def record(store, turn_id, session, original, capture, transcript, delivery, now, *, dream_id=None, recalled=False):
     who = subject(original)
     # A recognized audience can retain a conversation even when individual voice

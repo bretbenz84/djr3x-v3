@@ -1,10 +1,29 @@
 # Current implementation status
 
-Updated December 23, 2026. This is the consolidated
+Updated December 26, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Topic choice and callback humor — December 26
+
+All four generic follow-ups in the December 26 visit returned to one project. The director retired that
+move for ordinary conversation. Open bets retain their follow-up. Rex can now start an imaginary situation
+or try a callback even without a saved joke. Three other moves separate callback choices. His timing
+settings are unchanged.
+
+For private callbacks, the conversation owner can see up to ten earlier exchanges and eight subjects
+Rex opened with that audience this visit, paired with what was heard next. No new store or classifier.
+The writer chooses a setup at speaking time. A rephrased question sharing two content words with an
+earlier initiative in that brief gets the existing single retry. Other connections between topics,
+including motives for changing the subject, depend on the model.
+
+In 100 synthetic sequences of 20 choices with the same familiar listener, a plan and a view available,
+and an answer after every choice, the director selected 288 callbacks and 203 imaginary scenarios.
+These counts measure selection only. Scripted tests cover the private brief, expired material, spacing,
+and replacement before playback.
+[Live humor and timing checks](INITIAL_TEST_PROGRAM.md#topic-choice-and-callbacks) remain open.
 
 ## The poker arm and the trash can — December 23
 

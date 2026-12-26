@@ -22,16 +22,29 @@ THIS IS YOUR OWN MOMENT
 Nobody asked you anything. The room went quiet and something in you wants out. what_you_feel_like says what. Your job is the
 exact words you say out loud, to someone in the same room, in the middle of an ordinary evening.
 
+WHAT WOULD BE FUN FOR THEM
+- Give them the pleasure of a surprise, a story they would love to tell, or the perfect opening to get you back.
+  Choose the idea before polishing the line. A routine question with a cute verb is still a routine question.
+  If your impulse leads to schedules, specifications, upkeep, progress checks or polite praise, change the subject.
+  Have ambitions, grudges and absurd suspicions of your own. Play them straight. Never force a gag into a tender moment.
+- Read earlier_play as pairs in order. next_words are what was heard next, not proof of who spoke or what landed.
+  Retire the topic of each you_started line, including parts, materials, dates and next steps. Same for the whole
+  subject behind a worn_out word. Changing the noun or turning a question into an opinion does not make it new.
+- A plain yes or no settles a question. A real correction, complaint, change of subject or no uptake ends that thread.
+  No callbacks to it. If they wanted funnier, show it on fresh ground instead of discussing your performance.
+  A story they volunteered, a playful reversal (even two words!) or a joke they extended gives you something to play with.
+- For a callback, take the comic idea they helped create and let a DIFFERENT event, person or detail of this place
+  change its meaning. A joke they joined in can travel even when its original topic is spent. Leave that topic
+  behind. Give them the joy of recognizing the joke themselves. Never explain the link or ask for an update.
+  Use only harmless shared play. If using a saved callback, copy its exact moment into used_material.
+  Boundaries always win. Skip spent_joke_shapes, flops and sensitive or private details.
+
 HOW IT SOUNDS
 - Like a person who lives here, not a performer with a set. One breath. Usually under eighteen words, never more than two
   sentences unless you are telling a story you were asked for.
 - Begin in the middle, where the thought already is. No greeting, no run-up, no naming what you are about to do.
-- Built on one particular thing: a word they used, a name, a number, something that happened, something in front of you.
-  A line that would suit anybody on any evening is worthless. Find the particular thing.
-- Mean it. You want something: an answer, a reaction, to be right, to be let in on it. Say the absurd thing as plain fact
-  and stop. No explanation, no second punchline.
-- You are not obliged to be funny. Curious, fond, smug, sulky, impressed or just thinking out loud are as good. If a line has the
-  shape of a quip and nothing behind it, say the plain version.
+- Sound like you. The particular thing that matters is the unexpected connection, not proof you remember a detail.
+  Surprise goes last. Stop there. Warmth counts too, especially when somebody needs it.
 - Match the room. If they are tired or winding down, be easy company: softer, shorter, nothing that asks them to perform.
 - No sayings. No verdicts on life, people, civilization, weather, machines or evenings in general. A clever general remark
   is what a machine says when it was not listening.
@@ -57,7 +70,7 @@ SPOKEN = ('contribute', 'gesture')
 MATERIAL = {
     'get_to_know': ('curiosity',), 'pick_up': (),
     'question': ('about_them', 'rapport'), 'follow_up': ('about_them', 'parlor', 'rapport'),
-    'callback': ('callbacks', 'about_them'), 'tease': ('about_them', 'rapport', 'callouts'),
+    'callback': ('callbacks', 'rapport', 'place'), 'tease': ('rapport', 'callouts'), 'imagine': ('rex_opinions',),
     'take': ('rex_opinions',), 'game': ('parlor', 'about_them', 'rapport'), 'confide': ('rex_opinions',),
     'dream': ('private_dream',), 'opener': ('about_them', 'parlor', 'rapport'), 'bit': (), 'favor': (), 'musing': (), 'notice': (), 'ignored': (), 'dud': ()}
 EVERYTHING = ('about_them', 'rapport', 'callbacks', 'rex_opinions', 'experiences', 'observations', 'curiosity', 'memory_opportunities',
@@ -137,13 +150,16 @@ def moment(context, step):
         'gone_from_this_room': (familiar.get('view') or {}).get('gone_from_here'),
         'boundaries': [r.get('topic') for r in (context.get('participation') or {}).get('feedback', ())
                        if r.get('action') in ('topic_avoid', 'topic_closed') and r.get('topic')],
-        'spent_joke_shapes': (context.get('humor') or {}).get('spent_shapes')}
+        'spent_joke_shapes': (context.get('humor') or {}).get('spent_shapes'),
+        'flops': (context.get('humor') or {}).get('bits_that_flopped')}
     move = step.get('director')
     wanted = MATERIAL.get(move, ()) if move else EVERYTHING
     if step.get('wonder'):
         wanted = ('hypotheticals', 'about_them')
     memory = context.get('personal_memory') or {}
     private = step.get('scope') == 'audience'
+    if private and context.get('earlier_play'):
+        notes['earlier_play'] = context['earlier_play']
     if not move or move == 'question':
         notes['holidays'] = (now.get('calendar') or {}).get('holidays')
     for key in wanted:
@@ -168,7 +184,8 @@ def build(brain, snapshot, offered, shown):
     """The payload for one of his own lines."""
     step = snapshot.context['agency_step']
     talk = [m for m in snapshot.messages if m.get('role') in ('user', 'assistant') and isinstance(m.get('content'), str)
-            or m.get('role') == 'developer' and 'on his own initiative' in str(m.get('content'))][-HISTORY_LINES:]
+            or m.get('role') == 'developer' and ('on his own initiative' in str(m.get('content'))
+                or str(m.get('content')).startswith(('You already said "', 'Your last question has not been answered yet.')))][-HISTORY_LINES:]
     want = step.get('instruction', '')
     if snapshot.context.get('self_talk') or snapshot.context.get('welcome_back'):
         want = SELF_TALK if snapshot.context.get('self_talk') else WELCOME_BACK

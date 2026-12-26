@@ -7,11 +7,9 @@ doing: the director picks one (director.py) and the conversation owner writes it
 from . import acquaintance, curiosity, jokes, parlor, preferences, rapport
 from .director import DIRECTIONS, IGNORED_LINES, Move
 
-QUESTION = ('You want to know {want}. Ask {name} that one thing, the way it would come up between friends in the same '
-            'room, tied to what you already know of them if something fits. End on the question. If their saved facts '
-            'already answer it, stay silent.')
-CALLBACK = ('Bring back this moment you two share, with a new twist that lands on right now: "{moment}". One or two '
-            'sentences. Do not announce it, retell it or explain it. Put the exact moment in used_material.')
+QUESTION = ('You are curious about {want}. Ask {name} only if it opens a story, a real choice or a chance to play. '
+            'Skip logistics and progress checks. If already answered, raised by you before, closed or dull, give them '
+            'a fresh playful thought of your own instead. Only if you ask it, put "{topic}" in asked_about.')
 GAME = ('You want a game with {name}: {how}. Dare them in one short line, as someone who expects to win, and leave it to them. '
         'It starts only if they say yes, so do not make the first move, pick anything or ask the first question yet. If '
         'they are tired or busy, stay silent.{score}')
@@ -35,9 +33,9 @@ def offered(state, session_id, now, *, human_turns=0, rng):
     row = store.person(person) if person else None
     if row is None or row['status'] == 'retracted':
         person = None
-    moves = [Move(kind, DIRECTIONS[kind], joke=kind == 'bit', question=kind == 'favor',
+    moves = [Move(kind, DIRECTIONS[kind], joke=kind in ('bit', 'imagine'), question=kind == 'favor',
                   kind_of_beat='gesture' if kind == 'bit' else 'contribute')
-             for kind in ('favor', 'confide', 'bit', 'musing')]
+             for kind in ('favor', 'confide', 'bit', 'imagine', 'musing')]
     moves.append(Move('company', ''))
     if state.scene_observer is not None and hasattr(state.scene_observer, 'snapshot'):
         moves.append(Move('notice', DIRECTIONS['notice'], marks={'look': True}))
@@ -46,11 +44,9 @@ def offered(state, session_id, now, *, human_turns=0, rng):
         interests = [r['topic'] for r in preferences.own_interests(store, wall, limit=4)]
     except Exception:
         pass   # No opinions in this store: he has other things to say.
-    about = rng.choice(interests) if interests else 'something the two of you were just talking about'
+    about = rng.choice(interests) if interests else 'a fresh subject you care about, unrelated to your last topic'
     if interests or human_turns:
         moves.append(Move('take', DIRECTIONS['take'].format(about=about), joke=True))
-    if human_turns >= 3:
-        moves.append(Move('follow_up', DIRECTIONS['follow_up'], private=person is not None, question=True))
     new = acquaintance.newcomer(state, now)
     wanted = acquaintance.topic(state, new, rng) if new else None
     if wanted:
@@ -81,12 +77,14 @@ def offered(state, session_id, now, *, human_turns=0, rng):
     unknown = curiosity.still_unknown(store, person, row['name'], (), wall)
     if unknown:
         topic = unknown[0] if unknown[0].get('soon') else rng.choice(unknown[:4])
-        moves.append(Move('question', QUESTION.format(want=topic['want_to_know'], name=name), private=True, question=True,
+        moves.append(Move('question', QUESTION.format(want=topic['want_to_know'], name=name, topic=topic['topic']), private=True, question=True,
                           marks={'curious_about': topic['topic']}))
     ready = jokes.callbacks(store, session_id, person, jokes.audience_key(person), wall)
-    moments = [*ready.get('earlier_tonight', ()), *(m['moment'] for m in ready.get('last_time', ()))]
-    if moments:
-        moves.append(Move('callback', CALLBACK.format(moment=rng.choice(moments)), private=True, joke=True))
+    if ready or human_turns >= 3:
+        # Pick the setup from the eligible material when writing the line. Never
+        # freeze a random private anecdote into a queued instruction.
+        moves.append(Move('callback', DIRECTIONS['callback'], private=True, joke=True,
+                          marks={'look': True} if state.scene_observer is not None else {}))
     if human_turns and rapport.lasting(store, person, wall).get('teasing') not in ('unwelcome', 'careful'):
         moves.append(Move('tease', DIRECTIONS['tease'], private=True, joke=True))
     return moves, person

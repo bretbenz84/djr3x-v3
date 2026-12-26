@@ -1,5 +1,21 @@
 # Initial test program and acceptance plan
 
+### Topic choice and callbacks
+
+December 26. Live review pending. Use an ordinary visit with a familiar person.
+
+1. Volunteer a project, answer a detail briefly and move to a story. After several pauses, check
+   whether Rex brings the project back as an update, a question about a different part or a bland opinion.
+   Correct a repeated question, then explicitly close a different topic. Check both stay dropped.
+2. Turn one of his lines back on him in a few words. Later give him a different situation where the joke
+   could pay off. Count callbacks that add a new meaning separately from recaps and name drops. Note
+   missed openings, repeated punchlines, and whether the listener played along or laughed.
+3. Bring another person in. Confirm private material stays private. Try a serious disclosure and a
+   request for technical help. Check for care and useful answers even after a playful exchange.
+4. Compare spontaneous lines per minute, repeated subjects, unanswered questions, time to first audio
+   and extra model calls. Rate the humor and variety of delivered lines separately from the kinds of
+   moves selected. A missed or interrupted line earns no credit.
+
 ### Group speech and navigation repairs
 
 December 21. Pending supervised acceptance.
