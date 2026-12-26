@@ -367,9 +367,9 @@ on its own. The program on the Mac does all of that and tells the model what is 
    decides what to say about it.
 4. The words go to ElevenLabs, and Rex speaks them while his mouth lights and head move.
 
-Most lines take one model request. When nobody is talking, a separate, occasional request plans
-what Rex might do next on his own. With OpenAI, the configured planner model also writes the
-line when a lull arrives. Luna still handles direct replies and arrival greetings.
+Most lines take one model request. With OpenAI, Luna Fast handles direct replies and arrival
+greetings by default. Sol Standard plans what Rex might do next, writes his lines during lulls
+and handles the daily reflection. Requested jokes and roasts use Sol Fast.
 
 ### Rex's tools
 

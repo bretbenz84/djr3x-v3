@@ -104,7 +104,7 @@ Excludes web search, photo checks and ElevenLabs. The last row assumes about 12,
 | 2 Dead jokes | `director.py`, `session._director_heard` | No laugh, smile or word in 5.5 s: one rueful line, then only a wince for the next 100 s |
 | 3 Director | `director.py`, `moves.py`, `agency.py` | Fifteen kinds of move. A plan is now three to six untimed ideas, one of the things he can pick |
 | 4 Prompt | `own_turn.py`, `hosted.py`, `openai_tools.py`, `field_guide.py` | His own lines about 2,000-7,000 tokens (were 60,000). Replies about 36,000 in simulation (were 54,000-73,000 on the robot), of which about 25,000 are reused. The 20,000 target was not reached: the tools alone are about 20,000 |
-| 5 Models | `settings.py` | `gpt-6.2-sol` for replies, plans and his own lines, Standard service |
+| 5 Models | `settings.py` | Since December 26, Luna Fast for replies and Sol Standard for plans and his own lines |
 | 6 Reasons to return | `parlor.py`, `reflection.py` | Bets, twenty questions, two truths and a lie, "convince me", a running score, and one saved opener |
 
 A structural fault turned up on the way: a plan's follow-up to an unanswered question held back everything behind

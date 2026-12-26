@@ -469,7 +469,7 @@ class OpenAIBrain(HTTPProvider):
         'OpenAIWriteError','OpenAIWriteTimeout','OpenAIPoolTimeout','OpenAIRemoteProtocolError',
         'OpenAIHTTP408','OpenAIHTTP429','OpenAIHTTP500','OpenAIHTTP502','OpenAIHTTP503','OpenAIHTTP504'})
 
-    def __init__(self, key: str, service_tier: str = "default", *, lull_model: str = Settings.agency_planner_model,
+    def __init__(self, key: str, service_tier: str = Settings.reply_service_tier, *, lull_model: str = Settings.agency_planner_model,
                  laughter_enabled: bool = False, model: str = Settings.openai_reply_model):
         super().__init__()
         self.key = key

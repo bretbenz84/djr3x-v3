@@ -334,7 +334,7 @@ class FastModeTests(memory_tests.MemoryFixture):
         from r3x.contracts import Snapshot
         from r3x.settings import Settings
         from tests.test_adapters import Client, Response
-        self.assertEqual(Settings().reply_service_tier, 'default')   # December 23: Sol on Standard starts as soon.
+        self.assertEqual(Settings().reply_service_tier, 'fast')
         with self.assertRaises(ValueError):
             Settings(reply_service_tier='priority-ish')
         rows = []

@@ -197,7 +197,7 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result, ["Hello."])
         self.assertEqual(len(brain.client.calls), 1)
         payload = brain.client.calls[0][1]["json"]
-        self.assertEqual(payload["model"], "gpt-6.2-sol")
+        self.assertEqual((payload["model"], payload["service_tier"]), ("gpt-6-luna", "fast"))
         self.assertEqual(payload["reasoning"], {"effort": "low"})
         self.assertFalse(payload["store"])
         self.assertEqual(plain(payload)["input"][0]["content"], "original")

@@ -395,7 +395,7 @@ class ChoiceTests(unittest.TestCase):
     def test_settings_choose_the_reply_model_and_openai_stays_the_default(self):
         secrets = Secrets(openai_api_key='o', elevenlabs_api_key='e', anthropic_api_key='a')
         chosen = reply_brain(Settings(), secrets)
-        self.assertEqual((type(chosen), chosen.capability.model, chosen.key), (OpenAIBrain, 'gpt-6.2-sol', 'o'))
+        self.assertEqual((type(chosen), chosen.capability.model, chosen.key), (OpenAIBrain, 'gpt-6-luna', 'o'))
         chosen = reply_brain(Settings(llm_provider='claude', claude_reply_model='claude-haiku-5-5'), secrets)
         self.assertEqual((type(chosen), chosen.capability.model, chosen.key), (ClaudeBrain, 'claude-haiku-5-5', 'a'))
         for wrong in ({'llm_provider': 'other'}, {'claude_reply_model': 'claude-opus-5-5'}):

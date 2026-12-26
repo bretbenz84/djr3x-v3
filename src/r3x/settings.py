@@ -46,15 +46,11 @@ class Settings:
     camera_height: int = 720
     camera_framerate: float = 30.0
     record_evaluation: bool = False
-    # OpenAI models (owner, December 23: a larger monthly budget and newer models). The reply model answers people;
-    # the planner's writes his ideas for a visit, his own lines, asked roasts and the daily reflection.
-    openai_reply_model: str = "gpt-6.2-sol"
+    # Ordinary replies use Luna Fast. Plans, self-initiated lines and reflection use Sol Standard.
+    # Requested jokes and roasts have their own Fast requests.
+    openai_reply_model: str = "gpt-6-luna"
     agency_planner_model: str = "gpt-6.2-sol"
-    # OpenAI service tier for the reply model (owner, October 22): "fast" (Fast mode, formerly priority
-    # processing) at twice the Standard token price, or "default" (Standard). An asked roast, which the reply
-    # waits for, and requested jokes always use Fast; the planner stays Standard. December 23: with a shorter prompt Sol
-    # on Standard started its replies as soon as Luna on Fast had (median .95 s against 1.11 s), so Standard is the default.
-    reply_service_tier: str = "default"
+    reply_service_tier: str = "fast"
     # Whose hosted models Rex uses (owner, November 10): "openai" or "claude", for replies, the goal planner,
     # the picture locator and the news search alike. docs/CLAUDE_REPLIES.md.
     llm_provider: str = "openai"

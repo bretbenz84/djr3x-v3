@@ -6,6 +6,13 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## OpenAI conversation cost — December 26
+
+Ordinary replies and arrival greetings now default to Luna Fast. Plans, lines Rex initiates and
+reflection keep Sol Standard. Requested jokes and roasts keep Sol Fast. The [December 23
+simulation costs](ENGAGEMENT_PLAN.md) predate this change. Live cost and response quality remain
+unmeasured for this split. The blocked-I/O suite ran 3,074 tests with 15 skips and no failures.
+
 ## Topic choice and callback humor — December 26
 
 All four generic follow-ups in the December 26 visit returned to one project. The director retired that
