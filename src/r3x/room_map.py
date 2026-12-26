@@ -190,7 +190,9 @@ def simplify(points, tolerance=SEGMENT_TOLERANCE_M):
         if length < 1e-9:
             d = math.hypot(px - ax, py - ay)
         else:
-            d = abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / length
+            # Distance to the finite segment preserves a reversal on the same line.
+            t = min(1., max(0., ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / length**2))
+            d = math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay))
         if d > worst:
             worst, index = d, i
     if worst <= tolerance:
@@ -267,6 +269,7 @@ class Odometer:
         self.mark = None
         self.moved_at = float('-inf')
         self.trail = deque(maxlen=self.TRAIL)   # (t, x, y, yaw, left_m, right_m)
+        self.wheel_theta = None
         self.raw_yaw = None             # The gyroscope's own heading at the last frame.
         self.rest_offset = 0.           # Heading change with the wheels still, left out of his heading.
         self.drifts = deque()           # (time, rest_offset) over the frames with the wheels still.
@@ -330,6 +333,14 @@ class Odometer:
         now = self.clock()
         still = self._wheels_still(telemetry)
         with self.lock:
+            # A finite turn can finish between frames. The new speed is zero
+            # but the encoders still recorded motion since the preceding frame.
+            # Use that as evidence of motion only, never as an IMU scale factor.
+            theta = odom.get('theta')
+            if (still and isinstance(theta, (int, float)) and self.wheel_theta is not None
+                    and abs(wrap(math.degrees(theta - self.wheel_theta))) >= .1):
+                still = False
+            self.wheel_theta = theta if isinstance(theta, (int, float)) else None
             raw, self.raw_yaw = self.raw_yaw, yaw
             last_at, self.last_at = self.last_at, now
             if still and raw is not None:

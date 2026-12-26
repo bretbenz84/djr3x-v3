@@ -89,6 +89,7 @@ def act_words(name: str, args: dict) -> str | None:
                           'approach': f'rolled over to {target or "someone"}',
                           'find_person': 'turned looking for someone', 'seek': f'went looking for {target or "something"}',
                           'go_to': f"tried to get to {(step.get('description') or '').strip() or 'another room'}",
+                          'return_to_start': 'retraced the previous trip toward the starting spot',
                           'look_around': 'turned to look around the room'}.get(action, str(action)).replace('  ', ' '))
         before = [p.replace('_', ' ') for p in args.get('poses_before') or ()]
         after = [p.replace('_', ' ') for p in args.get('poses_after') or ()]

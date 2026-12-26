@@ -1311,6 +1311,8 @@ class Places:
         """A reading of a fresh frame now (a look-around stop, an arrival check); returns where(). Frames
         taken over CAPTURE_STEADY_S after the first fresh one, the sharpest is read; while none is sharp
         enough to keep as a photo, it goes on looking until `wait` runs out."""
+        if self.camera.hub is None:
+            raise ProviderFailure('PlaceCameraUnavailable')
         after = self.clock()
         best, best_score, seen, until = None, None, set(), None
         for _ in range(max(1, int(wait / .05))):
@@ -1341,6 +1343,8 @@ class Places:
 
     def thumb_now(self):
         """(tiny grey copy, neck degrees) of the newest frame, for steering along a passage."""
+        if self.camera.hub is None:
+            return None, None
         frame = self.camera.hub.peek()
         if frame is None or not hasattr(self.encoder, 'thumbnail'):
             return None, None

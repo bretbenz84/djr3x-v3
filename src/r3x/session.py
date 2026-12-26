@@ -321,7 +321,7 @@ def moved_until_blocked(receipt, plan):
         return False
     last = receipt['steps'][-1]
     return (last['action'] == 'move' and last['status'] == 'blocked'
-            and last.get('reason') in {'blocked', 'path_blocked'}
+            and last.get('reason') in {'blocked', 'path_blocked', 'shortened_by_clearance'}
             and (last.get('travelled_m') or 0.) > 0.)
 
 

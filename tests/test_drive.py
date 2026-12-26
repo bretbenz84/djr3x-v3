@@ -457,7 +457,7 @@ class DriveOwnerTests(unittest.TestCase):
         self.world.objects.append(('object-a', 'chair', 1.27, 0.))  # 1.0 m of front clearance.
         settle()
         receipt = self.drive.execute(plan(DriveStep('move', meters=1.5)), Cancellation())
-        self.assertEqual(receipt.status, 'completed')
+        self.assertEqual(receipt.status, 'partial')
         self.assertEqual(receipt.steps[0]['commanded_m'], .65)
         self.assertEqual(receipt.steps[0]['reason'], 'shortened_by_clearance')
         self.assertAlmostEqual(self.fake.x, .65, places=2)

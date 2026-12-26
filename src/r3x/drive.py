@@ -3,7 +3,7 @@
 The conversation owner proposes a bounded plan; CoreState validates it; this
 owner executes one step at a time against V2's unchanged ESP32 firmware. The
 firmware keeps its reflex stop, watchdog and drive deadman. Receipts report
-controller outcomes, odometry and IMU heading; never visual confirmation.
+controller outcomes, odometry and IMU heading, with separate visual evidence when available.
 """
 from collections import deque
 from contextlib import nullcontext
@@ -25,6 +25,7 @@ from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, RING, camera_arm_hazards,
 from .faces import counts_as_person, followed, people_in_view
 from .field_guide import GUIDE
 from .local_map import LocalMap
+from .journey import ARRIVAL_M, MAX_LEG_M, Journey
 from .providers import Capability
 
 # Owner, November 14 (first run on the 96 mm wheels): down a hallway into the living room he
@@ -72,7 +73,7 @@ LIMITS = {
     # the clearance checks enforce for every origin.
     'self_initiated': {'speed_mps': OPEN_SPEED, 'step_m': 1.5, 'total_m': 10., 'turn_deg': 360., 'total_turn_deg': 720., 'max_steps': 6},
 }
-ACTIONS = ('turn', 'move', 'face', 'approach', 'find_person', 'seek', 'go_to', 'look_around')
+ACTIONS = ('turn', 'move', 'face', 'approach', 'find_person', 'seek', 'go_to', 'look_around', 'return_to_start')
 # Room trips (owner, November 22; docs/ROOM_NAVIGATION_PLAN.md). Run 8cece04a: told to go into the living
 # room, he counted it reached because, seen through its doorway, it filled 60% of the view, and 0.0 m later
 # said "Living room". A room is somewhere he goes into, not a thing that fills the picture.
@@ -111,7 +112,7 @@ WEAK_RETRY = 1
 # wait this long, or until a trip someone asks for completes.
 ERRAND_HOLD_S = 90.
 SEEK_SWEEP_DEG = 80.      # Just under the ~90 degree camera view, so consecutive looks overlap.
-SEEK_LOOKS = 4            # Current view plus three turns: about a full circle.
+SEEK_LOOKS = 8            # Hard cap even if clearance keeps shortening the sweep.
 PLAN_VISION_CALLS = 40    # Hosted looks per plan (search, re-locating while rolling, routes around things).
 SELF_VISION_CALLS = 8     # Rex's own curiosity gets fewer paid looks than a human request.
 # October 3: he saw the microwave over a counter that juts out and could not plan a way
@@ -674,7 +675,10 @@ class Approach:
         # short of the face is furniture (September 27: nearly drove into something).
         person_ahead = (self.kind == 'face' and
                         (not self.ranges or sorted(self.ranges)[len(self.ranges)//2] - front <= PERSON_REACH))
-        budget = front - (PERSON_MARGIN if person_ahead else FRONT_MARGIN)
+        margin = PERSON_MARGIN if person_ahead else FRONT_MARGIN
+        if self.kind == 'object':
+            margin = max(margin, self.stop_at)
+        budget = front - margin
         if budget <= max(.03, brake):
             self.front_near_since = self.front_near_since or now
             if now - self.front_near_since >= .6 and speed_now <= .08:
@@ -853,12 +857,13 @@ class DriveBase:
         self._plan_from = (0., 0.)    # Where the plan running now began.
         self._room_looks = None       # (room name, lines on what this house's room looks like) for a picture search.
         self._dead_ends = []          # (x, y, room heading) of legs that went nowhere in this plan.
+        self._journey = None
         self._odom_mark = None
         self.look = None              # (after) -> fresh sharp camera image, or None
         self._sought = None           # description, note and absolute heading of the last thing sought
         self._vision_calls = 0
         self._directed = False        # The step before this one was a turn a person asked for: they are ahead.
-        self._reached = None          # (description, when) of the last sought thing he arrived at.
+        self._reached = None          # (description, when, stop_at_m) of the last sought thing he arrived at.
         self._parked = False
         self._skipped = frozenset()
         self._turning = False
@@ -976,6 +981,7 @@ class DriveBase:
         if not self._lock.acquire(timeout=5.):
             raise ProviderFailure('DrivePlanStillActive')
         try:
+            self._journey = None
             for thread in self._threads:
                 thread.join(2.)
             if any(t.is_alive() for t in self._threads):
@@ -1011,6 +1017,7 @@ class DriveBase:
             self._lock.release()
             return False, reason
         self._arm_clear_since.clear()
+        self._journey = None
         self._manual = {'parked': stance_held, 'moving': False, 'stance_held': stance_held,
                         'turns_on_charger': turns_on_charger}
         if self.trace:
@@ -1314,10 +1321,16 @@ class DriveBase:
         return nearest(('lf', 'lb')), nearest(('rf', 'rb'))
 
     @staticmethod
-    def _heading(telemetry):
+    def _imu_heading(telemetry):
         imu = telemetry.get('imu') or {}
-        if imu.get('ok') and isinstance(imu.get('yaw'), (int, float)):
-            return float(imu['yaw'])
+        yaw = imu.get('yaw')
+        return float(yaw) if imu.get('ok') and isinstance(yaw, (int, float)) and math.isfinite(yaw) else None
+
+    @staticmethod
+    def _heading(telemetry):
+        yaw = DriveBase._imu_heading(telemetry)
+        if yaw is not None:
+            return yaw
         theta = (telemetry.get('odom') or {}).get('theta')
         return math.degrees(float(theta)) if isinstance(theta, (int, float)) else None
 
@@ -1510,6 +1523,7 @@ class DriveBase:
                 'radar': 'unavailable' if self.radar and bodies is None else ('connected' if self.radar else 'not_configured'),
                 'vision_seek': self.locator is not None and self.look is not None,
                 'last_sought': self._last_sought(),
+                'return_available': bool(origin == 'requested' and self._journey and self._journey.usable(now, self.odometer)),
                 # step_m is an internal leg length; live October 1 the model read it as the most it
                 # could ever move and answered "back up five feet" with 1.5 m.
                 'limits': {'max_move_m': LIMITS[origin]['total_m'], 'max_turn_deg': LIMITS[origin]['turn_deg'],
@@ -1852,10 +1866,24 @@ class DriveBase:
         if abs(allowed) >= TURN_COAST_FROM_DEG:
             command = math.copysign(abs(allowed) - rate * TURN_COAST_S, allowed)
         progress = [before, self.clock()]
+        # Sample through the wrap at +/-180 instead of treating the command as a measurement.
+        large = abs(degrees) > 170
+        read_heading = self._imu_heading if large else self._heading
+        previous = [read_heading(telemetry), before_odom]
+        rotation = [0., 0.]
+        def sample_turn(frame):
+            for i, value in enumerate((read_heading(frame), self._odom_heading(frame))):
+                if value is None or previous[i] is None:
+                    rotation[i] = None
+                elif rotation[i] is not None:
+                    rotation[i] += wrap(value - previous[i])
+                previous[i] = value
         def stalled():
             if plan.dance and not self.dance_ready():
                 return 'dance_space_or_power'
-            heading = self._heading(self.link.snapshot()[0] or {})
+            frame = self.link.snapshot()[0] or {}
+            sample_turn(frame)
+            heading = self._heading(frame)
             if heading is None or progress[0] is None:
                 return None
             if abs(wrap(heading - progress[0])) >= TURN_PROGRESS_DEG:
@@ -1864,7 +1892,7 @@ class DriveBase:
                 # November 15 (7261d8ce): an 18.9 degree turn measured 24.2, the firmware never said
                 # done, and "slight left, then down the hall" ended as a stalled turn. Turned that far
                 # (or past it) is arrived; a stall short of it still stops.
-                if before is not None and abs(wrap(heading - before)) >= abs(allowed) - TURN_ARRIVED_DEG:
+                if rotation[0] is not None and abs(rotation[0]) >= abs(allowed) - TURN_ARRIVED_DEG:
                     return 'turn_arrived'
                 return 'turn_stalled'
             return None
@@ -1876,12 +1904,17 @@ class DriveBase:
             row['reason'] = 'cord_limit'   # The firmware stops a charger turn at the cord's limit.
         measured = odom = None
         held = status in {'blocked', 'aborted'}
-        if (status == 'completed' and verify or held) and before is not None and abs(allowed) <= 170:
+        if (status == 'completed' and verify or held) and (before is not None or large):
             self._sleep(.4, cancel)
-            after = self._telemetry()
-            measured = wrap(self._heading(after) - before) if self._heading(after) is not None else None
-            if before_odom is not None and self._odom_heading(after) is not None:
-                odom = wrap(self._odom_heading(after) - before_odom)
+            sample_turn(self._telemetry())
+            measured, odom = rotation
+            if measured is not None and odom is not None:
+                row['heading_disagreement_deg'] = round(abs(measured - odom), 1)
+            if (status == 'completed' and large and
+                    (abs(allowed - degrees) > 15 or measured is None or not math.isfinite(measured)
+                     or abs(measured - allowed) > 15)):
+                row.update(status='stopped', reason='large_turn_unverified')
+                status = 'stopped'
             # No host correction: the firmware closes turns on its own IMU loop. The owner saw
             # turns reach the right angle and then backtrack under September 27 host corrections
             # driven by a drifting telemetry heading. Both readings are recorded for diagnosis.
@@ -1889,7 +1922,7 @@ class DriveBase:
         row['odometry_deg'] = round(odom, 1) if odom is not None else None
         # Report the controller's closed-loop turn unless both sensors agree otherwise.
         agreed = measured is not None and odom is not None and abs(measured - odom) <= 5
-        row['turned_deg'] = abs(measured if agreed or held and measured is not None
+        row['turned_deg'] = abs(measured if agreed or (held or status == 'stopped') and measured is not None
                                 else allowed if status == 'completed' else 0.)
         if status != 'completed':
             row['clearance_m'] = self._room_row(space)
@@ -2495,7 +2528,7 @@ class DriveBase:
         self._step_trace(row)
         return row
 
-    def _move(self, meters, plan, cancel, straighten=True, top=None):
+    def _move(self, meters, plan, cancel, straighten=True, top=None, route_guard=None):
         row = {'action': 'move', 'requested_m': round(meters, 2)}
         need = min(meters, STRAIGHTEN_WITHIN_M)
         straightened = self._straighten(need, plan, cancel) if meters > 0 and straighten else 0.
@@ -2511,14 +2544,18 @@ class DriveBase:
             if self.trace:
                 self.trace.emit('drive_reading_rechecked', where='move',
                                 outcome='persisted' if self._path_blocked(space, need) else 'cleared')
+        if route_guard and (reason := route_guard()):
+            return self._refused_move(row, reason, space)
         surface = self._surface() if meters > 0 else None
-        if meters > 0 and (surface is not None or self._tight(space, need)):
+        if not route_guard and meters > 0 and (surface is not None or self._tight(space, need)):
             return self._crawl_past(meters, plan, cancel, top, row)
         allowed, note = move_allowance(meters, space)
         if not allowed:
             return self._refused_move(row, note, space)
         self._ensure_parked(cancel, 'forward' if meters > 0 else 'reverse')
         space = self.space()
+        if route_guard and (reason := route_guard()):
+            return self._refused_move(row, reason, space)
         allowed, note = move_allowance(meters, space)   # Clearance after the park settles.
         if not allowed:
             return self._refused_move(row, note, space)
@@ -2534,7 +2571,7 @@ class DriveBase:
         guard = ((lambda: 'kept_out_of_doorway' if self._kept_out(self.space(), began) else None)
                  if plan.origin == 'self_initiated' and meters > 0 else None)
         status, reason, done = self._finite({'cmd': 'move', 'dist': round(allowed, 2), 'speed': round(speed, 3)},
-                                            max(8., abs(allowed)/speed + 10.), cancel, guard)
+                                            max(8., abs(allowed)/speed + 10.), cancel, route_guard or guard)
         if reason == 'kept_out_of_doorway':
             status, note = 'completed', reason   # His own move ends where a doorway or hall begins (November 22).
         end = (done or {}).get('odom') or self._telemetry().get('odom') or {}
@@ -2581,6 +2618,8 @@ class DriveBase:
             row['legs'] = rows
         if row['status'] == 'completed' and remaining > .05 and row.get('reason') != 'kept_out_of_doorway':
             row['reason'] = 'shortened_by_clearance'
+        if row.get('reason') == 'shortened_by_clearance' and abs(meters) - row['travelled_m'] > .05:
+            row['status'] = 'blocked'
         return row
 
     def _rotation(self):
@@ -3317,7 +3356,7 @@ class DriveBase:
         if expected is not None and abs(wrap(bearing - expected)) > (sought or {}).get('slack', 25.):
             return None, 'a_different_match_off_to_the_side'
         self._track()
-        return {'bearing_deg': bearing, 'box_width': float(result['width']), 'note': result.get('note'),
+        return {'bearing_deg': bearing, 'box_width': float(result['width']), 'box_height': float(result.get('height') or 0.), 'note': result.get('note'),
                 'heading': wrap(heading + bearing) if heading is not None else None,
                 'from': tuple(self._at), 'observed_from': observed_from}, None
 
@@ -3356,12 +3395,17 @@ class DriveBase:
             found, why = self._locate(description, cancel, self._sought)
         return found, why, turned
 
-    def _scan_with_head(self, description, cancel, sought=None, expected=None, shifted=0):
+    def _scan_with_head(self, description, cancel, sought=None, expected=None, shifted=0, *, coverage=None, prefer=None):
         """Look ahead and to either side without choosing a wheel direction on a miss."""
         if self.servos is None or not hasattr(self.servos, 'execute_pose'):
-            return self._locate(description, cancel, sought)
+            found, why = self._locate(description, cancel, sought)
+            if coverage is not None and why != 'no_fresh_camera_frame':
+                yaw = self._heading(self._telemetry())
+                if yaw is not None:
+                    coverage.append(wrap(yaw + self._neck()))
+            return found, why
         centre = max(-LOOK_NECK_MAX, min(LOOK_NECK_MAX, expected or 0.))
-        first = -shifted or (-1 if centre > 0 else 1)   # After moving left, look right of the old heading first.
+        first = prefer or -shifted or (-1 if centre > 0 else 1)   # After moving left, look right of the old heading first.
         angles = []
         for angle in (centre, centre + first*LOOK_NECK_MAX, centre - first*LOOK_NECK_MAX):
             angle = max(-LOOK_NECK_MAX, min(LOOK_NECK_MAX, angle))
@@ -3376,6 +3420,10 @@ class DriveBase:
             if sought is not None and (index or shifted):
                 sought['slack'] = 90.   # Anywhere in this view: the note says which one it is.
             found, why = self._locate(description, cancel, sought)
+            if coverage is not None and why != 'no_fresh_camera_frame':
+                yaw = self._heading(self._telemetry())
+                if yaw is not None:
+                    coverage.append(wrap(yaw + self._neck()))
             if found is not None:
                 break
         if moved:
@@ -3409,9 +3457,14 @@ class DriveBase:
         sightings = list(previous.get('sightings', ()))
         if found.get('heading') is not None and found.get('from') is not None:
             sightings = (sightings + [(*found['from'], found['heading'])])[-6:]
+        clearance = previous.get('stop_at_m')
+        if not previous and self._reached and self._last_sought() == description == self._reached[0]:
+            clearance = self._reached[2]
         self._sought = {'description': description, 'note': found.get('note'),
                         'heading': found.get('heading'), 'box_width': found['box_width'],
                         'first_width': previous.get('first_width') or found['box_width'],
+                        'first_height': previous.get('first_height') or found.get('box_height'),
+                        'stop_at_m': clearance,
                         'first_at': previous.get('first_at') or tuple(self._at),
                         'sightings': sightings, 'position': self._fixed_position(sightings), 'seen_at': self.clock()}
 
@@ -3447,6 +3500,9 @@ class DriveBase:
         if self.locator is None or self.look is None:
             return {**row, 'status': 'refused', 'reason': 'vision_seek_unavailable', 'turned_deg': 0.}
         sign = -1. if step.prefer == 'right' else 1.
+        start = self._heading(self._telemetry())
+        allow_escape = self._room_goal is not None
+        viewed = []
         turned, looks, notes, retried = 0., 0, [], 0
         recent = self._sought if (self._sought and self._sought.get('description') == step.description
                                   and self.clock() - self._sought.get('seen_at', float('-inf')) <= SEEN_RECENTLY_S) else None
@@ -3457,48 +3513,34 @@ class DriveBase:
             # something seen moments ago starts facing where it was, and sweeps that way.
             sign = 1. if expected > 0 else -1.
             if abs(expected) > 8:
-                turn = self._turn(max(-120., min(120., expected)), plan, cancel)
+                turn = self._turn(max(-120., min(120., expected)), plan, cancel, escape=allow_escape)
                 turned += turn.get('turned_deg', 0.)
-        while looks < SEEK_LOOKS:
+        while looks < SEEK_LOOKS and self._vision_calls < self._vision_budget():
             self._weak = None
-            if step.via_hall:
-                before = self._vision_calls
-                found, why = self._scan_with_head(step.description, cancel)
-                if found is None and self._weak and self._vision_calls < self._vision_budget():
-                    # Recheck a doubtful opening once with the head. Only a confirmed
-                    # landmark may choose a wheel direction on this leg.
-                    bearing = self._weak['bearing']
-                    moved = abs(bearing) > 2 and self._look(bearing, cancel)
-                    try:
-                        found, why = self._locate(step.description, cancel)
-                    finally:
-                        if moved:
-                            self._look(0., cancel)
-                looks += self._vision_calls - before
-                if found is None:
-                    notes.append(why)
-                    break
+            before = self._vision_calls
+            heading = self._heading(self._telemetry())
+            if step.via_hall or (not looks and self._room_goal is None):
+                found, why = self._scan_with_head(step.description, cancel, coverage=viewed, prefer=sign)
             else:
                 found, why = self._locate(step.description, cancel)
-                looks += 1
-            if found is None and self._weak is not None and retried < WEAK_RETRY and self._vision_calls < self._vision_budget():
-                # A doubtful sighting (often a blurred frame): turn toward it, let the head settle, look again.
+                if heading is not None and why != 'no_fresh_camera_frame':
+                    viewed.append(wrap(heading + self._neck()))
+            looks += max(1, self._vision_calls - before)
+            if found is None and self._weak and retried < WEAK_RETRY and self._vision_calls < self._vision_budget():
+                # A weak match can earn a second look, never a wheel direction.
                 weak, retried = self._weak, retried + 1
-                if step.prefer is None:
-                    sign = 1. if weak['bearing'] > 0 else -1.   # And the search goes that way.
-                if abs(weak['bearing']) > 8:
-                    turn = self._turn(max(-90., min(90., weak['bearing'])), plan, cancel)
-                    turned += turn.get('turned_deg', 0.)
-                    if turn['status'] not in {'completed', 'refused'}:
-                        return {**row, 'status': turn['status'], 'reason': turn['reason'], 'turned_deg': turned, 'looks': looks}
-                self._sleep(HEAD_SETTLE_S, cancel)
-                found, why = self._locate(step.description, cancel)
+                moved = abs(weak['bearing']) > 2 and self._look(weak['bearing'], cancel)
+                try:
+                    found, why = self._locate(step.description, cancel)
+                finally:
+                    if moved:
+                        self._look(0., cancel)
                 if self.trace:
                     self.trace.emit('drive_weak_sighting', description=step.description, bearing_deg=round(weak['bearing']),
                                     found_again=found is not None)
             if found is not None:
                 if abs(found['bearing_deg']) > 8:
-                    turn = self._turn(max(-180., min(180., found['bearing_deg'])), plan, cancel)
+                    turn = self._turn(max(-180., min(180., found['bearing_deg'])), plan, cancel, escape=allow_escape)
                     turned += turn.get('turned_deg', 0.)
                     if turn['status'] != 'completed':
                         return {**row, 'status': turn['status'], 'reason': turn['reason'], 'turned_deg': turned, 'looks': looks}
@@ -3506,13 +3548,27 @@ class DriveBase:
                 return {**row, 'status': 'completed', 'reason': 'found', 'note': found['note'],
                         'turned_deg': turned, 'looks': looks, 'vision_calls': self._vision_calls}
             notes.append(why)
-            if looks < SEEK_LOOKS:
-                turn = self._turn(sign * SEEK_SWEEP_DEG, plan, cancel)
+            if (step.via_hall or heading is None or looks >= SEEK_LOOKS or why == 'no_fresh_camera_frame'
+                    or self._vision_calls >= self._vision_budget()):
+                break
+            # Aim the next view at unseen floor headings, allowing overlap at the edges.
+            gaps = [d for d in range(-180, 180) if all(abs(wrap(d-v)) > 40 for v in viewed)]
+            if not gaps:
+                break
+            forward = min(((d-heading)*sign) % 360 for d in gaps)
+            delta = sign * min(120., forward + SEEK_SWEEP_DEG / 2 - 5)
+            turn = self._turn(delta, plan, cancel, escape=False)
+            turned += turn.get('turned_deg', 0.)
+            if turn['status'] != 'completed':
+                return {**row, 'status': turn['status'], 'reason': turn['reason'], 'turned_deg': turned, 'looks': looks}
+        if not step.via_hall and self._room_goal is None and start is not None and turned:
+            now = self._heading(self._telemetry())
+            if now is not None and abs(wrap(start - now)) > 5:
+                turn = self._turn(wrap(start - now), plan, cancel, escape=False)
                 turned += turn.get('turned_deg', 0.)
-                if turn['status'] != 'completed':
-                    return {**row, 'status': turn['status'], 'reason': turn['reason'], 'turned_deg': turned, 'looks': looks}
         return {**row, 'status': 'not_found', 'reason': 'not_seen_in_any_look', 'turned_deg': turned,
-                'looks': looks, 'notes': notes[-2:], 'vision_calls': self._vision_calls}
+                'looks': looks, 'notes': notes[-2:], 'vision_calls': self._vision_calls,
+                'view_headings': [round(v, 1) for v in viewed]}
 
     def _ahead(self, space, telemetry):
         """(forward room that counts for a roll, whether it is in tight space).
@@ -3576,10 +3632,13 @@ class DriveBase:
 
     @staticmethod
     def _open_side(space, stand_off, bearing):
-        """+1 left / -1 right: a front band with a way around, preferring the target's side."""
+        """+1 left / -1 right: prefer the wider way around, then the target's side."""
         room = {1: space.get('front_left_m'), -1: space.get('front_right_m')}
         open_sides = [side for side, value in room.items() if value is not None and value - stand_off >= SIDE_OPEN_M]
         if len(open_sides) == 2:
+            # Prefer a materially wider exit over a tight shortcut toward the goal.
+            if abs(room[1] - room[-1]) > .5:
+                return max(open_sides, key=room.get)
             if abs(bearing) > 2:
                 return 1 if bearing > 0 else -1
             return max(open_sides, key=lambda side: room[side])
@@ -3597,7 +3656,7 @@ class DriveBase:
         (or its bearing unknown), only the obstacle margin while it is off to one side."""
         return stand_off if bearing is None or abs(bearing) <= SIDE_TARGET_DEG else min(stand_off, FRONT_MARGIN)
 
-    def _cruise(self, plan, cancel, stand_off, budget_m):
+    def _cruise(self, plan, cancel, stand_off, budget_m, *, careful=False):
         """Roll toward the sought thing while the next locate runs (owner, September 27: one
         continuous motion instead of drive-stop-look legs). Steering follows the remembered
         absolute heading, which each locate refreshes. Returns (travelled, outcome, found):
@@ -3658,7 +3717,9 @@ class DriveBase:
                     break
                 ahead, tight = self._ahead(space, telemetry)
                 expected = self._expected_sought()
-                room = (ahead if ahead is not None else 0.) - self._hold_for(expected, stand_off)
+                if careful:
+                    ahead = min(ahead or 0., space.get('path_m') or 0.)
+                room = (ahead or 0.) - (stand_off if careful else self._hold_for(expected, stand_off))
                 speed_now = max(0., float(odom.get('lin', 0)))
                 brake = speed_now*speed_now/(2*CONFIG['accel_lin']) + speed_now*.3
                 firmware_blocked = telemetry.get('state') == 'blocked' and telemetry.get('blocked_dir') in ('front', 'both')
@@ -3681,6 +3742,9 @@ class DriveBase:
                     if self.trace:
                         self.trace.emit('drive_reading_rechecked', where='cruise', outcome='cleared')
                     recheck_until = None
+                if careful and (expected is None or abs(expected) > AIM_DEG):
+                    outcome = ('off_course', 'target_outside_steering_range')
+                    break
                 if expected is not None and abs(expected) > 40:
                     outcome = ('off_course', 'target_outside_steering_range')
                     break
@@ -3743,13 +3807,20 @@ class DriveBase:
         re-aims precisely (pointed slightly into a wall beside a door), then goes around on
         an open front band, and otherwise reports blocked."""
         row = {'action': 'approach', 'target': 'sought'}
+        if self._sought is None and self._last_sought():
+            self._sought = {'description': self._reached[0], 'stop_at_m': self._reached[2]}
         if step.description and (self._sought is None or self._sought['description'] != step.description):
             self._sought = {'description': step.description}
-        if self._sought is None and self._last_sought():
-            self._sought = {'description': self._reached[0]}   # "Keep going": on toward what he reached.
         if self._sought is None:
             return {**row, 'status': 'refused', 'reason': 'nothing_sought_yet', 'travelled_m': 0.}
-        stand_off = max(FRONT_MARGIN, step.stop_at_m or DEFAULT_STOP_AT['object'])
+        requested = step.stop_at_m
+        if requested is None and self._room_goal is None:
+            requested = self._sought.get('stop_at_m')
+        careful = self._room_goal is None and requested is not None
+        if careful:
+            self._sought['stop_at_m'] = requested
+        stand_off = max(FRONT_MARGIN, requested or DEFAULT_STOP_AT['object'])
+        row['stop_at_m'] = stand_off
         travelled, turned, misses, detours, swing_refusals, carried, cruises = 0., 0., 0, [], 0, None, 0
         # A roll that ended blocked without headway is not restarted until he has gone round
         # something: each restart costs a look, a firmware hold can clear once he stops, and a
@@ -3773,7 +3844,7 @@ class DriveBase:
                 # Arrived: the search is over. October 3: a later, unrelated "come towards me"
                 # was steered back to the microwave he had already reached. Only an approach to
                 # "sought" itself goes on toward it, for a few minutes ("keep going").
-                self._reached = (self._sought['description'], self.clock())
+                self._reached = (self._sought['description'], self.clock(), requested)
                 self._sought = None
             out = {**row, 'status': status, 'reason': reason, 'travelled_m': round(travelled, 2),
                    'turned_deg': round(turned, 1), **extra}
@@ -3815,19 +3886,25 @@ class DriveBase:
             if budget_m - travelled < .1:
                 return result('distance_limit', 'distance_limit_reached')
             bearing = found['bearing_deg']
-            space, room = self._room(self._hold_for(bearing, stand_off))
+            space, room = self._room(stand_off if careful else self._hold_for(bearing, stand_off))
             if abs(bearing) > AIM_DEG or (room < .1 and abs(bearing) > 3):
                 turn = self._turn(max(-90., min(90., bearing)), plan, cancel, escape=False)
                 turned += turn.get('turned_deg', 0.)
                 if turn['status'] == 'completed':
-                    bearing = 0.
+                    bearing = self._expected_sought() if careful else 0.
+                    if bearing is None:
+                        return result('lost', 'target_heading_unknown')
                 elif turn['status'] != 'refused':
                     return result(turn['status'], turn['reason'])
                 else:
                     swing_refusals += 1   # Arms near something: keep going forward and aim once past it.
-                space, room = self._room(self._hold_for(bearing, stand_off))
+                space, room = self._room(stand_off if careful else self._hold_for(bearing, stand_off))
+            if careful:
+                room = min(room, (space.get('path_m') or 0.) - stand_off)
+                if abs(bearing) > AIM_DEG:
+                    return result('blocked', 'cannot_face_target_at_distance')
             if not held_here and min(budget_m - travelled, room) >= .2:   # Braking stops ~0.1 m early; no creeping restarts.
-                moved, outcome, carried = self._cruise(plan, cancel, stand_off, budget_m - travelled)
+                moved, outcome, carried = self._cruise(plan, cancel, stand_off, budget_m - travelled, careful=careful)
                 travelled += moved
                 cruises += 1
                 # Also a roll that could not steer that far round: the same look from the same spot would
@@ -3855,6 +3932,8 @@ class DriveBase:
                 # side return beside a thing that only looks big from afar is not arrival.
                 return result('completed', 'reached_stand_off_at_target', clearance_at_stop_m=clearance,
                               grew_in_view=round(found['box_width'] / (self._sought.get('first_width') or found['box_width']), 1))
+            if careful:
+                return result('blocked', 'requested_clearance_reached', clearance_at_stop_m=clearance)
             detour = self._go_around(self._sought['description'], bearing, space, stand_off, plan, cancel,
                                      budget_m - travelled, detours, tried)
             if detour is None:
@@ -3927,6 +4006,12 @@ class DriveBase:
         return self._room_goal['squeezed'] or self._doorway(self.space())
 
     def _wide_target_stop(self, found):
+        if self._room_goal is None and found.get('box_height', 0.) >= .82:
+            # A tree can fill the frame vertically while its narrow trunk leaves most
+            # range columns open. End the inspection here, never go around it.
+            first = self._sought.get('first_height') or 1.
+            if found['box_height'] >= .9 or found['box_height'] >= 1.4 * first:
+                return 'target_fills_view_vertically'
         if found['box_width'] < FILLS_VIEW:
             return None
         if self._fills_count():
@@ -4341,6 +4426,93 @@ class DriveBase:
                         'faces_visible_after': len(faces)}
         return {**row, 'status': 'not_found', 'reason': 'no_face_after_search', 'turned_deg': turned}
 
+    def _return_to_start(self, plan, cancel, budget):
+        """Follow this run's trail backward in short forward legs, checking each course before rolling."""
+        trip = self._journey
+        travelled = turned = 0.
+        def result(status, reason, **extra):
+            return dict(action='return_to_start', status=status, reason=reason,
+                        travelled_m=round(travelled, 2), turned_deg=round(turned, 1), **extra)
+        def pose():
+            self._check(cancel)
+            frame = self._telemetry()
+            if (self._imu_heading(frame) is None or self._odom_heading(frame) is None
+                    or self.odometer.lifted_since(trip.started)):
+                return None
+            current = self.odometer.pose()
+            return current if current and all(map(math.isfinite, current)) else None
+        def face(angle):
+            nonlocal turned
+            if abs(angle) <= 5:
+                return True
+            if turned + abs(angle) > LIMITS[plan.origin]['total_turn_deg']:
+                return False
+            turn = self._turn(angle, plan, cancel, escape=False)
+            turned += turn.get('turned_deg', 0.)
+            return turn['status'] == 'completed' and not turn.get('reason')
+        if not trip or not trip.usable(self.clock(), self.odometer):
+            return result('refused', 'no_recent_return_path')
+        for target in reversed(trip.points[:-1]):
+            while True:
+                here = pose()
+                if not here:
+                    return result('lost', 'return_pose_unknown')
+                distance = math.dist(here[:2], target)
+                if distance <= .10:
+                    break
+                heading = math.degrees(math.atan2(target[1] - here[1], target[0] - here[0]))
+                if not face(wrap(heading - here[2])):
+                    return result('blocked', 'return_turn_incomplete')
+                here = pose()
+                if not here or abs(wrap(heading - here[2])) > 10:
+                    return result('lost', 'return_heading_unverified')
+                length = min(distance, MAX_LEG_M)
+                if travelled + length > budget:
+                    return result('blocked', 'return_distance_limit')
+                def guard():
+                    current = pose()
+                    if not current or abs(wrap(heading - current[2])) > 10:
+                        return 'return_heading_unverified'
+                    space = self.space()
+                    if self._tight(space, length) or self._doorway(space) or self._surface() is not None:
+                        return 'return_path_too_tight'
+                    return None
+                leg = self._move(length, plan, cancel, straighten=False, top=HALLWAY_SPEED, route_guard=guard)
+                travelled += leg.get('travelled_m', 0.)
+                if leg['status'] != 'completed' or leg.get('reason'):
+                    return result('blocked', leg.get('reason') or 'return_path_blocked')
+                after = pose()
+                if not after or math.dist(after[:2], target) > distance - length + .12 or (
+                        math.dist(after[:2], target) > distance - .05):
+                    return result('lost', 'return_progress_unverified')
+        here = pose()
+        if not here or not face(wrap(trip.start[2] - here[2])):
+            return result('blocked', 'return_orientation_incomplete')
+        here = pose()
+        if not here or math.dist(here[:2], trip.start[:2]) > ARRIVAL_M or abs(wrap(here[2] - trip.start[2])) > 10:
+            return result('lost', 'return_pose_unverified')
+        evidence = 'odometry'
+        if trip.spot or trip.view:
+            if not self.navigator:
+                return result('lost', 'return_spot_unverified')
+            self._sleep(1., cancel)
+            location = self.navigator.capture(cancel) if hasattr(self.navigator, 'capture') else self.navigator.where()
+            if trip.spot and location.get('spot') != trip.spot:
+                return result('lost', 'return_spot_unverified')
+            if trip.spot:
+                evidence = 'spot_and_odometry'
+            if trip.view:
+                from .room_map import thumb_shift
+                view, neck = self.navigator.thumb_now()
+                match = thumb_shift(view, trip.view)
+                if match and match[1] >= SEGMENT_FIX_SCORE:
+                    if abs(wrap(match[0] - (neck or 0.))) > 10:
+                        return result('lost', 'return_view_disagrees')
+                    evidence = 'view_and_' + evidence
+        self._journey = None
+        return result('completed', 'returned_to_start', verified_by=evidence,
+                      position_error_m=round(math.dist(here[:2], trip.start[:2]), 2))
+
     def execute(self, plan: DrivePlan, cancel: Cancellation) -> DriveReceipt:
         receipt = DriveReceipt(plan.request_id, started_at=self.clock())
         if not self._lock.acquire(blocking=False):
@@ -4350,6 +4522,7 @@ class DriveBase:
         self._skipped = frozenset()
         self._arm_clear_since.clear()
         current = step_odom = step_heading = None
+        departure = None
         step_started = self.clock()
         try:
             self._halt.clear()
@@ -4363,6 +4536,15 @@ class DriveBase:
             if not ok or self.clock() >= plan.expires_at:
                 receipt.status, receipt.reason = 'refused', reason or 'StaleDrivePlan'
                 return receipt
+            if any(step.action == 'return_to_start' for step in plan.steps):
+                if plan.origin != 'requested' or len(plan.steps) != 1 or plan.dance:
+                    receipt.status, receipt.reason = 'refused', 'return_requires_direct_request'
+                    return receipt
+            elif plan.origin == 'requested' and not plan.dance:
+                nav = self.navigator
+                spot = nav.where().get('spot') if hasattr(nav, 'where') else None
+                view, neck = nav.thumb_now() if hasattr(nav, 'thumb_now') else (None, None)
+                departure = (self.clock(), self.odometer.pose(), spot, view if abs(neck or 0.) <= 3 else None)
             self._plan_id = plan.request_id
             self.dancing = plan.dance
             self.moving.set()
@@ -4395,6 +4577,8 @@ class DriveBase:
                     break
                 if step.action == 'turn':
                     row = self._turn(step.degrees, plan, cancel, escape=not plan.turn_in_place_only)
+                elif step.action == 'return_to_start':
+                    row = self._return_to_start(plan, cancel, budget)
                 elif step.action == 'move':
                     row = self._legs(step.meters, plan, cancel)
                 elif step.action == 'face':
@@ -4511,6 +4695,10 @@ class DriveBase:
                 # A picture is wanted after this drive: the head stays still for it first.
                 self._reset_arm_sensing(keep)
                 self.servos.finish_base_motion(look_pending=bool(plan.look_after), keep_parked=keep)
+            if departure and departure[1] and (end_pose := self.odometer.pose()):
+                # A stop cancels the motion, not the path that was actually driven.
+                if math.dist(departure[1][:2], end_pose[:2]) >= .2:
+                    self._journey = Journey.capture(*departure, self.odometer)
             self.motion_until = self.clock() + 1.
             self.moving.clear()
             self.dancing = False

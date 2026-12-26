@@ -253,6 +253,12 @@ class FallbackVoteTests(PlaceFixture):
 
 
 class SpotTests(PlaceFixture):
+    def test_without_a_camera_no_thumbnail_or_fresh_arrival_confirmation(self):
+        from r3x.contracts import ProviderFailure
+        self.assertEqual(self.places.thumb_now(), (None, None))
+        with self.assertRaisesRegex(ProviderFailure, 'PlaceCameraUnavailable'):
+            self.places.capture()
+
     def setUp(self):
         super().setUp()
         self.building()

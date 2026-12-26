@@ -802,6 +802,8 @@ class OpenAIBrain(HTTPProvider):
                 'drive.limits.max_move_m is the whole distance one plan may cover; long moves run as several legs automatically. '
                 'Explicit movement requests always use drive_base, with stacked requests as ordered steps: include every '
                 'part asked for. For a requested move then power off, set shut_down_after true on that drive_base call. '
+                'For a return to the same spot use only return_to_start, which includes turning around. If '
+                'drive.return_available is false ask the way. Never guess from earlier travel distance or go to a person instead. '
                 'For "turn to face me" use face target speaker if offered, otherwise nearest_person, never look_center. A radar-only turn gives a direction, never proof you see them. '
                 '"Come here" or "come to me" means the person who asked, never whoever is closest: one approach to speaker when '
                 'offered, otherwise to nearest_person, even with nobody in view: Rex '

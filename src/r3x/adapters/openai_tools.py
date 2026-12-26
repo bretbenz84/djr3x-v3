@@ -91,7 +91,10 @@ positive meters (back off about 0.6, stay facing them). face speaker for face me
 now (behind=backward, slight=45 degrees). Use only offered targets. Sound and radar never identify anyone.
 find_person searches without approaching. Come here = approach speaker when offered (whoever asked, near or far), otherwise
 nearest_person, no preliminary turn unless requested. With drive.asker_unclear ask which of them instead of moving. Go to someone
-named by their own face target. Leave stop_at_m null unless specified (people 1.2m, objects 0.6m). The robot handles detours
+named by their own face target. A return to your previous spot, including turning around to go back, uses return_to_start alone
+with all other fields null when drive.return_available. Otherwise ask the way. Never substitute a person,
+a 180 or the distance traveled. For "not too close" set stop_at_m to 1.2 unless given a distance.
+Keep it on "proceed". Otherwise default null (people 1.2m, objects 0.6m). The robot handles detours
 even for blocked_early. With drive.vision_seek, seek a described unlisted thing, then approach sought if
 asked to go to it. go_to for a requested room trip, follow given directions, ask the way on route_unknown.
 For down the hall to a room use go_to with direction via_hall and the destination room as target.

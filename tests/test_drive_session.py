@@ -98,6 +98,17 @@ class DriveSessionTests(MemoryFixture):
     def rows(self, event):
         return [r for r in self.state.trace.rows if r['event'] == event]
 
+    def test_requested_return_uses_the_last_trip_once(self):
+        self.setup_drive(drive_call(step('move', meters=1.)))
+        self.turn('Roll forward one meter.')
+        self.brain.call = drive_call(step('return_to_start'))
+        self.turn('Go back to where you were.')
+        receipt = self.rows('drive_result')[-1]
+        self.assertEqual(receipt['steps'][0]['reason'], 'returned_to_start', receipt)
+        self.assertLess(abs(self.fake.x), .15)
+        self.turn('Go back to where you started.')
+        self.assertEqual(len(self.rows('drive_result')), 2)
+
     def test_what_a_search_found_is_remembered_past_other_moves_and_the_ten_minutes(self):
         # December 12 (3725e26f): seven minutes and nine small moves after finding the Christmas tree he could not
         # say what he thought of it. The search is now an experience in his saved record (experience.py).
@@ -158,7 +169,7 @@ class DriveSessionTests(MemoryFixture):
         call = drive_call(step('move', meters=-.9144), text="I'll back up first, then shut down.")
         call.arguments['shut_down_after'] = True
         self.setup_drive(call)
-        # Rear clearance limited the real request to 76 cm. The controller completed that move.
+        # Rear clearance limited the real request to 76 cm. A partial last leg can still finish an estimated trip.
         self.fake.rear_grid = [4000] * 64
         for row in (3, 4, 5):
             self.fake.rear_grid[row * 8 + 2] = 1060
@@ -167,7 +178,7 @@ class DriveSessionTests(MemoryFixture):
         self.session.on_shutdown = lambda turn: exits.append(
             (turn, self.rows('drive_result')[-1]['status'], self.rows('delivery')[-1]['completed_text']))
         self.turn('Can you back up like three feet? And then shut down.')
-        self.assertEqual(exits, [(self.rows('turn')[0]['turn_id'], 'completed', call.arguments['say_before'])])
+        self.assertEqual(exits, [(self.rows('turn')[0]['turn_id'], 'partial', call.arguments['say_before'])])
         self.assertAlmostEqual(self.fake.x, -.76, places=2)
         self.assertEqual(self.rows('drive_result')[0]['steps'][0]['reason'], 'shortened_by_clearance')
         self.assertEqual(len(self.brain.snapshots), 1)

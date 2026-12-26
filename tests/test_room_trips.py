@@ -721,7 +721,7 @@ class DirectionsAndMapTests(unittest.TestCase):
         receipt = self.run_plan(clock, drive, DriveStep('seek', description='the workshop'))
         turns = [c['deg'] for c in fake.commands if c['cmd'] == 'turn']
         self.assertLess(turns[0], -40, receipt)                   # Right, toward where it was, first.
-        self.assertFalse(any(t > 0 for t in turns))               # And the sweep goes on that way.
+        self.assertAlmostEqual(wrap(fake.theta), 0., delta=6.)   # A miss restores the starting view.
 
 
 class NamingBrain:

@@ -1,5 +1,20 @@
 # Initial test program and acceptance plan
 
+### Object approach and return
+
+December 26. Synthetic drive checks in `tests/test_journey.py`. Live acceptance pending.
+
+- In a supervised run with a clear stop path, place a tall narrow target off to the left.
+  Check both the camera views and the measured headings. On a miss check the final heading.
+- Ask for an approach without getting too close, then say “proceed”. Measure the closest
+  clearance against the requested 1.2 m with open floor beside the target. Watch for passing it.
+- Mark the departure point and heading. Interrupt a bent trip, stand somewhere else and ask
+  Rex to go back to where he was. Check the chosen tool, the bends and the final error against
+  the marks (15 cm and 10 degrees). Repeat with a narrowed path. Expect a stop and an honest
+  partial report. Without a recent trail expect a question.
+- Compare measured left and right half turns to the IMU and wheel readings on the same floor.
+  Record the physical angle before changing any scale. A large shortfall must stop the next leg.
+
 ### Topic choice and callbacks
 
 December 26. Live review pending. Use an ordinary visit with a familiar person.

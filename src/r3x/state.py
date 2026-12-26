@@ -558,6 +558,15 @@ class CoreState:
                 room_id = next(k for k, n in rooms.items() if label(n) == label(raw['description']))
                 raw = {**raw, 'action': 'go_to', 'target': room_id}
                 action, named, skip_sought = 'go_to', room_id, True
+            if action == 'return_to_start':
+                if origin != 'requested' or len(args['steps']) != 1 or context.get('trigger') or context.get('agency_step'):
+                    raise ValueError('ReturnRequiresDirectRequest')
+                if not drive.get('return_available'):
+                    raise ValueError('NoRecentReturnPath')
+                if any(raw.get(k) is not None for k in ('direction', 'degrees', 'meters', 'target', 'stop_at_m', 'description')):
+                    raise ValueError('DriveStepFieldsMismatch:return_to_start')
+                steps.append(DriveStep(action, pace='slow'))
+                continue
             if action in {'go_to', 'look_around'}:
                 if action == 'go_to' and origin != 'requested':
                     # Owner, November 22: on his own he does not go to other rooms until trips have proven reliable.

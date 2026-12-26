@@ -257,12 +257,14 @@ class SeekTests(unittest.TestCase):
         self.assertLess(first['deg'], 0)   # Swept right first, as asked.
         self.assertGreater(len(self.calls), 1)
 
-    def test_not_found_after_four_looks_reports_honestly(self):
+    def test_failed_search_covers_the_room_and_restores_heading(self):
         clock, fake, drive, world = self.start([])
         receipt = self.run_plan(clock, drive, DriveStep('seek', description='a unicorn'))
         self.assertEqual(receipt.status, 'partial')   # Turned and looked, found nothing.
         self.assertEqual(receipt.steps[0]['status'], 'not_found')
-        self.assertEqual(len(self.calls), 4)
+        views = receipt.steps[0]['view_headings']
+        self.assertTrue(all(min(abs((v-d+180)%360-180) for v in views) < 45 for d in range(360)), views)
+        self.assertAlmostEqual((fake.theta+180)%360-180, 0., delta=6.)
 
     def test_approach_sought_rolls_continuously_and_stops_short(self):
         from r3x.drive import PLAN_VISION_CALLS
@@ -1402,7 +1404,7 @@ class HallwayMoveTests(SeekTests):
         settle()
         receipt = self.run_plan(clock, drive, DriveStep('move', meters=2.))
         step = receipt.steps[0]
-        self.assertEqual((step['status'], step['reason']), ('completed', 'shortened_by_clearance'), receipt)
+        self.assertEqual((step['status'], step['reason']), ('blocked', 'shortened_by_clearance'), receipt)
         self.assertTrue(.3 < fake.x < .9, fake.x)                   # Stopped by the host short of it.
 
     def test_a_refused_turn_leaves_a_trace(self):

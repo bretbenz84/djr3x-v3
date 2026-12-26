@@ -6,6 +6,30 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Object searches and returning to the departure point — December 26
+
+A weak sighting earns another look. Ordinary searches look ahead and to either side with the head,
+then use measured headings to cover gaps within the look budget. On a miss Rex tries to restore
+his starting heading in place. Target height and growth can end an inspection of a tall, narrow
+object. An explicit object clearance stays with the target on “proceed”, constrains braking across
+the path and rules out detours around the destination. Where detours are allowed, two open front
+bands differing by more than 0.5 m favor the wider one. A clearance cut of more than 5 cm ends a
+move early and is reported as incomplete.
+
+A direct request to go back can use `return_to_start` alone. The last requested trip with at least
+20 cm displacement, even if stopped, supplies a run-local trail for up to ten minutes. Rex faces
+each bend in reverse order and moves forward at most 65 cm per leg. He stops for tight passages,
+heading or progress errors and rejects a displaced endpoint or detected lift. He checks the initial
+heading and position, the starting map spot if known, and a matching camera view when available.
+The departure thumbnail stays in memory. Odometry alone is an estimate. Manual control, shutdown
+and a successful return clear the trail.
+
+Large turns use accumulated IMU rotation across the angle wrap. Receipts include disagreement with
+wheel rotation. Encoder motion on the final frame of a turn now counts even at zero final speed.
+Synthetic coverage includes `test_journey`, `test_drive_session`, `test_floor_feedback` and
+`test_room_trips`. Live selection, physical clearance, turn calibration and return accuracy remain
+open in the [test program](INITIAL_TEST_PROGRAM.md).
+
 ## OpenAI conversation cost — December 26
 
 Ordinary replies and arrival greetings now default to Luna Fast. Plans, lines Rex initiates and
