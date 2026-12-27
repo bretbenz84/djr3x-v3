@@ -692,6 +692,8 @@ saved` confirms completion. Saved names and face references are separate from a
 completed voice profile. Unfinished voice candidates resume for 24 hours since
 their last update; they are not verified identity across launches.
 
+For a saved-audio model comparison, see [Offline ASR benchmarks](ASR_COMPARISON.md).
+
 For recognition or speaker-handoff investigations, launch with
 `.venv/bin/python -m r3x live --camera --record-evaluation`. This retains evaluation
 audio locally, including captures that were not accepted for enrollment. Without
