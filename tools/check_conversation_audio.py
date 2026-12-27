@@ -9,7 +9,7 @@ import resource
 import time
 from uuid import uuid4
 
-from r3x.adapters.asr import QwenASR
+from r3x.adapters.asr import FluidASR
 from r3x.adapters.audio import SileroVAD
 from r3x.adapters.hosted import ElevenLabsTTS,OpenAIBrain
 from r3x.voice_modes import REX_VOICE
@@ -33,7 +33,7 @@ def main():
     folder=root.root/"validation"/uuid4().hex
     folder.mkdir(parents=True)
     secrets=Secrets.load(root.root)
-    asr=QwenASR(root.root/"models/qwen3-asr",-.35)
+    asr=FluidASR(root.root)
     vad=SileroVAD(.5)
     encoder=CAMPlus(root.root/"models/campplus.onnx")
     brain=OpenAIBrain(secrets.openai_api_key)

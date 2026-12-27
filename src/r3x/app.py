@@ -31,15 +31,14 @@ class App:
         self.model_switch = None
 
     def configure_live(self):
-        from .adapters.asr import QwenASR
+        from .adapters.asr import FluidASR
         from .adapters.audio import AudioSink, Microphone, SileroVAD
         from .adapters.hosted import ElevenLabsTTS
         from .adapters.voice import CAMPlus
         from .adapters.camera import Camera
         from .thermal import ThermalGauge
         secrets = Secrets.load(self.paths.root)
-        asr = QwenASR(self.paths.root / "models/qwen3-asr", self.settings.asr_trust_logprob,
-                      self.settings.transcript_corrections)
+        asr = FluidASR(self.paths.root, self.settings.transcript_corrections)
         vad = SileroVAD(self.settings.vad_threshold)
         turn = None
         if self.settings.smart_turn_enabled:
@@ -242,9 +241,8 @@ class App:
                     missing.append(name)
             if not self.settings.input_device_name and self.settings.input_device_index is None:
                 missing.append("microphone_selection")
-            model = self.paths.root / "models/qwen3-asr"
-            if model.resolve() != model or not all((model / name).is_file() for name in
-                    ("config.json", "model.safetensors", "vocab.json", "merges.txt", "preprocessor_config.json")):
+            from .adapters.asr import prepared
+            if not prepared(self.live_components[0].folder):
                 missing.append("asr_model_files")
             voice = self.paths.root / "models/campplus.onnx"
             if voice.resolve() != voice or not voice.is_file():

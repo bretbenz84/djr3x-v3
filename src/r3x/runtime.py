@@ -14,7 +14,7 @@ from .group_turns import TurnQueue
 from .laughter import possible_laugh
 from .thermal import ThermalGauge, name as thermal_name
 from .speakers import VoicePreview
-from .session import FRAGMENT_JOIN_SECONDS, is_collision_warning, is_quiet_command, is_stop_command, opens_with_stop, stop_heard_over
+from .session import FRAGMENT_JOIN_SECONDS, is_collision_warning, is_quiet_command, is_stop_command, interrupt_command, opens_with_stop, stop_heard_over
 
 # Voiced time within one utterance before it yields an unheard reply. Live September 28:
 # every phantom "Oh."/"Okay." noise capture had <= 0.48 s voiced; real speech >= 0.64 s.
@@ -33,7 +33,9 @@ REFLEX_VOICED_SECONDS = .3
 CONFIRM_RUN_SECONDS = .25      # Continuous voiced time that confirms speech during motion.
 CONFIRM_RECENT_SECONDS = .4    # Or this much voiced time within the last second.
 SUSPECT_OPEN_SECONDS = 3.5     # A suspected capture open this long gets a still moment to end.
-SELF_NOISE_LOGPROB = -.1       # Trust floor for a suspected capture (the usual floor is lower).
+# Require near-certain lexical tokens both to excuse self-noise and to bypass CED.
+# This stricter margin above regular Fluid trust needs live motion/voice validation.
+CLEAR_TOKEN_CONFIDENCE = .99
 # Owner, October 26: a brief sound that CED-Tiny does not hear as a voice is kept but never answered,
 # moving or not (his motors, coughs, Max). Longer speech is not checked. docs/VOICE_CHECK.md.
 VOICE_CHECK_MAX_VOICED = 1.    # Detected voice under this many seconds makes a sound brief.
@@ -43,7 +45,6 @@ NOT_SPEECH_SCORE = .5          # CED-Tiny's voice score below this is not a voic
 # command was never answered. Words recognized perfectly, with this much voice and no suspicion of
 # his own motors, are not overruled by it. None of that run's 36 other brief sounds came near (each
 # suspected, or recognized at -0.375 or worse), nor September's trusted cough/TV lines (-0.06 at best).
-CLEAR_WORDS_LOGPROB = -.01
 CLEAR_WORDS_VOICED = .4
 # The exact spoken shutdown, with his name as recognition often hears it (October 22, 0421a222:
 # "Red shut down." was taken as words for someone else and he stayed on).
@@ -251,7 +252,7 @@ class VoiceRuntime:
                 self.cancel(quiet=is_quiet_command(transcript.text))
             self.trace.emit('stop_peek', status='halted' if acted else 'stop_word_late' if halt else
                             'unsure_whoa' if unsure else 'not_a_stop',
-                            text=transcript.text, avg_logprob=transcript.avg_logprob, over_own_speech=bool(own),
+                            text=transcript.text, min_confidence=transcript.min_confidence, avg_logprob=transcript.avg_logprob, over_own_speech=bool(own),
                             echo_risk=burst.echo_risk, asr_seconds=round(self.trace.clock() - began, 3),
                             after_speech_seconds=round(self.trace.clock() - burst.speech_ended_at, 3))
         threading.Thread(target=run, name='r3x-stop-peek', daemon=True).start()
@@ -487,7 +488,7 @@ class VoiceRuntime:
                     if not perceived:
                         self.trace.emit("transcript", capture_id=part.capture_id, original_text=transcript.heard_as or transcript.text,
                             **({"corrected_text": transcript.text} if transcript.heard_as else {}),
-                            avg_logprob=transcript.avg_logprob, trusted=transcript.trusted,
+                            min_confidence=transcript.min_confidence, avg_logprob=transcript.avg_logprob, trusted=transcript.trusted,
                             asr_seconds=self.trace.clock() - began, queue_seconds=began - part.ended_at)
                     if revision != self.session.revision or self.stop.is_set():
                         self.trace.emit("transcript_rejected", capture_id=part.capture_id, reason="stale")
@@ -498,9 +499,11 @@ class VoiceRuntime:
                     shutdown = command in SHUTDOWN_COMMANDS
                     warning = (self.drive is not None and self.drive.moving.is_set()
                                and (is_collision_warning(transcript.text) or opens_with_stop(transcript.text)))
+                    clear_tokens = (transcript.min_confidence is not None
+                                    and transcript.min_confidence >= CLEAR_TOKEN_CONFIDENCE)
                     if (capture.self_noise_risk and transcript.trusted and not shutdown and not warning
                             and not is_stop_command(transcript.text)
-                            and (transcript.avg_logprob is None or transcript.avg_logprob < SELF_NOISE_LOGPROB)):
+                            and not clear_tokens):
                         # Lower confidence, not a discard: the words stay in the trace and
                         # history evidence, but a brief sound made while his own servos
                         # moved does not become a turn unless it was recognized clearly.
@@ -508,9 +511,9 @@ class VoiceRuntime:
                         if perceived:
                             perceived = replace(perceived, transcript=transcript)
                         self.trace.emit('transcript_distrusted', capture_id=part.capture_id,
-                                        reason='brief_sound_during_own_motion', avg_logprob=transcript.avg_logprob)
+                                        reason='brief_sound_during_own_motion', min_confidence=transcript.min_confidence, avg_logprob=transcript.avg_logprob)
                     clear = (transcript.trusted and not capture.self_noise_risk and voiced >= CLEAR_WORDS_VOICED
-                             and transcript.avg_logprob is not None and transcript.avg_logprob >= CLEAR_WORDS_LOGPROB)
+                             and clear_tokens)
                     if (self.voice_check is not None and brief and transcript.text.strip() and not shutdown
                             and not warning and not is_stop_command(transcript.text) and not clear
                             and not (capture.channel and transcript.trusted)):
@@ -534,7 +537,7 @@ class VoiceRuntime:
                         self.stop.set()
                         self.cancel()
                         break
-                    if transcript.trusted and (is_stop_command(transcript.text) or warning) and not guarded:
+                    if not guarded and (interrupt_command(transcript) or (transcript.trusted and warning)):
                         # Bypasses a busy conversational generation.
                         if warning:
                             self.trace.emit('collision_warning_stop', capture_id=part.capture_id)

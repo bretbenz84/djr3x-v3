@@ -1,5 +1,14 @@
 # Initial test program and acceptance plan
 
+### Fluid transcription and stop handling
+
+December 27. [Saved-audio evidence](ASR_COMPARISON.md) and synthetic contracts in
+`tests/test_fluid_asr.py`. Check new independently labeled speech, especially distant
+short answers, names, motor sounds and playback edges. Count rejected correct turns
+alongside incorrect accepts. Verify speech, stop and own-voice rejection with movement
+disabled before supervised driving with a separate means to stop. Measure cache use
+and latency with the camera and impressions active. Live acceptance pending.
+
 ### Object approach and return
 
 December 26. Synthetic drive checks in `tests/test_journey.py`. Live acceptance pending.

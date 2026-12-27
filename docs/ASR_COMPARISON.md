@@ -1,6 +1,7 @@
 # Offline transcription comparison on Apple Silicon
 
-Use the v3 live environment with Qwen already installed under `local/models/qwen3-asr`.
+Rex now uses Fluid Speech Pro locally. [Install or update it here](../README.md#install).
+Only the historical four-way comparison below needs Qwen installed under `local/models/qwen3-asr`.
 The setup script downloads about 2.4 GB of pinned candidate files, verifies SHA-256
 checksums and installs extra Python packages under ignored `local/asr-test/packages`.
 It leaves the live environment and settings alone. The benchmark requires macOS
@@ -39,9 +40,10 @@ clip, plus the kernel lifetime peak including loading. RSS is also recorded.
 These are isolated ASR numbers. Capture, endpointing, VAD, the voice check,
 spelling corrections, command handling, camera, TTS and device I/O are excluded.
 
-- Qwen3-ASR 1.7B 8-bit uses Rex's batch adapter with its default trust floor.
+- Qwen3-ASR 1.7B 8-bit uses the frozen benchmark adapter with the former trust floor.
 - [Fluid Speech Pro 8-bit](https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-mlx)
-  uses the publisher's pinned MLX loader and features, verbatim mode.
+  uses the publisher's pinned MLX loader and features, verbatim mode. The four-way baseline
+  keeps raw PCM. The production adapter adds the 32 ms tested below.
 - [Granite Speech 5.0 TurboCTC](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc)
   uses the multilingual checkpoint with mlx-audio 0.5.1.
 - [QVAC TranscribePsy2 0.6B](https://huggingface.co/mujoosmanovic/sherpa-onnx-transcribepsy2-0.6b-int8)
@@ -51,7 +53,7 @@ Word error rate divides total insertions, deletions and substitutions by referen
 words. Scoring ignores punctuation and case, joins apostrophes, and normalizes
 0–20, plus signs and OK. Noise is scored separately by counting clips with any
 decoded word, before confidence filtering. A word on noise does not imply that
-Rex acted. No candidate has a calibrated trust threshold.
+Rex acted. This baseline does not apply Fluid trust calibration.
 
 ## December 26 M2 results
 
@@ -181,5 +183,43 @@ second part never recovered it. Padding the first part is useful only if
 the stop path actually examines it. Do not change the live echo guard or
 require this confidence floor for an emergency interruption. Before switching,
 check new independent labels and hard negatives, especially Rex saying stop
-during playback, overlapping voices and drive noise. No live model, capture
-behavior, threshold or robot setting changed.
+during playback, overlapping voices and drive noise. That investigation left the live system unchanged.
+
+
+## December 27 • Production switch on the M2
+
+Live and saved replay now use Fluid Speech Pro 8-bit. The pinned loader, config
+and weights are verified before use. One worker loads and runs the model because
+MLX streams are thread-local. Each call holds the shared Metal lock, applies a
+512 MiB free-cache limit and restores the prior limit afterward. Batch cancellation
+discards the return once native inference completes. Only ASR receives 32 ms
+of trailing zeros. Original capture timing, voice evidence, playback isolation
+and the existing keyword detector are unchanged.
+
+The minimum lexical token confidence goes into traces and source evidence,
+separate from the old log-probability field. Empty, truncated and below-0.935
+transcripts cannot earn trust. Brief suspected self-noise and the clear-word
+exception to the voice check use a stricter provisional 0.99 minimum. The normal
+trust requirement still applies to shutdown. A strict stop command that explicitly
+contains the word “stop” can interrupt without promoting the transcript to trusted.
+Drive peeks continue to use their own playback-aware stop rule.
+
+**Saved-audio verification.** A cross-thread launch, decode, close and restart
+through the live ASR configuration succeeded. All 252 raw transcripts and token
+minima matched the 32 ms diagnostic. Of the 111 labeled utterances, 107 matched
+exactly and 90 earned trust. No incorrect or noise transcript earned trust in
+that sample. The three original short stop texts all interrupted in the rule
+check, including the one below the trust threshold. The isolated worker took
+103 ms median and 161 ms p95 on labeled speech, with median/peak process
+footprint 1.32/1.53 GiB. These figures exclude capture, other models and playback.
+
+**Drive-noise limitation.** In `tools/check_stop_hearing.py --local-audio` the
+two intact driving stops mixed with saved drive noise at five levels yielded
+20/60 detections, compared with 29/60 in the saved Qwen results. At 0, −6, −12,
+−18 and −24 dB relative to the original clip level, Fluid detected 7, 7, 5, 0
+and 1 of 12. No false halts occurred on 248 other mixed utterances or 939 s of
+noise. The keyword detector alone detected none of those mixes. These are
+repeated synthetic mixes of two recordings, separate from the playback split.
+A voice stop can be missed. The live moving robot, simultaneous voice cloning,
+room conversation, false interruptions and trust calibration on new speakers
+are unverified. Do not rely on voice alone to stop the robot.

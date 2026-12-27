@@ -39,7 +39,6 @@ class Settings:
     # on October 26 to count false alarms. docs/ROOM_SOUNDS.md.
     room_sounds_enabled: bool = False
     spontaneous_laughter_enabled: bool = False
-    asr_trust_logprob: float = -0.35
     camera_enabled: bool = False
     camera_device_name: str = ""
     camera_width: int = 1280
@@ -192,7 +191,7 @@ class Settings:
             if type(value) is not int or not lower <= value <= upper or value % 2:
                 raise ValueError(f"Invalid {name}")
         for name, lower, upper in (("vad_threshold", .01, .99), ("end_silence_seconds", .2, 2),
-                                   ("asr_trust_logprob", -5, 0), ("proactive_lull_seconds", 3, 120),
+                                   ("proactive_lull_seconds", 3, 120),
                                    ("camera_framerate", 1, 120.2), ("input_gain", .1, 4)):
             value = getattr(self, name)
             if type(value) not in (int, float) or not math.isfinite(value) or not lower <= value <= upper:
@@ -202,6 +201,8 @@ class Settings:
     def load(cls, path: Path) -> "Settings":
         with path.open("rb") as handle:
             values = tomllib.load(handle)
+        if "asr_trust_logprob" in values:
+            raise ValueError("Remove asr_trust_logprob from settings.toml. Fluid uses token confidence.")
         if values.keys() & {"head_led_port", "chest_led_port"}:
             raise ValueError("head_led_port and chest_led_port were replaced by led_port (one LED board)")
         unknown = values.keys() - {f.name for f in fields(cls)}

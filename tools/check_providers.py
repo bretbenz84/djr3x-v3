@@ -12,7 +12,7 @@ import time
 from uuid import uuid4
 import wave
 
-from r3x.adapters.asr import QwenASR
+from r3x.adapters.asr import FluidASR
 from r3x.adapters.hosted import ElevenLabsTTS, OpenAIBrain
 from r3x.voice_modes import REX_VOICE
 from r3x.contracts import Cancellation, Capture, Snapshot
@@ -34,7 +34,7 @@ def main():
     folder = root.root / "validation" / uuid4().hex
     folder.mkdir(parents=True)
     secrets = Secrets.load(root.root)
-    asr = QwenASR(root.root / "models/qwen3-asr", -.35)
+    asr = FluidASR(root.root)
     brain = OpenAIBrain(secrets.openai_api_key)
     tts = ElevenLabsTTS(secrets.elevenlabs_api_key, REX_VOICE)
     owner = ProviderOwner((asr, brain, tts))

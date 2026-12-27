@@ -213,7 +213,7 @@ def run_blocked(modules, trace_file):
 
     blocked_modules = {
         "sounddevice", "pyaudio", "serial", "cv2", "torch", "torchaudio",
-        "mlx", "mlx_audio", "silero_vad", "onnxruntime", "mediapipe", "matplotlib", "openai", "elevenlabs", "config",
+        "mlx", "mlx_audio", "parakeet_mlx", "silero_vad", "onnxruntime", "mediapipe", "matplotlib", "openai", "elevenlabs", "config",
         "intelligence", "audio", "memory", "hardware", "vision",
         "usb", "libusb_package",
         "openwakeword", "rumps", "AppKit", "Foundation",

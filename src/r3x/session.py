@@ -363,6 +363,18 @@ def is_stop_command(text: str) -> bool:
     return phrases > 0
 
 
+def interrupt_command(transcript: Transcript) -> bool:
+    """An explicit stop can interrupt even when the words are too uncertain to learn from."""
+    if not is_stop_command(transcript.text):
+        return False
+    if transcript.trusted:
+        return True
+    # Use the original words. Never relax trust for other commands or a guessed "whoa".
+    raw = transcript.heard_as or transcript.text
+    return (not transcript.not_a_voice and is_stop_command(raw)
+            and "stop" in re.findall(r"[a-z]+", raw.lower()))
+
+
 def opens_with_stop(text: str) -> bool:
     """A stop said first, with more after it: "Stop! Why are you going?" (December 23, 2439f5c1: he rolled on
     to the wrong person). For moving wheels only. A lone "Whoa!" before other words is a remark."""
@@ -2221,7 +2233,7 @@ class Session:
             else:
                 self._utterance = None   # Set once this turn's words enter the conversation.
                 self.trace.emit("turn", turn_id=turn_id, capture_id=capture.capture_id, parent_capture_id=capture.parent_capture_id,
-                            original_text=transcript.text, avg_logprob=transcript.avg_logprob,
+                            original_text=transcript.text, min_confidence=transcript.min_confidence, avg_logprob=transcript.avg_logprob,
                             trusted=transcript.trusted, speaker="unresolved", revision=self.revision)
             if not opportunity:
                 self.resolved_audio_at = max(self.resolved_audio_at, source_end)
@@ -2231,7 +2243,7 @@ class Session:
                                 reason="echo_risk" if capture.echo_risk else "empty_transcript")
                 return delivery
             # Syntax-only emergency control. No names/facts are parsed in Python.
-            if not opportunity and transcript.trusted and is_stop_command(transcript.text):
+            if not opportunity and interrupt_command(transcript):
                 self.cancel(quiet=is_quiet_command(transcript.text))
                 delivery.status = "interrupted"
                 return delivery

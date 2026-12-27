@@ -4,11 +4,11 @@ Run: .venv/bin/python tools/check_stop_hearing.py --local-audio [--trials 6]
 
 Owner, October 25: "I told you to stop many times, and you did not stop... this has been an ongoing
 problem" (also October 16 and 19). The only robot-microphone audio kept is the September 27 capture
-set under local/recordings (recording has been off since): three real stops (one standing still, two
-during a drive), the owner's other utterances, the motor noise captured during those drives, and the
+set under local/recordings (recording has been off since): three stops (one across a playback boundary, two
+logged during drives), the owner's other utterances, the motor noise captured during those drives, and the
 first 30 s of raw input from each run. Real stops are mixed into real drive noise at 0 to -24 dB
 (farther away), and each listening arrangement is scored: the speech detector at its threshold, the
-recognizer (Qwen3-ASR, no hint), and the owner's stop.onnx through openWakeWord. False halts are
+recognizer (Fluid Speech Pro, no hint), and the owner's stop.onnx through openWakeWord. False halts are
 counted on the other utterances in drive noise and on the noise alone. Real local models on saved
 audio; no device, network or hosted call. Results go to local/validation/stop-hearing-*/.
 Not a live measurement: the September noise, three stops and synthetic mixing stand in for a drive.
@@ -27,7 +27,7 @@ import wave
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 
-from r3x.adapters.asr import QwenASR
+from r3x.adapters.asr import FluidASR
 from r3x.adapters.keywords import WORDS, KeywordSpotter
 from r3x.contracts import Cancellation, Capture
 from r3x.runtime import DRIVE_SPEECH_PROBABILITY
@@ -78,7 +78,7 @@ def main():
     torch.set_num_threads(1)
     vad = load_silero_vad()
     settings = Settings.load(ROOT / 'local/settings.toml')
-    asr = QwenASR(ROOT / 'local/models/qwen3-asr', settings.asr_trust_logprob); asr.start()
+    asr = FluidASR(ROOT / "local"); asr.start()
     spotter = KeywordSpotter(ROOT / 'local/models/wake', {'stop': WORDS['stop']}); spotter.start()
 
     def detector(audio):

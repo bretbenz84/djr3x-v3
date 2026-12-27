@@ -1,10 +1,19 @@
 # Current implementation status
 
-Updated December 26, 2026. This is the consolidated
+Updated December 27, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## On-device transcription — December 27
+
+Live and replay use Fluid Speech Pro 8-bit. [M2 results and limitations](ASR_COMPARISON.md)
+cover all 252 saved captures, the strict stop path, the playback split and the shared
+MLX cache. A saved drive-noise stress test regressed from 29/60 to 20/60 stop detections
+on repeated mixes of two source clips. Live acceptance remains open. The blocked-I/O
+suite ran 3,104 tests with 15 skipped. All 79 focused checks passed after adding the
+worker thread regression test. No live hardware or hosted inference was used.
 
 ## Conflicting turn readings, spoken names and requested jokes — December 26
 

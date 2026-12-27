@@ -269,7 +269,13 @@ python3.11 -m venv .venv
 .venv/bin/python tools/prepare_face_models.py
 ```
 
-Core model preparation includes the 362 MB local laughter detector. To update an existing robot,
+Core preparation installs [Fluid Speech Pro 8-bit](docs/ASR_COMPARISON.md) for offline
+transcription. To upgrade an existing Mac, install the updated live requirements,
+run `.venv/bin/python tools/prepare_core_models.py --asr-only`, remove the old
+`asr_trust_logprob` line from `local/settings.toml` if present, and check
+`.venv/bin/python -m r3x doctor`. No Qwen files are required to run Rex.
+
+Core model preparation also includes the 362 MB local laughter detector. To update an existing robot,
 run `.venv/bin/python tools/prepare_core_models.py --laughter-only` after installing the live requirements.
 [Check the model and enable shared laughter](docs/SPONTANEOUS_LAUGHTER.md#updating-an-existing-robot)
 in `local/settings.toml`. It defaults to off.

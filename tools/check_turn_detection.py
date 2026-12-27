@@ -77,9 +77,9 @@ def saved(args, paths):
     asr = None
     vad.start()
     if args.words:   # Started first, as in Rex, so the turn model is not charged for shared libraries.
-        from r3x.adapters.asr import QwenASR
+        from r3x.adapters.asr import FluidASR
         from r3x.contracts import Cancellation
-        asr = QwenASR(paths.root/"models/qwen3-asr", settings.asr_trust_logprob, settings.transcript_corrections)
+        asr = FluidASR(paths.root, settings.transcript_corrections)
         asr.start()
     before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     turn.start()

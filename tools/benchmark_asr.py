@@ -18,7 +18,6 @@ import wave
 ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / "local/asr-test"
 MODELS = ("qwen", "fluid", "granite", "qvac")
-FLUID_SHA = "a895beec91f927837e48e1db8824dc1d226a29847e053cbf1f85118919a15559"
 
 
 def clips(folder: Path) -> list[Path]:
@@ -51,26 +50,17 @@ def memory() -> dict[str, int]:
 
 
 def fluid_decoder(folder: Path):
-    source = folder / "fluid_speech_mlx.py"
-    if hashlib.sha256(source.read_bytes()).hexdigest() != FLUID_SHA:
-        raise ValueError("Unexpected Fluid loader")
-    sys.path.insert(0, str(folder))
-    import fluid_speech_mlx as fluid
-    model = fluid.load(folder, bits=8)
-
-    def decode(audio):
-        return model.generate(fluid.log_mel(audio, model.preprocessor_config))[0]
-    return decode
+    from r3x.adapters.asr import fluid_decoder as load_fluid
+    return load_fluid(folder)
 
 
 def load(name: str):
     import numpy as np
     folder = HOME / name
     if name == "qwen":
-        from r3x.adapters.asr import QwenASR
+        from benchmark_qwen import QwenASR
         from r3x.contracts import Capture, Cancellation
-        from r3x.settings import Settings
-        model = QwenASR(ROOT / "local/models/qwen3-asr", Settings().asr_trust_logprob)
+        model = QwenASR(ROOT / "local/models/qwen3-asr", -.35)
         model.start()
 
         def transcribe(pcm):

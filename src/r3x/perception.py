@@ -49,7 +49,7 @@ class Perception:
         transcript = self.asr.transcribe(capture, cancel)
         self.trace.emit("transcript", capture_id=capture.capture_id, original_text=transcript.heard_as or transcript.text,
             **({"corrected_text": transcript.text} if transcript.heard_as else {}),
-            avg_logprob=transcript.avg_logprob, trusted=transcript.trusted,
+            min_confidence=transcript.min_confidence, avg_logprob=transcript.avg_logprob, trusted=transcript.trusted,
             asr_seconds=self.trace.clock()-began, queue_seconds=max(0.,began-capture.ended_at))
         cancel.check()
         began = self.trace.clock()

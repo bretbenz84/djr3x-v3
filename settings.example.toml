@@ -42,8 +42,6 @@ voice_check_enabled = false
 room_sounds_enabled = false
 # Join laughter after a playful line. Requires tools/prepare_core_models.py --laughter-only.
 spontaneous_laughter_enabled = false
-# Qwen quality flag only, valid -5..0. This is not speaker identity confidence.
-asr_trust_logprob = -0.35
 
 # Optional camera: explicit AVFoundation device name. No fallback to an index.
 # Normally enable for a test using `live --camera`; no camera in doctor or replay.

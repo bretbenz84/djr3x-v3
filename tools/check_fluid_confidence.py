@@ -18,13 +18,14 @@ def measure(folder: Path, output: Path) -> None:
     import mlx.core as mx
     import numpy as np
     from r3x.session import stop_heard_over
+    from r3x.adapters.asr import token_scores
 
     mx.set_cache_limit(512 * 2**20)
     decode = bench.fluid_decoder(bench.HOME / "fluid")
 
     def predict(pcm):
         result = decode(np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768)
-        tokens = [t.confidence for t in result.tokens if any(c.isalnum() for c in t.text)]
+        tokens = token_scores(result)
         return dict(text=result.text, tokens=tokens, stop=stop_heard_over(result.text, ""))
 
     with ((output / "clips.jsonl").open("x") as results,

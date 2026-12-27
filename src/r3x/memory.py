@@ -247,7 +247,7 @@ class Memory:
         from dataclasses import asdict
         # Original audio is committed only for accepted enrollment samples.
         evidence = {"attribution":asdict(attribution), "trusted":transcript.trusted,
-                    "avg_logprob":transcript.avg_logprob, "namespace":observation.namespace,
+                    "min_confidence":transcript.min_confidence, "avg_logprob":transcript.avg_logprob, "namespace":observation.namespace,
                     "voiced_seconds":observation.voiced_seconds, "mixed":observation.mixed,
                     "direction":observation.direction,
                     "echo_risk":capture.echo_risk, "device":capture.device,
@@ -409,7 +409,7 @@ class Memory:
                         "direction":observation.direction,
                         "transcript":transcript.text,"voiced_seconds":observation.voiced_seconds,
                         "started_at":capture.started_at,"ended_at":capture.ended_at,"device":capture.device,
-                        "avg_logprob":transcript.avg_logprob,"namespace":namespace,
+                        "min_confidence":transcript.min_confidence, "avg_logprob":transcript.avg_logprob,"namespace":namespace,
                         "acceptance":acceptance}
             conn.execute("INSERT INTO recordings VALUES(?,?,?,?,?,?)",(recording_id,person_id,digest,
                          capture.pcm,capture.sample_rate,json.dumps(metadata)))

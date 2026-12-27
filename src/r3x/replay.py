@@ -37,7 +37,7 @@ def snapshot_store(path):
 
 
 def run(manifest,root,settings,with_brain=False,oracle=False):
-    from .adapters.asr import QwenASR
+    from .adapters.asr import FluidASR
     from .adapters.audio import SileroVAD
     from .adapters.voice import CAMPlus, NAMESPACE
     from .adapters.claude import reply_brain
@@ -60,7 +60,7 @@ def run(manifest,root,settings,with_brain=False,oracle=False):
     directory = root/"validation"/run_id
     directory.mkdir(parents=True,mode=0o700)
     trace = Trace(run_id,directory/"session.jsonl")
-    asr = QwenASR(root/"models/qwen3-asr",settings.asr_trust_logprob,settings.transcript_corrections)
+    asr = FluidASR(root, settings.transcript_corrections)
     encoder = CAMPlus(root/"models/campplus.onnx")
     vad = SileroVAD(settings.vad_threshold)
     turn = None

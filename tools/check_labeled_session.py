@@ -15,7 +15,7 @@ import statistics
 import time
 from uuid import uuid4
 
-from r3x.adapters.asr import QwenASR
+from r3x.adapters.asr import FluidASR
 from r3x.adapters.voice import CAMPlus,NAMESPACE
 from r3x.capture import Endpoint,Frame
 from r3x.contracts import Cancellation
@@ -132,7 +132,7 @@ def main():
     directory=root/'validation'/run_id
     directory.mkdir(parents=True)
     trace=Trace(run_id,directory/'session.jsonl',display=lambda row:None)
-    asr=QwenASR(root/'models/qwen3-asr',-.35)
+    asr=FluidASR(root)
     encoder=CAMPlus(root/'models/campplus.onnx')
     owner=ProviderOwner((asr,encoder))
     memory=Memory(':memory:');memory.start()

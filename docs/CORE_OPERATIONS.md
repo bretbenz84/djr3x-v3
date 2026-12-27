@@ -304,7 +304,7 @@ The program cannot locate arbitrary copies outside its managed scratch data.
 
 The ordinary runner blocks network, model/device imports, subprocesses, native
 loads, v2 files, and real v3 state; fixtures use temporary databases. The full
-synthetic-audio integration uses real Qwen/Silero/CAM++/OpenAI/ElevenLabs with a
+synthetic-audio integration uses real Fluid/Silero/CAM++/OpenAI/ElevenLabs with a
 separate validation database and silent replies. Its success does not establish
 human voice discrimination, camera accuracy, physical cancellation, or speech quality.
 
@@ -321,7 +321,7 @@ clauses; it does not add a separate classifier. Raw ASR text remains unchanged.
 After restarting live, tell Rex a story with natural pauses and trailing clauses,
 then finish the thought. He should leave room rather than ask for the missing
 ending. Also try a complete short answer after his question. Live acceptance is
-still required: a 1.2-second pause is not proof of sentence completion, Qwen can
+still required: a 1.2-second pause is not proof of sentence completion, ASR can
 mishear homophones, and human speech during the playback echo gate remains
 unavailable. This change does not provide echo cancellation or full barge-in.
 
@@ -331,7 +331,7 @@ Try a travel statement across a pause, a place correction, your self-introductio
 and ordinary follow-up conversation. Rex should start a provisional association
 rather than confuse an introduction with a rename. Introduce your dad, explain Rex
 to him, then address Rex directly again. The conversation model now uses low
-reasoning within its existing primary call; the endpoint and Qwen model are unchanged.
+reasoning within its existing primary call; that change left the endpoint and ASR alone.
 The hosted checks passed the reproduced exchanges, but ambiguous homophones and
 standalone search fragments still sometimes get unwanted replies.
 

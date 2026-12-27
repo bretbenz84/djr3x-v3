@@ -35,7 +35,7 @@ class VoiceCheckRuntimeTests(unittest.TestCase):
 
     def test_a_brief_sound_that_is_not_a_voice_is_kept_but_never_answered(self):
         # Still, so the motion rule does not apply: the recognizer trusted "Okay." (B01, B02).
-        self.run_checked([(True, 3, False), (False, 50, False)], [Transcript('Okay.', -.125, True)], .03)
+        self.run_checked([(True, 3, False), (False, 50, False)], [Transcript('Okay.', None, True, min_confidence=.95)], .03)
         distrusted = [r for r in self.trace_rows if r['event'] == 'transcript_distrusted']
         self.assertEqual([(r['reason'], r['voice_score']) for r in distrusted], [('not_a_voice', .03)])
         self.assertEqual(self.session.brain.calls, 0)    # Not sent to the reply model.
@@ -52,14 +52,14 @@ class VoiceCheckRuntimeTests(unittest.TestCase):
     def test_words_heard_perfectly_from_far_away_are_not_overruled(self):
         # November 15 (7261d8ce): the owner's "Try the rest." from the hallway behind him was recognized
         # word for word with 0.58 s of voice, scored 0.07, and the command went unanswered.
-        self.run_checked([(True, 16, False), (False, 50, False)], [Transcript('Try the rest.', 0., True)], .07)
+        self.run_checked([(True, 16, False), (False, 50, False)], [Transcript('Try the rest.', None, True, min_confidence=.999)], .07)
         self.assertEqual(self.session.brain.calls, 1)
         self.assertFalse(any(r['event'] == 'transcript_distrusted' for r in self.trace_rows))
 
     def test_less_than_perfect_or_very_brief_words_are_still_checked(self):
-        self.run_checked([(True, 16, False), (False, 50, False)], [Transcript('Okay.', -.125, True)], .03)
+        self.run_checked([(True, 16, False), (False, 50, False)], [Transcript('Okay.', None, True, min_confidence=.95)], .03)
         self.assertEqual(self.session.brain.calls, 0)    # September's trusted cough/TV lines: -0.06 or worse.
-        self.run_checked([(True, 3, False), (False, 50, False)], [Transcript('Yeah.', 0., True)], .02)
+        self.run_checked([(True, 3, False), (False, 50, False)], [Transcript('Yeah.', None, True, min_confidence=.999)], .02)
         self.assertEqual(self.session.brain.calls, 0)    # A tenth of a second is a motor's "word".
 
     def test_stop_and_shut_down_never_wait_on_the_check(self):
@@ -75,7 +75,7 @@ class VoiceCheckRuntimeTests(unittest.TestCase):
         self.assertEqual(self.session.brain.calls, 1)
 
     def test_a_failed_check_keeps_the_usual_trust(self):
-        self.run_checked([(True, 3, False), (False, 50, False)], [Transcript('Okay.', -.125, True)], ProviderFailure('Boom'))
+        self.run_checked([(True, 3, False), (False, 50, False)], [Transcript('Okay.', None, True, min_confidence=.95)], ProviderFailure('Boom'))
         self.assertTrue(any(r['event'] == 'provider_failed' and r['capability'] == 'voice_check' for r in self.trace_rows))
         self.assertEqual(self.session.brain.calls, 1)
 

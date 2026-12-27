@@ -1,4 +1,4 @@
-"""Explicit one-time import of authorized device settings, credentials, and ASR weights.
+"""Explicit one-time import of authorized device settings and credentials.
 
 Never executes v2 Python. No database, personal audio, or voiceprint imports.
 """
@@ -7,7 +7,6 @@ import hashlib
 import json
 from pathlib import Path
 import shlex
-import shutil
 
 from r3x.settings import ScratchPaths
 
@@ -57,26 +56,14 @@ def main():
         with path.open("x") as handle:
             path.chmod(0o600)
             handle.write("\n".join(f"{k} = {json.dumps(v)}" for k, v in mapping.items()) + "\n")
-    source_model = source / "assets/models/qwen_asr/Qwen3-ASR-1.7B-8bit"
-    target_model = root.root / "models/qwen3-asr"
-    target_model.mkdir(parents=True, exist_ok=False)
-    records = []
-    for path in sorted(source_model.iterdir()):
-        if path.is_file() and path.suffix in {".json", ".txt", ".safetensors"}:
-            destination = target_model / path.name
-            shutil.copyfile(path, destination)  # Independent files, no symlink/hardlink.
-            source_digest, target_digest = digest(path), digest(destination)
-            if source_digest != target_digest:
-                raise SystemExit("Model-copy digest mismatch")
-            records.append({"file": path.name, "sha256": source_digest})
-    provenance = {"source": str(source), "model_files": records,
+    provenance = {"source": str(source),
                   "camera_selection_deferred": {k: v for k, v in values.items() if k.startswith("CAMERA_")},
                   "config_source_digests": {n: digest(source / n) for n in (".env", "apikeys.py", "config.py")}}
     path = root.root / "v2-setup-import.json"
     with path.open("x") as handle:
         path.chmod(0o600)
         json.dump(provenance, handle, indent=2)
-    print("Copied selected settings, credentials, and verified ASR model files to ignored local/. No values displayed.")
+    print("Copied selected settings and credentials to ignored local/. No values displayed.")
 
 
 if __name__ == "__main__":

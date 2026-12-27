@@ -9,7 +9,7 @@ import time
 from uuid import uuid4
 import wave
 
-from r3x.adapters.asr import QwenASR
+from r3x.adapters.asr import FluidASR
 from r3x.adapters.audio import SileroVAD
 from r3x.adapters.voice import CAMPlus
 from r3x.contracts import Cancellation
@@ -29,7 +29,7 @@ def main():
     folder=paths.root/"validation"/uuid4().hex
     folder.mkdir(parents=True)
     trace=Trace("saved-core",folder/"session.jsonl")
-    asr=QwenASR(paths.root/"models/qwen3-asr",-.35)
+    asr=FluidASR(paths.root)
     encoder=CAMPlus(paths.root/"models/campplus.onnx")
     vad=SileroVAD(.5)
     owner=ProviderOwner((asr,vad,encoder))

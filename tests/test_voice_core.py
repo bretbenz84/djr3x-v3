@@ -598,7 +598,7 @@ class SelfNoiseRuntimeTests(unittest.TestCase):
         self.assertEqual(len(self.noted), 2)
         self.assertEqual(self.session.brain.calls, 1)
         # During his motion but recognized clearly: still a turn.
-        self.run_frames([(True, 4, True), (False, 50, True)], [Transcript('Yes.', -.02, True)])
+        self.run_frames([(True, 4, True), (False, 50, True)], [Transcript('Yes.', None, True, min_confidence=.999)])
         self.assertEqual(self.session.brain.calls, 1)
 
     def test_a_short_stop_during_his_motion_still_stops_him(self):

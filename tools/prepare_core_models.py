@@ -7,9 +7,13 @@ import urllib.request
 from uuid import uuid4
 
 from r3x.adapters.voice import MODEL_SHA256
-from r3x.adapters import laughter
+from r3x.adapters import laughter, asr
 from r3x.settings import ScratchPaths
 
+
+FLUID = tuple((f"fluid-speech-pro/{name}",
+               f"https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-mlx/resolve/{asr.REVISION}/{name}",
+               digest) for name, digest in asr.FILES.items())
 
 ASSETS=(
     ("campplus.onnx","https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",MODEL_SHA256),
@@ -31,7 +35,9 @@ def digest(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--laughter-only", action="store_true", help="Only install the laughter model and notices")
+    only = parser.add_mutually_exclusive_group()
+    only.add_argument("--asr-only", action="store_true", help="Only install the pinned Fluid model and loader")
+    only.add_argument("--laughter-only", action="store_true", help="Only install the laughter model and notices")
     args = parser.parse_args()
     paths=ScratchPaths.for_project(Path(__file__).resolve().parents[1])
     paths.prepare()
@@ -39,7 +45,8 @@ def main():
     if root.resolve()!=root:raise ValueError("ModelDirectoryLinked")
     root.mkdir(exist_ok=True,mode=0o700)
     evidence=[]
-    for name,url,expected in (LAUGHTER if args.laughter_only else ASSETS + LAUGHTER):
+    assets = FLUID if args.asr_only else LAUGHTER if args.laughter_only else ASSETS + LAUGHTER + FLUID
+    for name,url,expected in assets:
         path=root/name
         if path.resolve()!=path:raise ValueError("ModelFileLinked")
         path.parent.mkdir(exist_ok=True, mode=0o700)
@@ -47,10 +54,12 @@ def main():
             temporary=root/(uuid4().hex+".download")
             try:
                 with urllib.request.urlopen(url,timeout=90) as response,temporary.open("xb") as handle:
+                    limit = {"fluid-speech-pro/model.8bit.safetensors": 751204956,
+                             "laughter/model.onnx": 362287206}.get(name, 50*1024*1024)
                     total=0
                     while chunk:=response.read(1024*1024):
                         total+=len(chunk)
-                        if total > (362287206 if name == "laughter/model.onnx" else 50*1024*1024):raise ValueError("ModelDownloadTooLarge")
+                        if total > limit:raise ValueError("ModelDownloadTooLarge")
                         handle.write(chunk)
                 if digest(temporary)!=expected:raise ValueError("ModelDigestMismatch")
                 temporary.rename(path)
@@ -58,7 +67,8 @@ def main():
                 temporary.unlink(missing_ok=True)
         if digest(path)!=expected:raise ValueError("ExistingModelDigestMismatch")
         evidence.append({"file":name,"source":url,"sha256":expected,"bytes":path.stat().st_size})
-    (paths.root/("laughter-models.json" if args.laughter_only else "core-models.json")).write_text(json.dumps(evidence,indent=2))
+    record = "asr-models.json" if args.asr_only else "laughter-models.json" if args.laughter_only else "core-models.json"
+    (paths.root/record).write_text(json.dumps(evidence,indent=2))
     print(json.dumps({"verified_models":[a["file"] for a in evidence],"devices_opened":False}))
 
 

@@ -391,7 +391,7 @@ class Listener:
 
 def live(args, paths):
     settings = Settings.load(paths.root/"settings.toml")
-    from r3x.adapters.asr import QwenASR
+    from r3x.adapters.asr import FluidASR
     from r3x.adapters.audio import Microphone, SileroVAD
     from r3x.hardware_ownership import ControllerHandoff, HardwareLocks
     handoff = ControllerHandoff(HardwareLocks())   # The microphone only: no serial port is opened.
@@ -409,7 +409,7 @@ def live(args, paths):
         print("Loading (about 20 seconds)...")
         sampler.start()
         vad = SileroVAD(settings.vad_threshold)
-        asr = QwenASR(paths.root/"models/qwen3-asr", settings.asr_trust_logprob, settings.transcript_corrections)
+        asr = FluidASR(paths.root, settings.transcript_corrections)
         for provider in (vad, asr):
             provider.start()
             providers.append(provider)
