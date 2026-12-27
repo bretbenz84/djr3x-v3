@@ -6,6 +6,34 @@ The linked plans retain dated implementation history and test results. An earlie
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
 
+## Conflicting turn readings, spoken names and requested jokes — December 26
+
+The return from the tree accepted 184.2° from the gyro and 84.7° from the wheels, then rolled
+0.62 m before the clearance check stopped it. This supersedes the earlier diagnostic-only handling.
+A finite turn now ends the plan if the readings differ by more than the greater of 20° and 25% of
+the allowed turn. From 75° up, both readings are required and a completed turn must be within
+15° of the intended rotation. On these turns Rex also checks for a conflicting pan across a
+continuous sequence of overlapping camera views when available. A weak or incomplete visual
+sequence gives no estimate. A camera estimate can veto motion but never override disagreement.
+An uncertain turn drops the return path and precludes a same-request retry. Tight return stops
+record the clearance that actually tripped the guard. The firmware and calibration are unchanged.
+A sensor conflict may still leave Rex facing the wrong way. Neither instrument establishes the
+physical angle on its own.
+
+Both providers now distinguish a word in a request from the speaker's name when addressing
+someone or correcting a mistake. A camera answer also suppresses a copied single capitalized
+word at the end of a comma-delimited request when echoed as a form of address. This changes
+playback only. It neither identifies anyone nor corrects the original transcript.
+
+Requested jokes now get a short selection of the current audience's eligible callback moments.
+A recent unfinished trip, search or turn can also supply one setup for the same private audience.
+That setup expires after ten minutes or leaves rotation after a delivered joke. No extra model
+call, raw drive receipt, private destination or transcript archive is needed for this setup.
+
+Synthetic coverage in `test_journey`, `test_drive_session`, `test_all_joint_commands` and
+`test_jokes`. Physical turn calibration, real camera agreement, transcription and live humor
+quality remain open.
+
 ## Object searches and returning to the departure point — December 26
 
 A weak sighting earns another look. Ordinary searches look ahead and to either side with the head,

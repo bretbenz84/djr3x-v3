@@ -199,6 +199,39 @@ class HumorInConversation(MemoryFixture):
         self.assertEqual([r['purpose'] for r in self.state.trace.rows if r['event']=='model_request'
                           and r.get('primary_calls')==0], ['requested_joke'])
 
+    def test_a_requested_joke_can_use_an_eligible_callback_from_an_earlier_visit(self):
+        self.setup_memory()
+        moment = 'The toaster is our union rep'
+        with self.store.transaction() as conn:
+            jokes.bank(conn, 'yesterday', self.person, jokes.audience_key(self.person), moment, self.clock - 86400)
+        session = self.session('evening', self.scripted(ToolCall('j', 'tell_joke', {'requested':True})))
+        session.joke_writer = Writer()
+        self.turn(session, 'Tell me a joke.')
+        self.assertEqual(session.joke_writer.briefs[0]['shared_moments'], [moment])
+
+    def test_the_joke_writer_can_use_a_failed_return_once_without_the_receipt_or_private_details(self):
+        from r3x.output import Delivery
+        self.setup_memory()
+        brain = self.scripted(*(ToolCall(str(i), 'tell_joke', {'requested':True}) for i in range(2)))
+        session = self.session('evening', brain)
+        session.joke_writer = Writer()
+        actions = self.state.actions
+        now = self.state.trace.clock()
+        actions.begin('r', 'drive_base', 'secret destination', 't', 'a', now, did='back to secret spot', person=self.person)
+        actions.drive_observed(dict(status='partial', reason='turn_sensors_disagree', medium='drive_controller',
+                                    steps=[dict(action='return_to_start')]))
+        actions.finish(Delivery('completed'), now)
+        for i in range(5):
+            actions.note_own_move('looked around', 'curious', now, 'completed')
+        self.assertIsNone(actions.recent_setback('someone-else', now))
+        self.turn(session, 'Tell me something genuinely funny.')
+        first = session.joke_writer.briefs[0]
+        self.assertIn('starting spot', first['shared_moments'][0])
+        self.assertNotIn('secret', str(first))
+        self.assertNotIn('turn_sensors_disagree', str(first))
+        self.turn(session, 'Another one.')
+        self.assertNotIn('starting spot', str(session.joke_writer.briefs[-1]))
+
     def test_another_one_includes_previous_punchline_and_spent_premise(self):
         self.setup_memory()
         brain = self.scripted(*(ToolCall(str(i),'tell_joke',{'requested':True}) for i in range(2)))

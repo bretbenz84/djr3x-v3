@@ -11,6 +11,7 @@ DONE = {'completed', 'pulses_reached', 'observed', 'simulated', 'performed'}
 # (November 28): asked "Why not?" after a refused dance, his record said only "it didn't happen" and he answered
 # "The controller rejected the whole-body routine". A reason not listed here is left out, never shown as a code.
 WHY_NOT = (
+    (('turn_sensors_disagree', 'turn_view_disagrees', 'large_turn_unverified'), 'you could not verify which way you were facing'),
     (('ServoBusy', 'HandBusy'), 'you were in the middle of another move'),
     (('ServoUnavailableOrParked',), 'your head and arms were not ready to move'),
     (('ServoArrivalTimeout',), 'the move got stuck partway'),
@@ -160,11 +161,35 @@ class Actions:
         self.motion_observed({'status': receipt['status'], 'stage': 'complete', 'reason': receipt['reason'],
                               'medium': receipt['medium'], 'motion_status': receipt['status']})
         if self.active is not None:
+            # Record only the outcome of the executed step. Never send a destination,
+            # a person's words, or an unexecuted part of the plan to the joke writer.
+            steps = receipt.get('steps') or ()
+            if steps and receipt['status'] in {'partial', 'blocked', 'lost', 'not_found'}:
+                self.active['unfinished_action'] = steps[-1].get('action')
             stops = [note for step in receipt.get('steps', ()) if (note := room_stop(step))]
             if stops:
                 self.active['motion']['room_stop'] = stops[-1]
         # What a search saw, and trips worth remembering, are kept by the state owner in his record of what
         # happened (experience.trip), which outlives the ten minutes and the restart this list does not.
+
+    def recent_setback(self, person: str | None, now: float, *, retire=False) -> str | None:
+        """Offer one recent shared mishap to this private audience, once per delivered joke."""
+        if not person:
+            return None
+        # Favor the original mishap over the small adjustments that followed it.
+        attempts = {'return_to_start': 'Rex tried to go back to his own starting spot and failed to get there.',
+                    'seek': 'Rex went looking for something and could not find it.',
+                    'go_to': 'Rex tried to get to another room and did not complete the trip.',
+                    'turn': 'Rex tried to turn and could not confirm he finished facing the right way.'}
+        recent = [row for row in reversed(self.moves) if row.get('person') == person
+                  and 0 <= now - row['ended_at'] <= RECENT_ACTS_SECONDS and not row.get('setback_offered')]
+        for action, outcome in attempts.items():
+            for row in recent:
+                if row.get('unfinished_action') == action:
+                    if retire:
+                        row['setback_offered'] = True
+                    return outcome
+        return None
 
     def motion_observed(self, result: dict) -> None:
         self.observed(result)

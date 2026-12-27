@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 import math
 
-from .room_map import simplify
+from .room_map import simplify, thumb_shift, DEG_PER_COLUMN, SHIFT_COLUMNS
 
 MAX_AGE = 600.
 ARRIVAL_M = .15
@@ -39,3 +39,18 @@ class Journey:
         return bool(pose and all(map(math.isfinite, pose)) and 0 <= now - self.started <= MAX_AGE
                     and not odometer.lifted_since(self.started)
                     and math.dist(pose[:2], self.points[-1]) <= ARRIVAL_M)
+
+
+def visual_rotation(samples: list[tuple[float, bytes]]) -> float | None:
+    """Independent veto only. Require an uninterrupted pan of overlapping, textured views."""
+    if len(samples) < 4:
+        return None
+    rotation = 0.
+    for (start, previous), (end, current) in zip(samples, samples[1:]):
+        if not 0 < end - start <= .45:
+            return None
+        match = thumb_shift(current, previous)
+        if not match or match[1] < .70 or abs(match[0]) >= SHIFT_COLUMNS * DEG_PER_COLUMN:
+            return None
+        rotation += match[0]
+    return rotation

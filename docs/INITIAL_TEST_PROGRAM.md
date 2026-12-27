@@ -13,7 +13,18 @@ December 26. Synthetic drive checks in `tests/test_journey.py`. Live acceptance 
   the marks (15 cm and 10 degrees). Repeat with a narrowed path. Expect a stop and an honest
   partial report. Without a recent trail expect a question.
 - Compare measured left and right half turns to the IMU and wheel readings on the same floor.
-  Record the physical angle before changing any scale. A large shortfall must stop the next leg.
+  Record the physical angle before changing any scale. Compare the optional camera estimate
+  with the actual angle and note missing estimates. A large disagreement must end the plan
+  before translation or a retry. For a narrowed path check the clearance at the instant of the stop.
+
+### Camera replies and audience callbacks
+
+December 26. Offline replay uses a scripted camera answer split across streaming chunks and a
+temporary store with a recent failed trip. In a later ordinary visit, check that a name at the end
+of a look request never renames the speaker, even on the follow-up. If corrected, Rex should own
+the mistake without claiming to know what the person said. After an amusing mistake and several
+unrelated exchanges, ask for a joke. Check for a new twist on the shared incident and for a
+different premise on a second request. Check that the same private setup stays out of group jokes.
 
 ### Topic choice and callbacks
 

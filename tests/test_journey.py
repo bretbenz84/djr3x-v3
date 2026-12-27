@@ -109,6 +109,7 @@ class JourneyTests(unittest.TestCase):
         result = self.trip(DriveStep('return_to_start'))
         self.assertEqual(result.reason, 'return_path_too_tight', result)
         self.assertGreater(self.fake.x, .6)
+        self.assertLess(result.steps[0]['clearance_m']['left_m'], .5)
 
     def test_map_disagreement_prevents_a_success_report(self):
         from types import SimpleNamespace
@@ -122,7 +123,8 @@ class JourneyTests(unittest.TestCase):
     def test_half_turn_records_disagreement_without_steering_back(self):
         self.fake.odom_slip = -.5
         result = self.trip(DriveStep('turn', degrees=180.))
-        self.assertEqual(result.status, 'completed', result)
+        self.assertEqual(result.status, 'partial', result)
+        self.assertEqual(result.reason, 'turn_sensors_disagree')
         self.assertGreater(result.steps[0]['heading_disagreement_deg'], 75)
         self.assertEqual(sum(c['cmd'] == 'turn' for c in self.fake.commands), 1)
 
@@ -147,3 +149,41 @@ class JourneyTests(unittest.TestCase):
         result = self.trip(DriveStep('return_to_start'))
         self.assertEqual(result.reason, 'return_view_disagrees', result)
         self.assertNotEqual(result.status, 'completed')
+
+    def test_logged_return_disagreement_aborts_before_first_leg(self):
+        self.trip(DriveStep('move', meters=2.64))
+        self.fake.imu_drift = 5.
+        self.fake.odom_slip = -.53
+        self.fake.commands.clear()
+        result = self.trip(DriveStep('return_to_start'))
+        self.assertEqual(result.reason, 'turn_sensors_disagree', result)
+        self.assertGreater(result.steps[0]['turn']['heading_disagreement_deg'], 85.)
+        self.assertFalse(any(c['cmd'] == 'move' for c in self.fake.commands))
+        self.assertFalse(self.drive.context('requested')['return_available'])
+
+    def test_bad_120_degree_turn_cannot_continue_the_plan(self):
+        self.fake.odom_slip = -.51
+        result = self.trip(DriveStep('turn', degrees=120.), DriveStep('move', meters=1.))
+        self.assertEqual(result.reason, 'turn_sensors_disagree', result)
+        self.assertEqual(result.travelled_m, 0.)
+
+    def test_overlapping_views_can_veto_a_turn_reported_by_both_sensors(self):
+        from types import SimpleNamespace
+        from random import Random
+        from r3x.room_map import THUMB_H, THUMB_W
+        image = Random(39).randbytes(THUMB_W * THUMB_H)
+        self.drive.navigator = SimpleNamespace(turn_view=lambda: (self.clock(), image, 0.))
+        result = self.trip(DriveStep('turn', degrees=90.), DriveStep('move', meters=1.))
+        self.assertEqual(result.reason, 'turn_view_disagrees', result)
+        self.assertEqual(result.travelled_m, 0.)
+
+    def test_camera_rotation_from_an_overlapping_pan_and_a_gap(self):
+        from random import Random
+        from r3x.journey import visual_rotation
+        from r3x.room_map import THUMB_H, THUMB_W
+        rng = Random(47)
+        panorama = [rng.randbytes(THUMB_W + 48) for _ in range(THUMB_H)]
+        views = [(i * .2, b''.join(line[48-i*4:48-i*4+THUMB_W] for line in panorama)) for i in range(13)]
+        self.assertAlmostEqual(visual_rotation(views), 90.)
+        self.assertIsNone(visual_rotation(views[:4] + views[8:]))
+        self.assertIsNone(visual_rotation([(i * .2, bytes(THUMB_W * THUMB_H)) for i in range(6)]))

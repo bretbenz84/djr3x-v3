@@ -210,6 +210,8 @@ LOOK_STEPS = frozenset(('look_left', 'look_right', 'look_up', 'look_down', 'look
 # (October 31). While he looks and answers it holds for up to LOOK_ANSWER_SECONDS.
 LOOK_ANSWER_SECONDS = 60.
 REQUESTED_LOOK_SECONDS = 600.   # "Look there again" (last_look) is offered this long after a requested look.
+LOOK_ADDRESS = (' Describe the view without addressing anyone by name. A word in the question is never '
+                'evidence of who is speaking or who is visible. Do not assume anyone pointed.')
 LOOK_QUESTION = 'They asked: "{}". What do you see there that matters for what they asked?'
 # Protect an answer from other voices this long. Join unanswered pieces within the same
 # window unless the completed recordings point to different voices.
@@ -529,7 +531,10 @@ class Session:
         from .contracts import Cancelled, ToolResult
         if not context.get('joke_available') or call.arguments.get('requested') is not True:
             raise ProviderFailure('JokeNotOffered')
-        brief = jokes.joke_brief(request, self.history.turns, context.get('humor') or {})
+        person = (context.get('personal_memory') or {}).get('person_id')
+        mishap = self.state.actions.recent_setback(person, self.trace.clock())
+        brief = jokes.joke_brief(request, self.history.turns, context.get('humor') or {},
+                                 callbacks=context.get('callbacks'), setback=mishap)
         revision = self.state.store.revision
         cancel.check()
         self.trace.emit('model_request', turn_id=turn_id, primary_calls=0, purpose='requested_joke',
@@ -558,6 +563,8 @@ class Session:
         for item in material:
             if heard == item['line'] or jokes.overlaps(heard, item['line']):
                 self.state.bit_told(self.session_id, person, item['premise'], heard)
+                if any(call.name == 'tell_joke' for call in calls):
+                    self.state.actions.recent_setback(person, self.trace.clock(), retire=True)
                 self.trace.emit('joke_recorded', turn_id=turn_id, premise=item['premise'], reaction='told')
                 break
         moment = jokes.callback_named(context.get('callbacks'), heard, named if isinstance(named, str) else None)
@@ -3048,6 +3055,18 @@ class Session:
                             reasoning_effort=getattr(self.brain,"reasoning_effort",None))
             went_silent, withheld = [False], [False]
             from .semantics import VISUAL_CHECKS, VISUAL_CUE, blank_text_to_null
+            def look_phrase(phrase):
+                # Suppress a verbatim comma-tail echo on camera answers. This only removes
+                # copied text from playback. It supplies no identity or attribution evidence.
+                if not opportunity and phrase and ',' in utterance:
+                    tail = utterance.rsplit(',', 1)[-1].strip().rstrip('.?!')
+                    if tail and tail.isalpha() and tail[0].isupper():
+                        for mark in ('.', '?', '!'):
+                            phrase = phrase.replace(', ' + tail + mark, mark)
+                        if phrase.startswith(tail + ', '):
+                            phrase = phrase[len(tail) + 2:] or phrase
+                return phrase
+
             def generate(request, *, already_queued=""):
                 nonlocal first_token_at, first_output_at, generated
                 opening = ""
@@ -3157,7 +3176,9 @@ class Session:
                                     self.trace.emit('tool_opening_echo_removed', turn_id=turn_id)
                                 already_queued = opening = ''
                             for phrase in splitter.add(delta):
-                                put_phrase(phrases, phrase, cancel)
+                                put_phrase(phrases, look_phrase(phrase) if request.context.get('inspection') else phrase, cancel)
+                    if request.context.get('inspection') and not calls:
+                        splitter.pending = look_phrase(splitter.pending)
                     cancel.check()
                     if opening and opening.strip() == already_queued:
                         generated = ''  # Only the echo. Use the usual empty-result recovery.
@@ -3772,7 +3793,7 @@ class Session:
                 elif call.name=='drive_base':
                     import json
                     from dataclasses import asdict
-                    from .drive import DriveAction
+                    from .drive import DriveAction, UNCERTAIN_TURNS
                     args = call.arguments
                     spoke = False
                     origin = 'self_initiated' if opportunity else 'requested'
@@ -3815,7 +3836,7 @@ class Session:
                             # September 27: every arrival became a paragraph about the hallway.
                             messages = (*messages, {'role':'developer','content':
                                 'Answer the look question in one short sentence about what matters for the request. '
-                                'Describe the scene in detail only if the person asked what you see.'
+                                'Describe the scene in detail only if the person asked what you see.' + LOOK_ADDRESS
                                 + ('' if images else ' ' + LOOK_FAILED)})
                         if call.arguments.get('shut_down_after') and status != 'completed':
                             messages = (*messages, {'role':'developer','content':
@@ -3933,7 +3954,9 @@ class Session:
                         if receipt and receipt['status'] == 'completed' and args.get('poses_after'):
                             # A hand held out on reaching someone (owner, November 28), before any look or arrival line.
                             self._trip_poses(args['poses_after'], 'after', call, cancel, turn_id, delivery)
-                        if receipt and receipt['status'] in {'completed','partial'} and args['look_after']:
+                        uncertain_turn = (receipt or {}).get('reason') in UNCERTAIN_TURNS
+                        returning = any(step.get('action') == 'return_to_start' for step in args['steps'])
+                        if receipt and receipt['status'] in {'completed','partial'} and args['look_after'] and not uncertain_turn:
                             from .inspection import InspectionRequest
                             with self._lock:
                                 self.state.attention.scene.invalidate(self.trace.clock())
@@ -3950,7 +3973,7 @@ class Session:
                             self.trace.emit('inspection_result',turn_id=turn_id,**data,image_count=len(images))
                             self.last_look_at = self.trace.clock()   # For his own looks: not the same thing again so soon.
                             self.history.append({'role':'developer','content':'Inspection after driving: '+json.dumps(data)})
-                            followup, look_calls = drive_followup(call,{'drive':receipt,'inspection':data},images,data,replan=depth==0)
+                            followup, look_calls = drive_followup(call,{'drive':receipt,'inspection':data},images,data,replan=depth==0 and not returning)
                             if look_calls:
                                 chosen = look_calls[0]
                                 if len(look_calls)!=1 or not images or chosen.name not in {'describe_view','drive_base','send_photo'}:
@@ -3961,7 +3984,7 @@ class Session:
                                         speak(line)
                                     return
                                 if chosen.name=='drive_base':
-                                    if depth:
+                                    if depth or returning:
                                         raise ProviderFailure('ToolContinuationLimit')
                                     # Seen something after looking: one more plan from the fresh view.
                                     from .contracts import ToolResult
@@ -4034,7 +4057,11 @@ class Session:
                             if unknown_way:
                                 output['meaning'] = ('The way is unclear. Say where you stopped if you moved and ask which '
                                                      'way to go. Do not claim arrival or try another direction.')
-                            retry = depth == 0 and not unknown_way and not args.get('shut_down_after')
+                            if uncertain_turn:
+                                output['meaning'] = ('You turned but could not tell which way you ended up facing, so you '
+                                                     'stopped. Do not claim a particular angle or suggest moving again.')
+                            retry = (depth == 0 and not unknown_way and not uncertain_turn and not returning
+                                     and not args.get('shut_down_after'))
                             followup, retry_calls = drive_followup(call, output, retry=retry)
                             if retry_calls:
                                 chosen = retry_calls[0]
@@ -4225,7 +4252,7 @@ class Session:
                              'to the humans about it ("what is the story with that?"). Never list or announce what is '
                              'visible. Keep it to one or two short sentences. '
                              if agency_step else
-                             'Answer the look question from the new frame in one or two short sentences. ')+
+                             'Answer the look question from the new frame in one or two short sentences. ' + LOOK_ADDRESS + ' ')+
                             'Do not repeat the movement acknowledgment.' + ('' if images else ' ' + LOOK_FAILED)})
                         followup = Snapshot(self.session_id,turn_id,self.revision,messages,snapshot.speaker,
                             {**{k:v for k,v in context.items() if k!='scene_description'},'inspection':data,

@@ -98,6 +98,15 @@ class DriveSessionTests(MemoryFixture):
     def rows(self, event):
         return [r for r in self.state.trace.rows if r['event'] == event]
 
+    def test_disagreeing_turn_does_not_offer_a_retry_or_play_success(self):
+        self.setup_drive(drive_call(step('turn', degrees=120.), step('move', meters=1.),
+                                   text='Made it.', speak='after_motion'), followup='I lost my bearings.')
+        self.fake.odom_slip = -.5
+        result = self.turn('Turn left 120 degrees and go forward a meter.')
+        self.assertEqual(result.completed_text, ['I lost my bearings.'])
+        self.assertFalse(self.brain.snapshots[-1].context.get('drive_refusal_replan'))
+        self.assertFalse(any(c['cmd'] == 'move' for c in self.fake.commands))
+
     def test_requested_return_uses_the_last_trip_once(self):
         self.setup_drive(drive_call(step('move', meters=1.)))
         self.turn('Roll forward one meter.')

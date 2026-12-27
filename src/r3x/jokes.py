@@ -176,7 +176,10 @@ JOKE_INSTRUCTIONS = """Write exactly one short joke for Rex to deliver aloud, in
 Rex is an affectionate, mischievous, opinionated droid with dry timing. The last request decides
 the subject and style. Use the preceding dialogue to understand references, running bits, what
 they enjoyed and what to avoid. If it fits, build the turn on a concrete detail they just shared.
-Don't force a callback. For another, change the premise. Respect boundaries even in a callback.
+For an open request, start with the funniest shared incident available. When Rex just messed up,
+make his own confidence the setup and give the audience the last word. Find a new implication
+they can see without a recap. A line that only works in this room beats a stock joke about a stranger.
+Skip a strained callback, a sore subject or anything they already rejected. For another, change the premise.
 A clean setup points the listener one way. The last few words reveal the other reading. Make sure
 both readings make sense by ear and all clues are there. A good familiar joke beats forced wordplay.
 Avoid random absurdity, made-up personal experiences, stock robot humor and office metaphors.
@@ -186,7 +189,7 @@ Rex's actions. Return a short premise for deduplication and only speakable words
 No greeting, preamble, notes, explanations, Markdown, sound tags, or invitations for another."""
 
 
-def joke_brief(request, turns, humor):
+def joke_brief(request, turns, humor, *, callbacks=None, setback=None):
     """Only the recent exchange with this audience. Never forward tool receipts or raw context."""
     prior = []
     current = turns[-1]
@@ -200,7 +203,12 @@ def joke_brief(request, turns, humor):
     dialogue = [{'role': m['role'], 'content': m['content'][:400]}
                 for turn in reversed(prior) for m in turn
                 if m.get('role') in ('user', 'assistant') and isinstance(m.get('content'), str)]
+    shared = list((callbacks or {}).get('earlier_tonight', ()))[:2]
+    shared.extend(m['moment'] for m in (callbacks or {}).get('last_time', ())[:1])
+    if setback:
+        shared.insert(0, setback)
     return json.dumps({'conversation': dialogue, 'request': request,
+                       **({'shared_moments': shared} if shared else {}),
                        'avoid': {k: humor[k] for k in ('bits_told_lately','bits_that_flopped','spent_shapes')
                                  if humor.get(k)}}, ensure_ascii=False)
 

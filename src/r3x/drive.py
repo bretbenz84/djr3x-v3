@@ -25,7 +25,7 @@ from .drive_space import (ALL_ARMS, ARMS, ARMS_TUCKED, RING, camera_arm_hazards,
 from .faces import counts_as_person, followed, people_in_view
 from .field_guide import GUIDE
 from .local_map import LocalMap
-from .journey import ARRIVAL_M, MAX_LEG_M, Journey
+from .journey import ARRIVAL_M, MAX_LEG_M, Journey, visual_rotation
 from .providers import Capability
 
 # Owner, November 14 (first run on the 96 mm wheels): down a hallway into the living room he
@@ -519,6 +519,13 @@ def unavailable_meaning(reason):
 # November 19 (run a5963bfa): with no clear fold the park leaves the throttle arm out and the drive
 # goes ahead; turns then check the room for the arms-out reach instead of the tucked one.
 ARM_LEFT_OUT = 'ThrottleArmLeftWhereItWas'
+
+
+UNCERTAIN_TURNS = frozenset({'turn_sensors_disagree', 'large_turn_unverified', 'turn_view_disagrees'})
+
+
+class TurnUnverified(Exception):
+    """Unwind even a nested search, return or detour before it can move again."""
 
 
 class ArmClearanceStop(Cancelled):
@@ -1867,7 +1874,21 @@ class DriveBase:
             command = math.copysign(abs(allowed) - rate * TURN_COAST_S, allowed)
         progress = [before, self.clock()]
         # Sample through the wrap at +/-180 instead of treating the command as a measurement.
-        large = abs(degrees) > 170
+        # The December 26 return and subsequent 90 and 120 degree turns passed
+        # firmware completion with roughly half the rotation on the encoders.
+        large = abs(degrees) >= 75
+        camera = getattr(self.navigator, 'turn_view', None) if large else None
+        views = []
+        def sample_view(final=False):
+            nonlocal camera
+            if not camera or (views and not final and self.clock() - views[-1][0] < .2):
+                return
+            view = camera()
+            if not view or not 0 <= self.clock() - view[0] <= .25 or abs(view[2] or 0.) > 2:
+                camera = None
+            elif not views or view[0] > views[-1][0]:
+                views.append(view[:2])
+        sample_view()
         read_heading = self._imu_heading if large else self._heading
         previous = [read_heading(telemetry), before_odom]
         rotation = [0., 0.]
@@ -1883,6 +1904,7 @@ class DriveBase:
                 return 'dance_space_or_power'
             frame = self.link.snapshot()[0] or {}
             sample_turn(frame)
+            sample_view()
             heading = self._heading(frame)
             if heading is None or progress[0] is None:
                 return None
@@ -1905,15 +1927,27 @@ class DriveBase:
         measured = odom = None
         held = status in {'blocked', 'aborted'}
         if (status == 'completed' and verify or held) and (before is not None or large):
-            self._sleep(.4, cancel)
+            self._sleep(.15, cancel)
+            sample_view(final=True)
+            self._sleep(.25, cancel)
             sample_turn(self._telemetry())
             measured, odom = rotation
             if measured is not None and odom is not None:
                 row['heading_disagreement_deg'] = round(abs(measured - odom), 1)
-            if (status == 'completed' and large and
-                    (abs(allowed - degrees) > 15 or measured is None or not math.isfinite(measured)
-                     or abs(measured - allowed) > 15)):
-                row.update(status='stopped', reason='large_turn_unverified')
+            visual = visual_rotation(views) if camera else None
+            if visual is not None:
+                row['visual_deg'] = round(visual, 1)
+            conflict = None
+            if (measured is not None and odom is not None
+                    and abs(measured - odom) > max(20., .25 * abs(allowed))):
+                conflict = 'turn_sensors_disagree'
+            elif large and (measured is None or odom is None or not all(map(math.isfinite, (measured, odom)))
+                            or (status == 'completed' and (abs(allowed - degrees) > 15 or abs(measured - degrees) > 15))):
+                conflict = 'large_turn_unverified'
+            elif visual is not None and measured is not None and abs(visual - measured) > max(25., .25 * abs(allowed)):
+                conflict = 'turn_view_disagrees'
+            if conflict:
+                row.update(status='stopped', reason=conflict, heading_verified=False)
                 status = 'stopped'
             # No host correction: the firmware closes turns on its own IMU loop. The owner saw
             # turns reach the right angle and then backtrack under September 27 host corrections
@@ -1927,6 +1961,8 @@ class DriveBase:
         if status != 'completed':
             row['clearance_m'] = self._room_row(space)
         self._step_trace(row, space)
+        if row['reason'] in UNCERTAIN_TURNS:
+            raise TurnUnverified(row)
         if not (held and escape):
             return row
         # Stuck part-way: what is left of the turn, banked forward if the floor ahead is open.
@@ -2579,7 +2615,7 @@ class DriveBase:
         row = {**row, 'commanded_m': round(allowed, 2), 'travelled_m': round(travelled, 2), 'status': status,
                'reason': note if status == 'completed' else reason}
         if note or status != 'completed':
-            row['clearance_m'] = self._room_row(space)
+            row['initial_clearance_m' if route_guard else 'clearance_m'] = self._room_row(space)
         self._track()
         self._step_trace(row)
         return row
@@ -4469,18 +4505,27 @@ class DriveBase:
                 length = min(distance, MAX_LEG_M)
                 if travelled + length > budget:
                     return result('blocked', 'return_distance_limit')
+                stop = {}
                 def guard():
                     current = pose()
                     if not current or abs(wrap(heading - current[2])) > 10:
                         return 'return_heading_unverified'
                     space = self.space()
-                    if self._tight(space, length) or self._doorway(space) or self._surface() is not None:
+                    surface = self._surface()
+                    tight, doorway = self._tight(space, length), self._doorway(space)
+                    if tight or doorway or surface is not None:
+                        clearance = self._room_row(space)
+                        for key in ('front_left_m', 'front_center_m', 'front_right_m'):
+                            clearance[key] = space.get(key)
+                        stop.update(clearance_m=clearance, doorway=doorway, tight=tight, surface=surface is not None)
+                        if self.trace:
+                            self.trace.emit('drive_return_hold', **stop)
                         return 'return_path_too_tight'
                     return None
                 leg = self._move(length, plan, cancel, straighten=False, top=HALLWAY_SPEED, route_guard=guard)
                 travelled += leg.get('travelled_m', 0.)
                 if leg['status'] != 'completed' or leg.get('reason'):
-                    return result('blocked', leg.get('reason') or 'return_path_blocked')
+                    return result('blocked', leg.get('reason') or 'return_path_blocked', **stop)
                 after = pose()
                 if not after or math.dist(after[:2], target) > distance - length + .12 or (
                         math.dist(after[:2], target) > distance - .05):
@@ -4631,6 +4676,20 @@ class DriveBase:
                 last = receipt.steps[-1] if receipt.steps else {}
                 receipt.status = 'refused' if last.get('status') == 'refused' else last.get('status', 'failed')
                 receipt.reason = last.get('reason')
+        except TurnUnverified as exc:
+            turn = exc.args[0]
+            row = turn
+            if current.action != 'turn':
+                trail = self.odometer.since(step_started)
+                distance = sum(math.dist(a[1:3], b[1:3]) for a, b in zip(trail, trail[1:]))
+                row = dict(action=current.action, status='stopped', reason=turn['reason'],
+                           travelled_m=round(distance, 2), turned_deg=turn['turned_deg'], turn=turn)
+            receipt.steps.append(row)
+            receipt.travelled_m += row.get('travelled_m', 0.)
+            receipt.turned_deg += row['turned_deg']
+            receipt.status, receipt.reason = 'partial', turn['reason']
+            self._journey = None
+            departure = None
         except Cancelled as exc:
             receipt.status, receipt.reason = 'cancelled', 'stop_requested'
             if isinstance(exc, ArmClearanceStop):

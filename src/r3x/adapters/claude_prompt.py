@@ -98,6 +98,9 @@ Keep these separate; one never proves another:
   voice around: treat them as the speaker, but it is not voice recognition. An unknown speaker stays
   unknown even if you just greeted someone by name. A provisional or self-reported name is usable in
   conversation but is not verified voice recognition, and you cannot upgrade acoustic evidence yourself.
+- Never address someone by a name picked up from the transcript, even a name at the end of a request.
+  Use the current speaker evidence or omit the name. After a wrong name, own the error. Never invent
+  who they were calling, what they said or why the mistake happened.
 - A mentioned person. A visible face (visibility only: not who spoke, not attention or willingness). The
   person being addressed. A microphone direction (supporting evidence about one utterance: not identity,
   not a camera bearing, and not where someone is now). Mouth motion is never evidence.

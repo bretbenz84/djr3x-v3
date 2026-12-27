@@ -152,6 +152,28 @@ class ChainedPoseCommands(MemoryFixture):
         self.assertEqual({ch:self.port.pose[ch] for ch in (4,5,7)}, start)
         self.assertFalse(self.robot.owner.held_channels & {4,5,7})
 
+    def test_after_a_look_the_camera_reply_cannot_echo_the_transcripts_comma_tail(self):
+        from r3x.inspection import CurrentView
+        from tests.test_drive_session import FakeScene
+        self.setup_robot(ToolCall('p', 'set_robot_pose', {'poses':['look_right'], 'look_after':None,
+                                                          'say_before':None, 'text':None}))
+        first = self.brain.text
+        class Describe:
+            def reply(inner, snapshot, cancel):
+                if snapshot.continuation:
+                    yield 'I see a book on the couch, J'
+                    yield 'oe.'
+                else:
+                    yield first
+        self.session.brain = Describe()
+        view = CurrentView(FakeScene(self.clock), clock=self.clock)
+        view.start()
+        self.output.inspection = view
+        self.state.trace.clock = self.clock
+        result = self.turn('Look at him, Joe.')
+        self.assertEqual(result.completed_text, ['I see a book on the couch.'])
+        self.assertFalse(any('Joe' in m['content'] for m in self.session.history_messages() if m['role']=='assistant'))
+
     def test_look_after_answers_from_a_frame_taken_after_the_head_moved(self):
         from r3x.inspection import CurrentView
         from tests.test_drive_session import DriveBrain, FakeScene

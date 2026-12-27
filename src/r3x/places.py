@@ -1341,17 +1341,23 @@ class Places:
             if self.trace: self.trace.emit('place_reading_failed', error_type=type(exc).__name__, deliberate=True)
         return self.where()
 
+    def turn_view(self):
+        """One timestamped view for checking a base turn with a stationary neck."""
+        hub = self.camera.hub
+        frame = hub.peek() if hub is not None else None
+        if frame is None or not hasattr(self.encoder, 'thumbnail'):
+            return None
+        try:
+            thumb = self.encoder.thumbnail(frame)
+            if thumb:
+                return frame.at, thumb, self._safe(self.neck, 0.)
+        except Exception:
+            return None
+
     def thumb_now(self):
         """(tiny grey copy, neck degrees) of the newest frame, for steering along a passage."""
-        if self.camera.hub is None:
-            return None, None
-        frame = self.camera.hub.peek()
-        if frame is None or not hasattr(self.encoder, 'thumbnail'):
-            return None, None
-        try:
-            return self.encoder.thumbnail(frame), self._safe(self.neck, 0.)
-        except Exception:
-            return None, None
+        view = self.turn_view()
+        return view[1:] if view else (None, None)
 
     # The drive owner's questions -------------------------------------------------------------------
     def where(self):
