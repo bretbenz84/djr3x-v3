@@ -50,6 +50,19 @@ def memory() -> dict[str, int]:
                 peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 
+def fluid_decoder(folder: Path):
+    source = folder / "fluid_speech_mlx.py"
+    if hashlib.sha256(source.read_bytes()).hexdigest() != FLUID_SHA:
+        raise ValueError("Unexpected Fluid loader")
+    sys.path.insert(0, str(folder))
+    import fluid_speech_mlx as fluid
+    model = fluid.load(folder, bits=8)
+
+    def decode(audio):
+        return model.generate(fluid.log_mel(audio, model.preprocessor_config))[0]
+    return decode
+
+
 def load(name: str):
     import numpy as np
     folder = HOME / name
@@ -82,15 +95,10 @@ def load(name: str):
     else:
         import mlx.core as mx
         if name == "fluid":
-            source = folder / "fluid_speech_mlx.py"
-            if hashlib.sha256(source.read_bytes()).hexdigest() != FLUID_SHA:
-                raise ValueError("Unexpected Fluid loader")
-            sys.path.insert(0, str(folder))
-            import fluid_speech_mlx as fluid
-            model = fluid.load(folder, bits=8)
+            generate = fluid_decoder(folder)
 
             def decode(audio):
-                return model.generate(fluid.log_mel(audio, model.preprocessor_config))[0].text
+                return generate(audio).text
         else:
             from mlx_audio.stt.utils import load_model
             model = load_model(str(folder))

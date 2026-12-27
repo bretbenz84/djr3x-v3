@@ -104,3 +104,82 @@ Measured with Python 3.11.9, MLX 0.32.0 and mlx-audio 0.5.1. The first pass
 started on e32bd69, subsequent passes on 1a9f22b, each with uncommitted work.
 The ASR adapter was unchanged. Model revisions are in the setup script.
 Private summaries include dataset and reference digests for rerun comparison.
+
+## December 27 • Fluid and a stop across playback
+
+A fourth benchmark pass on the same M2 at 0dc2340 with a 512 MiB MLX cache
+gave Fluid 105 ms median and 167 ms p95 speech decoding, 1.32 GiB median and
+1.53 GiB peak process footprint. Qwen measured 553/889 ms and 2.73/3.67 GiB,
+Granite 55/84 ms and 1.75/1.88 GiB, QVAC 141/228 ms and 1.18/1.19 GiB.
+All four accuracy counts matched the earlier runs. The benchmark worker owns
+its cache. Effects on the shared live MLX process remain unknown.
+
+### Reproduce the diagnostic
+
+After benchmark setup, with the session manifests, recordings and private labels
+described above, run `.venv/bin/python tools/check_fluid_confidence.py --local-audio`.
+It uses Fluid 8-bit at 512 MiB, writes per-clip scores and boundary experiments
+to a new private folder, then prints an aggregate report. To change the labels
+without decoding again, add `--rescore DIRECTORY --references FILE`. Training
+requires correct and incorrect nonempty transcripts outside each held-out session.
+
+### What happened
+
+The three-stop test treated each capture as a complete utterance. One request
+actually spans two adjacent WAVs. The first ends during the word, with speech
+detected right up to the last frame. The second starts within one sample of it
+and has speech from the first frame. The playback echo flag flips from true to
+false. This matches the [capture boundary](../src/r3x/capture.py) that keeps
+playback preroll out of the next turn. Neither capture was marked truncated.
+
+The historical log rejected the first part for playback echo and Qwen transcribed
+the second as a trusted stop. The drive action had already finished. This is a
+saved-audio ASR miss by Fluid, with no evidence that Fluid controlled the wheels.
+Current [drive interruption checks](../src/r3x/runtime.py) can separately examine
+echo-risk speech while moving. The diagnostic uses the real `stop_heard_over`
+text rule with no own speech supplied. It does not exercise the keyword model,
+playback subtraction, movement state or cancellation.
+
+Fluid omitted the final word and read the second fragment as an affirmative.
+Joining the original PCM recovered the stop. Adding just 32 ms of the following
+audio or 32 ms of zeros to the first half also recovered it. With the second
+half, adding 32 ms of preceding audio failed and 64 ms worked. These are
+sensitivity tests on one event. The echo boundary must remain intact for normal
+conversation and learning. No diagnostic join goes into Rex's state.
+
+### Confidence
+
+The pinned greedy decoder reports one minus normalized token entropy. Scores
+describe emitted tokens only. The incomplete transcript still had a minimum
+score of 0.989. A missing word can leave no weak token to flag.
+
+For each of 21 sessions, fit the threshold on the other 20 and count decisions
+only on that held-out session. Use tokens containing letters or digits, reject
+empty decodes, and maximize balanced accuracy between exact transcripts and
+incorrect nonempty outputs (including words on noise). Prefer the stricter floor
+on ties. Each audio treatment is evaluated separately. The 86 unlabeled clips
+are excluded from fitting and accuracy. The same provisional references and
+three short stops are reused, so this is exploratory model selection.
+
+| Trailing zeros | Exact /111 | Word errors /885 | Noise with words /55 | Stop rule /3 | Exact accepted | Errors accepted | Noise accepted |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| None | 105 | 7 | 7 | 2 | 92 | 2 | 0 |
+| 32 ms | 107 | 5 | 7 | 3 | 90 | 0 | 0 |
+| 500 ms | 106 | 5 | 4 | 3 | 92 | 1 | 0 |
+
+Acceptance uses the minimum token score with session-held-out floors. For
+32 ms the floors ranged from 0.93452 to 0.93538. The mean score accepted 84
+exact and two incorrect transcripts on that treatment. A fixed **0.935**
+minimum is a candidate for testing on new recordings. Replaying it on these
+same clips accepted 90 exact, zero incorrect and zero noise transcripts, at
+the cost of withholding trust from 17 exact transcripts. The score is not a
+probability. A correct short stop scored 0.874 and would fail that gate.
+
+Across ten contiguous echo-to-clear boundaries, only the split request
+triggered the stop text rule in any tested variant. Leading silence on the
+second part never recovered it. Padding the first part is useful only if
+the stop path actually examines it. Do not change the live echo guard or
+require this confidence floor for an emergency interruption. Before switching,
+check new independent labels and hard negatives, especially Rex saying stop
+during playback, overlapping voices and drive noise. No live model, capture
+behavior, threshold or robot setting changed.
