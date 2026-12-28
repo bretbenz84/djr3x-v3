@@ -1,5 +1,7 @@
 # Voice encoder trial: ERes2NetV2 against CAM++
 
+[December 28 M2 comparison of CAM++, ReDimNet2 B2, B3 and ReDimNet2+](VOICE_M2_COMPARISON.md)
+
 October 26, 2026. Owner request: investigate replacing CAM++, Rex's voice ID model, with
 ERes2NetV2, which is said to be better on short utterances but costs more CPU, and test it on
 the robot. **This is an evaluation only. Rex still uses CAM++**; nothing in the live program
