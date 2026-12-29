@@ -54,6 +54,13 @@ class FluidTests(unittest.TestCase):
         self.provider.close()
         self.assertFalse(owner.is_alive())
 
+    def test_sentence_floor_keeps_short_noise_and_partial_words_out(self):
+        self.assertTrue(self.hear([("The storm ", .90), ("arrives tonight.", .999)]).trusted)
+        self.assertFalse(self.hear([("The storm arrives tonight.", .899)]).trusted)
+        self.assertFalse(self.hear([("Yeah.", .933)]).trusted)
+        self.assertFalse(self.hear([("High ... size.", .919)]).trusted)
+        self.assertFalse(self.hear([("The storm arrives tonight.", .926)], truncated=True).trusted)
+
     def test_cancelled_return_never_reaches_the_session(self):
         cancel = Cancellation()
         self.decode.side_effect = lambda *_: cancel.event.set()

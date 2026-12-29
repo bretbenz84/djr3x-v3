@@ -2,8 +2,10 @@
 
 ### Fluid transcription and stop handling
 
-December 27. [Saved-audio evidence](ASR_COMPARISON.md) and synthetic contracts in
-`tests/test_fluid_asr.py`. Check new independently labeled speech, especially distant
+December 28. [Saved-audio evidence](ASR_COMPARISON.md) and synthetic contracts in
+`tests/test_fluid_asr.py` and `tests/test_voice_core.py`. Test speech starting
+just before Rex speaks during head motion. Check for one complete capture,
+playback deferral and delivery after brief noise. Check new independently labeled speech, especially distant
 short answers, names, motor sounds and playback edges. Count rejected correct turns
 alongside incorrect accepts. Verify speech, stop and own-voice rejection with movement
 disabled before supervised driving with a separate means to stop. Measure cache use

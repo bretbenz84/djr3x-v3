@@ -1398,6 +1398,10 @@ class VoiceRuntime:
                 while recent and frame.ended_at - recent[0][0] > 1.:
                     recent.popleft()
                 if speech:
+                    if not frame.echo_risk and not (self.drive and self.drive.moving.is_set()):
+                        onset = getattr(self.session.output, 'note_possible_speech', None)
+                        if onset:
+                            onset()
                     recent.append((frame.ended_at, seconds))
                     if (not frame.motion_risk or frame.echo_risk or run >= CONFIRM_RUN_SECONDS
                             or sum(s for _, s in recent) >= CONFIRM_RECENT_SECONDS):

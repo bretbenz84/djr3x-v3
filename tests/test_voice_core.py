@@ -451,6 +451,56 @@ class ListeningTests(unittest.TestCase):
         self.assertFalse(any(speech[:15]))  # Under 0.5 s voiced.
         self.assertTrue(all(speech[15:]))
 
+    def test_speech_during_motion_stays_whole_when_tts_is_ready_after_three_frames(self):
+        from unittest.mock import patch
+        self.setup_core()
+        session = self.session
+        deferred = threading.Event()
+        emit = self.trace.emit
+        def observe(event, **data):
+            emit(event, **data)
+            if event == "playback_deferred":
+                deferred.set()
+        self.trace.emit = observe
+        results = []
+        reply = threading.Thread(target=lambda: results.append(self.turn()))
+        labels = iter([True] * 32 + [False] * 45)
+        class Mic:
+            dropped = status_errors = index = 0
+            def read(inner):
+                i = inner.index
+                if i == 3:
+                    reply.start()
+                    self.assertTrue(deferred.wait(2))
+                if i == 32:
+                    reply.join(2)
+                if i == 77:
+                    runtime.stop.set()
+                    return None
+                inner.index += 1
+                return Frame(bytes(1024), 200+i*.032, 200+(i+1)*.032, session.output.echo_risk(), True)
+            def cancel(inner): pass
+        class VAD:
+            def reset(inner): pass
+            def is_speech(inner, pcm): return next(labels)
+        class ASR:
+            def transcribe(inner, *args): return Transcript("", None, False)
+        runtime = VoiceRuntime(Mic(), VAD(), ASR(), session, self.trace)
+        with patch('sys.stdin.isatty', return_value=False):
+            runtime.run()
+        self.assertEqual(results[0].status, 'interrupted')
+        self.assertIsNone(results[0].first_audio_at)
+        captures = [r for r in self.trace.rows if r['event'] == 'capture']
+        self.assertEqual(len(captures), 1)
+        self.assertFalse(captures[0]['echo_risk'])
+        self.assertAlmostEqual(captures[0]['vad_voiced_seconds'], 1.024)
+
+    def test_brief_possible_onset_does_not_cancel_playback(self):
+        self.setup_core()
+        self.session.output.note_possible_speech()
+        self.assertEqual(self.turn().status, 'completed')
+        self.assertTrue(any(r['event'] == 'playback_deferred' for r in self.trace.rows))
+
     def test_resuming_during_tts_prevents_first_pcm(self):
         outer = self
         class ResumingTTS:

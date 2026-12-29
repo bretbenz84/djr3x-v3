@@ -21,7 +21,13 @@ FILES = {
     "model.8bit.safetensors": "2a09ae3033356b3acd9b782da5183f80609806169e10629dcc38bca766a98ca7",
 }
 PAD = bytes(512 * 2)  # 32 ms at 16 kHz, only on the ASR copy (see docs/ASR_COMPARISON.md).
-TRUST_FLOOR = .935
+
+
+def trust_floor(text: str) -> float:
+    # A single uncertain token penalizes longer sentences. Keep the stricter
+    # floor for short replies, where saved room noise decoded as "Yeah."
+    words = sum(any(c.isalnum() for c in part) for part in text.split())
+    return .90 if words >= 3 else .935
 
 
 def prepared(folder: Path) -> bool:
@@ -159,6 +165,6 @@ class FluidASR:
         text = result.text.strip()
         scores = token_scores(result)
         minimum = min(scores) if scores and all(math.isfinite(s) and 0 <= s <= 1 for s in scores) else None
-        trusted = bool(text and minimum is not None and minimum >= TRUST_FLOOR and not capture.truncated)
+        trusted = bool(text and minimum is not None and minimum >= trust_floor(text) and not capture.truncated)
         fixed = correct(text, self.corrections)
         return Transcript(fixed, None, trusted, text if fixed != text else None, min_confidence=minimum)

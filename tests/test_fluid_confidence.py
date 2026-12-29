@@ -21,6 +21,7 @@ class FluidConfidenceTest(unittest.TestCase):
         self.assertEqual(result["unscored"], 1)
         self.assertEqual(result["noise"], 2)
         self.assertEqual(result["noise_with_words"], 1)
+        self.assertEqual(result["fixed_minimum"]["live"], dict(exact=1, error=0, noise=0))
         # The correct stop in session A would pass a threshold fit on all clips.
         # With A excluded, B sets .95 and the stop is rejected for trust only.
         self.assertEqual(result["minimum"]["floor_all"], .81)

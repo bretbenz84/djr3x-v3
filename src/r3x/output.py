@@ -326,6 +326,7 @@ class OutputOwner:
         self._motion_lock = threading.Lock()
         self.active = threading.Event()
         self.echo_until = 0.
+        self._onset_until = 0.
         # Talking motion and the drive (owner, October 24: he talks while he rolls). A line's
         # full talking motion holds the motion resource; beside a drive only the visor moves and
         # the drive keeps the resource.
@@ -612,6 +613,22 @@ class OutputOwner:
         finally:
             if loop is not None:
                 loop.stop(now=cancel.event.is_set())
+
+    def note_possible_speech(self) -> None:
+        # Five microphone frames of grace, renewed by speech. Even during
+        # motion, let VAD accumulate evidence before we mark input as echo.
+        self._onset_until = time.monotonic() + .16
+
+    def _wait_for_onset(self, cancel: Cancellation, turn_id: str) -> None:
+        start = time.monotonic()
+        if start >= self._onset_until or cancel.is_committed():
+            return
+        self.trace.emit("playback_deferred", turn_id=turn_id, reason="possible_speech")
+        # Allow the normal 0.5 s continuation test to run. Noise alone
+        # cannot cancel a reply or hold the output worker indefinitely.
+        while time.monotonic() < min(self._onset_until, start + .65):
+            cancel.event.wait(.01)
+            cancel.check()
 
     def echo_risk(self) -> bool:
         return self.active.is_set() or self.trace.clock() < self.echo_until
@@ -937,6 +954,7 @@ class OutputOwner:
                         for chunk in stream:
                             cancel.check()  # Speech may have resumed during the TTS request.
                             if first_pcm_at is None:
+                                self._wait_for_onset(cancel, turn_id)
                                 while cancel.checking_voice.is_set() and not cancel.is_committed():
                                     cancel.event.wait(.01)
                                     cancel.check()

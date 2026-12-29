@@ -197,8 +197,9 @@ of trailing zeros. Original capture timing, voice evidence, playback isolation
 and the existing keyword detector are unchanged.
 
 The minimum lexical token confidence goes into traces and source evidence,
-separate from the old log-probability field. Empty, truncated and below-0.935
-transcripts cannot earn trust. Brief suspected self-noise and the clear-word
+separate from the old log-probability field. Empty and truncated transcripts
+cannot earn trust. The initial 0.935 floor was revised December 28 below.
+Brief suspected self-noise and the clear-word
 exception to the voice check use a stricter provisional 0.99 minimum. The normal
 trust requirement still applies to shutdown. A strict stop command that explicitly
 contains the word “stop” can interrupt without promoting the transcript to trusted.
@@ -223,3 +224,44 @@ repeated synthetic mixes of two recordings, separate from the playback split.
 A voice stop can be missed. The live moving robot, simultaneous voice cloning,
 room conversation, false interruptions and trust calibration on new speakers
 are unverified. Do not rely on voice alone to stop the robot.
+
+## December 28 • Sentence confidence and playback onset
+
+Two complete sentences in a live run scored 0.9260 and 0.9254. Both were
+withheld before conversation. The third attempt scored 0.9665 and passed.
+These are trace scores. There was no saved waveform to compare loudness.
+
+The production minimum is now **0.90 for three or more words** and **0.935
+for shorter turns**. Count whitespace-separated parts containing a letter
+or digit before spelling corrections. Longer lines have more chances for a
+single low token. Short replies include the highest-scoring noise error.
+The self-noise check, voice check and independent stop path are unchanged.
+
+Run the diagnostic above and inspect `pad32.fixed_minimum`. These counts are
+fixed-policy comparisons on the same provisional labels used for selection.
+
+| Minimum | Exact accepted /107 | Different wording accepted /4 | Noise accepted /55 |
+|---|---:|---:|---:|
+| 0.935 | 90 | 0 | 0 |
+| 0.925 | 96 | 1 | 1 |
+| 0.920 | 99 | 2 | 1 |
+| 0.900 | 100 | 3 | 1 |
+| Current by length | 100 | 2 | 0 |
+
+The two differences were “gonna” for “going to” and “yes” for “yeah”.
+The short gate rejected “High size” for “high five” and “Yeah” on noise.
+All 12 newly accepted clips came from six sessions without playback risk
+on those clips. None of the 86 unscored clips gained trust. Fresh M2 replay
+through the production adapter matched the saved texts and token minima on
+all 252 clips. Labeled speech took 107 ms median and 167 ms p95, with
+1.32/1.55 GiB median/peak process footprint. Independent labels remain needed.
+
+Another live capture split at playback onset after 96 ms of detected speech.
+Before first audio, each non-echo speech frame with stationary wheels now
+defers pending playback for up to 160 ms from that frame, capped at 650 ms
+of additional waiting. This leaves time for the existing motion confirmation
+and continuation checks. A `playback_deferred` event marks the wait.
+The synthetic microphone test preserved all 1.024 s of voiced input in one
+capture and yielded the unheard reply. Brief noise alone allowed delivery.
+Playback and its echo tail remain isolated. Test real simultaneous starts,
+false delays and already-audible playback separately on the robot.

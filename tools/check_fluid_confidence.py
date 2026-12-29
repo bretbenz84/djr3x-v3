@@ -115,6 +115,8 @@ def validate(samples: list[Sample]) -> dict:
 
 
 def analyze(rows, refs):
+    from r3x.adapters.asr import trust_floor
+
     samples = cases(rows, refs, min)
     stats = {key: sum(x.category == key for x in samples) for key in ("exact", "error", "noise")}
     stats["unscored"] = len(rows) - len(samples)
@@ -126,6 +128,15 @@ def analyze(rows, refs):
     stats["stop_rule_other_labeled"] = sum(x.detected and not x.short_stop for x in samples)
     stats["minimum"] = validate(samples)
     stats["mean"] = validate(cases(rows, refs, statistics.mean))
+    # Fixed policies on the whole labeled cohort, separate from fold fitting.
+    labeled = [r for r in rows if refs.get(r["sha256"]) is not None]
+    policies = {str(f): (lambda text, f=f: f) for f in (.935, .925, .92, .90)}
+    policies["live"] = trust_floor
+    stats["fixed_minimum"] = {}
+    for name, floor in policies.items():
+        accepted = [x for x, row in zip(samples, labeled, strict=True) if x.score >= floor(row["text"])]
+        stats["fixed_minimum"][name] = {
+            kind: sum(x.category == kind for x in accepted) for kind in ("exact", "error", "noise")}
     return stats
 
 
@@ -162,12 +173,13 @@ def main():
     if not args.references.is_file():
         parser.error("Provide independent PCM-keyed references before calibration")
     refs = json.loads(args.references.read_text())
+    sys.path.insert(0, str(bench.ROOT / "src"))
     output = args.rescore or bench.HOME / time.strftime("confidence-%Y%m%d-%H%M%S")
     if not args.rescore:
         if not any(args.audio.glob("*/unreviewed.jsonl")):
             parser.error("Need session manifests with timestamps and echo flags")
         os.environ["HF_HUB_OFFLINE"] = "1"
-        sys.path[:0] = [str(bench.ROOT / "src"), str(bench.HOME / "packages")]
+        sys.path.insert(1, str(bench.HOME / "packages"))
         output.mkdir(parents=True)
         print(output, flush=True)
         measure(args.audio, output)
