@@ -1,5 +1,15 @@
 # Initial test program and acceptance plan
 
+### Twenty Questions when Rex guesses
+
+With wheels disabled, pick an object and give short answers, including a
+negative answer to a wrong guess. Verify the spoken count, the pending question,
+the previous clues and the next move. Pause, correct a repeated question and
+interrupt before Rex starts a line. Verify the interrupted question costs
+nothing and no late sound reaches the next reply. Try a full twenty, a win,
+an explicit exit and speech directed elsewhere. Compare missed answers with
+false accepts from room sounds. Live acceptance pending.
+
 ### Fluid transcription and stop handling
 
 December 28. [Saved-audio evidence](ASR_COMPARISON.md) and synthetic contracts in

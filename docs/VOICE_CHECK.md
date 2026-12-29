@@ -4,7 +4,30 @@ October 26, 2026. Owner request, after listening to 60 doubtful saved clips: a b
 sound model does not hear as a human voice is not sent to the reply model. **Implemented and checked on
 saved robot audio. The owner turned it on the same day; it has not run on the robot yet.**
 
-## What it does
+## December 28 · Short answers in Twenty Questions
+
+When Rex is guessing, a pending, delivered question allows a narrow exception
+to the general rule below. It requires the same private audience, a short
+yes/no form within 15 seconds, and 0.25 to under 1 second of detected voice.
+Echo, overlap, mixed voices, split or truncated clips, suspected self-noise
+and wheel risk remain excluded. The transcript stays untrusted.
+
+With at least 0.32 seconds voiced, Fluid minimum 0.93 and CED score 0.30,
+the conversation owner may interpret a possible answer for this question.
+Weaker candidates down to Fluid 0.88 can only request clarification or stay
+silent. Neither route can settle the game, establish identity, teach a voice,
+or authorize ordinary tools. A `twenty_review` trace records the decision.
+
+Applying those thresholds to the five missed replies' logged scores would
+send four for consideration and one for clarification, assuming the audience
+and pending question still match. These clips had no saved waveforms.
+On 252 older recordings, fresh CED-Tiny scores paired with the saved Fluid
+32 ms results and recorded VAD durations admitted none of 55 labeled noise
+clips even with a simulated open question. Only one labeled speech clip
+matched the short forms and it already passed CED. New room tests are needed
+to measure recovery and false accepts.
+
+## General behavior
 
 - **What gets checked.** A transcript of a capture with under 1 s of detected voice
   (`VOICE_CHECK_MAX_VOICED`) is scored by CED-Tiny, whether or not the recognizer trusted it. The score is the highest of AudioSet's "Speech",

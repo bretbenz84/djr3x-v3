@@ -2178,6 +2178,20 @@ class CoreState:
             return {'text':args['text'],'source_turn_id':turn_id,
                     'records':[{'observation_id':key,'status':'retracted'} for key in args['observation_ids']],
                     'replacement_saved':False},True
+        if name == 'twenty_move':
+            from . import parlor, twenty
+            person = ((context or {}).get('personal_memory') or {}).get('person_id')
+            game = parlor.playing(self.store, person, capture.session_id)
+            note = None
+            if not transcript.trusted:
+                note = twenty.review(self.store, person, capture, transcript)
+                if not note or observation.mixed:
+                    raise ValueError('UntrustedSource')
+            else:
+                self._source_allowed(args, name)
+            if not twenty.active(context or {}):
+                raise ValueError('GameNotOffered')
+            return twenty.move(conn, game, args, turn_id, transcript, self.wall_clock(), note), True
         if name == 'parlor_game':
             self._source_allowed(args, name)
             from . import parlor

@@ -74,6 +74,7 @@ class Transcript:
     heard_as: str | None = None   # What the recognizer wrote, when the owner's spelling fixes changed it.
     not_a_voice: bool = False     # The voice check did not hear a human voice in the sound (docs/VOICE_CHECK.md).
     min_confidence: float | None = None  # Minimum lexical token confidence, not a log probability.
+    voice_score: float | None = None  # Brief-sound evidence for restricted game review.
 
 
 @dataclass(frozen=True)

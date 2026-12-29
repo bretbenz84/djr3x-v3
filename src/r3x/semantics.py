@@ -361,6 +361,10 @@ TOOLS += (schema('respond_with_intent',
     {'text': TEXT, 'intent_update': update_schema(), 'used_material': USED_MATERIAL, 'asked_about': ASKED_ABOUT,
      'about_experience': ABOUT_EXPERIENCE, 'feeling_after': AFTER}),)
 from .parlor import GAMES as PARLOR_GAMES, TOOL as PARLOR_TOOL, WINNERS as PARLOR_WINNERS
+from . import twenty
+TOOLS += (schema(*twenty.MOVE,
+    {'action': {'type': 'string', 'enum': ['ask', 'guess', 'clarify', 'aside', 'won', 'lost', 'leave']},
+     'exit_quote': NULL_TEXT, 'text': TEXT}),)
 TOOLS += (schema(*PARLOR_TOOL,
     {'action': {'type': 'string', 'enum': ['start', 'settle', 'drop']}, 'game': {'type': 'string', 'enum': list(PARLOR_GAMES)},
      'premise': TEXT, 'secret': NULL_TEXT, 'winner': {'type': ['string', 'null'], 'enum': [*PARLOR_WINNERS, None]},
@@ -590,7 +594,7 @@ INITIATIVE_TOOLS = frozenset({'conversation_settings'})
 # After conversation_settings the turn says so in plain words (session._change_initiative).
 AFTER_SETTINGS_WORDS_ONLY = frozenset({'quiet', 'silent', 'changed'})
 SPOKEN_RESULT_TOOLS = frozenset({'remember_followup', 'remember_interest', 'record_claim', 'correct_claim',
-                                 'retract_claim', 'settle_question', 'name_room', 'name_place', 'correct_room', 'note_bit', 'parlor_game',
+                                 'retract_claim', 'settle_question', 'name_room', 'name_place', 'correct_room', 'note_bit', 'parlor_game', 'twenty_move',
                                  'voice_mode', 'callout', 'house_devices', 'music', 'relay_message', 'deliver_message', 'repeat_after_me'})
 # Owner, October 25 (a0afcf85): "He often refuses to save memories and tells me so... never talk about
 # failing to save it." Two refused facts became "I couldn't save that detail" in the continuation.
@@ -693,7 +697,13 @@ def grounded_tools(context):
         for definition in definitions:
             ground(definition, context['jeopardy'])
         return definitions
-    definitions = copy.deepcopy(reply_tools(context))
+    board = twenty.active(context)
+    if board and not context.get('participation', {}).get('silent_until_released'):
+        names = {'twenty_move', 'remain_silent'}
+        if not board.get('review'):
+            names.update(('shut_down', 'conversation_settings'))
+        return copy.deepcopy([d for d in TOOLS if d['name'] in names])
+    definitions = copy.deepcopy([t for t in reply_tools(context) if t['name'] != 'twenty_move'])
     if context.get('trigger')=='visual_arrival':
         definitions = [d for d in definitions if d['name'] in {'respond_with_intent','remain_silent','ask_face_question','use_memory_opportunity','use_observation','shift_attention','respond_with_gesture','animate_lights','inspect_view','use_visual_memory','describe_view','inspect_visual_memory','drive_base','deliver_message'}]
     elif context.get('trigger') in {'conversation_lull','ambient','reconsideration'}:

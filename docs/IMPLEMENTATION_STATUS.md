@@ -1,10 +1,31 @@
 # Current implementation status
 
-Updated December 27, 2026. This is the consolidated
+Updated December 28, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Twenty Questions and interrupted speech — December 28
+
+When Rex guesses a person's object, each completed question now has a number,
+the source turn, and space for the answer and its source. The board follows
+the same private audience and session as the game. A rejected guess stays
+in play. The twentieth question must be a guess. A repeat request leaves
+the current question open. [Short-answer review](VOICE_CHECK.md) is confined
+to the pending question. The conversation owner still judges the meaning
+of an answer, a change of subject or an explicit request to quit.
+
+ElevenLabs reads now run separately from playback. A cancelled request can
+finish its network wait without keeping the output owner or sending later
+audio. There are two reader slots and three buffered chunks per request.
+If both readers are still blocked, another request reports `TTSReadersBusy`.
+An output stall now logs stack function names. The failed session did not
+include a thread stack, so the exact blocking operation remains unknown.
+
+Synthetic checks in `tests/test_twenty.py` cover a complete game, early win,
+duplicate repair, interruption before audio, cancellation before headers
+and during a read, and the following turn. Live acceptance remains open.
 
 ## On-device transcription — December 27
 

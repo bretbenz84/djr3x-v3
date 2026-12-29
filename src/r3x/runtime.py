@@ -523,13 +523,14 @@ class VoiceRuntime:
                         # ruling unless it is not a voice at all (owner, October 26).
                         if voice is ...:
                             voice = self.voice_score(capture)
-                        if voice is not None and voice < NOT_SPEECH_SCORE:
-                            # Kept in the trace like any unreliable transcript, but no reply, listening
-                            # cue, interrupted beat or game ruling for a sound that is not a voice.
+                        if voice is not None and (voice < NOT_SPEECH_SCORE or not transcript.trusted):
+                            # Preserve the score for the pending Twenty Questions check. This
+                            # never restores general trust or authorizes a Jeopardy ruling.
                             if transcript.trusted:
                                 self.trace.emit('transcript_distrusted', capture_id=part.capture_id,
                                                 reason='not_a_voice', voice_score=round(voice, 3))
-                            transcript = replace(transcript, trusted=False, not_a_voice=True)
+                            transcript = replace(transcript, trusted=False, voice_score=voice,
+                                                 not_a_voice=transcript.not_a_voice or voice < NOT_SPEECH_SCORE)
                             if perceived:
                                 perceived = replace(perceived, transcript=transcript)
                     if transcript.trusted and command in SHUTDOWN_COMMANDS and not guarded:

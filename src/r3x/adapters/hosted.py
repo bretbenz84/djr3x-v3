@@ -1,6 +1,7 @@
 """Bounded HTTP streams; no SDK retries, provider substitutions, or private logging."""
 import hashlib
 import json
+import threading
 import time
 from urllib.parse import quote
 
@@ -1115,6 +1116,17 @@ class OpenAIBrain(HTTPProvider):
                 'No commentary, gesture, inspection or movement. If clearly addressing you again, e.g. '
                 '"How is your battery?" or "Back to your story", answer now even without your name. '
                 'Use respond_with_intent for a spoken reply. When unsure, remain_silent.'))})
+        from .. import twenty
+        board = twenty.active(snapshot.context)
+        if board and not snapshot.continuation:
+            payload['input'].append({'role':'developer','content':
+                'Twenty Questions is in progress. You are guessing. Treat this board as authoritative. '
+                'Use twenty_move on each game turn. A no rules something out. Keep going until a win, '
+                'an explicit exit, or twenty questions. Never repeat a clue or its opposite. '
+                'Call guess for a specific object, ask for a new clue. When one question remains use guess. '
+                'Use remain_silent only for speech directed elsewhere. If review is repeat, ask for a repeat with '
+                'clarify. If review is candidate, interpret the possible answer only in this game and use clarify '
+                'when doubtful or deciding the winner. The full board is in parlor.playing.board.'})
         offered = None
         if snapshot.tools_enabled and (not snapshot.continuation or snapshot.context.get('inspection_description_allowed') or snapshot.context.get('photo_inspection')
                                        or snapshot.context.get('introduced_with_message')):
@@ -1128,7 +1140,7 @@ class OpenAIBrain(HTTPProvider):
             # A move of his own offers a handful of tools and shares no prefix with replies: only those travel.
             sent = brief(offered) if self.short_prompt and lull else list(self._reply_tools(snapshot.context))
             payload.update(tools=sent, parallel_tool_calls=False,
-                tool_choice={'type':'allowed_tools','mode':'required' if listening or teach or (snapshot.context.get('trigger') == 'pet_arrival' and not snapshot.continuation) or (snapshot.context.get('agency_step') and not snapshot.continuation) or (snapshot.context.get('participation',{}).get('silent_until_released') and not snapshot.continuation
+                tool_choice={'type':'allowed_tools','mode':'required' if board or listening or teach or (snapshot.context.get('trigger') == 'pet_arrival' and not snapshot.continuation) or (snapshot.context.get('agency_step') and not snapshot.continuation) or (snapshot.context.get('participation',{}).get('silent_until_released') and not snapshot.continuation
                                                     and not snapshot.context.get('initiative_changed')) else 'auto',
                              'tools':[{'type':'function','name':d['name']} for d in offered]} if offered else 'none')
         else:
@@ -1269,7 +1281,7 @@ class ElevenLabsTTS(HTTPProvider):
         # The voice of the person he was asked to sound like (owner, December 2: "speak in Bret's voice from now
         # on"): their ElevenLabs copy's id while that mode is on, else None. It speaks on his own speech model.
         self.borrowed = lambda: None
-        self._active = None
+        self._readers = threading.BoundedSemaphore(2)
         self._live_laugh_index = {}
         self.level = None   # (sample_rate) -> PCM leveler; live composition supplies V2's.
         self.capability = Capability("tts", "ElevenLabs", "Rex speech synthesis",
@@ -1308,6 +1320,63 @@ class ElevenLabsTTS(HTTPProvider):
             raise ProviderFailure("TTSNotStarted")
         cancel.check()
         voice_id, model = voice()
+        # A synchronous HTTP read can block even before response headers arrive.
+        # Only the output owner may play PCM. A cancelled reader retains its own
+        # queue and transport deadline, never a path to the next line or sink.
+        from queue import Empty, Full, Queue
+        chunks = Queue(maxsize=3)
+        transport = Cancellation()
+        if not self._readers.acquire(blocking=False):
+            raise ProviderFailure("TTSReadersBusy")
+
+        def send(item):
+            while not transport.event.is_set():
+                try:
+                    chunks.put(item, timeout=.02)
+                    return
+                except Full:
+                    pass
+            raise Cancelled()
+
+        def read():
+            try:
+                for chunk in self._pcm(text, transport, voice_id, model, seed):
+                    send(chunk)
+                send(None)
+            except Exception as exc:
+                if not transport.event.is_set():
+                    try:
+                        send(exc)
+                    except Cancelled:
+                        pass
+            finally:
+                self._readers.release()
+
+        reader = threading.Thread(target=read, name="r3x-tts-http", daemon=True)
+        try:
+            reader.start()
+        except Exception:
+            self._readers.release()
+            raise
+        try:
+            while True:
+                cancel.check()
+                try:
+                    item = chunks.get(timeout=.02)
+                except Empty:
+                    continue
+                cancel.check()
+                if item is None:
+                    return
+                if isinstance(item, Exception):
+                    raise item
+                yield item
+        finally:
+            transport.event.set()
+            reader.join(.05)
+
+    def _pcm(self, text, cancel, voice_id, model, seed):
+        cancel.check()
         url = "https://api.elevenlabs.io/v1/text-to-speech/" + quote(voice_id, safe="") + "/stream"
         # A sound tag with nothing after it is refused as empty text (HTTP 400 input_text_empty; December 12,
         # three laughs at "chicken butt" were never heard). The trailing dots are accepted and add no word
@@ -1323,7 +1392,7 @@ class ElevenLabsTTS(HTTPProvider):
         try:
             with self.client.stream("POST", url, params={"output_format": "pcm_22050"},
                                     headers={"xi-api-key": self.key}, json=payload) as response:
-                self._active = response
+                cancel.check()
                 if response.status_code != 200:
                     # Out of characters: a saved line can still say so (Session.CREDIT_LINES).
                     if response.status_code in (401, 402) and b'quota_exceeded' in _body(response):
@@ -1354,17 +1423,6 @@ class ElevenLabsTTS(HTTPProvider):
         except Exception as exc:
             cancel.check()   # An interrupted read after stop is a cancellation, not a TTS failure.
             raise ProviderFailure("ElevenLabs" + type(exc).__name__) from None
-        finally:
-            self._active = None
-
-    def interrupt(self):
-        """Explicit stop: close the in-flight stream so a stalled read returns now."""
-        response = self._active
-        if response is not None:
-            try:
-                response.close()
-            except Exception:
-                pass
 
 
 LOCATOR = """You locate one described thing in a photo from a small robot's wide-angle head camera

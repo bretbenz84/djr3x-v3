@@ -6,7 +6,7 @@ import threading
 import time
 from uuid import uuid4
 
-from . import acquaintance
+from . import acquaintance, twenty
 from .contracts import ASR, Brain, Cancellation, Cancelled, Capture, ProviderFailure, Snapshot, Transcript, ToolCall, ToolText
 from .field_guide import GUIDE
 from .addressee import CONVERSATIONAL, guarded
@@ -2197,6 +2197,8 @@ class Session:
         game_on = bool(self.state is not None and not opportunity and self.state.jeopardy.active)
         game_paused = False
         game_open = None
+        twenty_proposal = None
+        review_note = None
         try:
             with self._lock:
                 if self.closed or source_session != self.session_id or submitted_revision != self.revision:
@@ -2316,7 +2318,13 @@ class Session:
                         self.state.initiative.heard_people(speech_end)
                         self.state.director.person_spoke(speech_end)
                         self.state.present.saw_faces(context.get('faces', []), self.trace.clock())
-            if (not opportunity and not transcript.trusted and not self._owed_reply
+            if (self.state and not opportunity and not game_on and not transcript.trusted and not self._owed_reply
+                    and not self.state.frozen and not self.state.initiative.silent and not observation.mixed
+                    and not self.state.sentry.active and transcript.voice_score is not None):
+                review_note = twenty.review(self.state.store, subject(context), capture, transcript)
+                if review_note:
+                    self.trace.emit('twenty_review', turn_id=turn_id, reason=review_note)
+            if (not opportunity and not transcript.trusted and not self._owed_reply and not review_note
                     and not (game_on and self.state.jeopardy.answering() and not transcript.not_a_voice)):
                 # Preserve the source in the trace/store, not as a conversational turn. A Jeopardy response
                 # recognized unclearly still reaches the ruling, marked so, and is asked for again
@@ -2700,6 +2708,8 @@ class Session:
                     game = parlor.context(self.state.store, humor_person, self.session_id, self.state.wall_clock())
                     if game:
                         context['parlor'] = game
+                        if review_note:
+                            game['playing']['board']['review'] = review_note
                     offered_back = jokes.callbacks(self.state.store, self.session_id, humor_person, humor_audience,
                                                    self.state.wall_clock())
                     if offered_back: context['callbacks'] = offered_back
@@ -3013,6 +3023,9 @@ class Session:
                          'right_now': {'rex': {'mood': rex.get('mood'),
                              'looking_toward': (rex.get('looking') or {}).get('toward')}},
                          'camera_continuity': context.get('camera_continuity')}
+            board = twenty.active(context)
+            if review_note and not board:
+                raise Cancelled()
             if pet_prompt:
                 messages = (*messages, pet_prompt)
             if context.get('jeopardy'):
@@ -3126,7 +3139,7 @@ class Session:
                                 from .mood import valid_company_line
                                 if not valid_company_line(delta, self_talk=self_talk):
                                     raise ProviderFailure('InvalidCompanyLine')
-                            if aside and delta.name not in CONVERSATIONAL:
+                            if aside and delta.name not in CONVERSATIONAL and delta.name != 'twenty_move':
                                 raise ProviderFailure('ToolNotOffered')
                             from dataclasses import replace as replace_call
                             if delta.name in VISUAL_CHECKS:
@@ -3228,6 +3241,17 @@ class Session:
                 put_phrase(phrases, None, cancel)
                 worker.join(timeout=2)
                 return delivery
+            if board and len(calls) == 1 and calls[0].name == 'twenty_move':
+                # Repair an invalid move before its words enter history or the playback queue.
+                try:
+                    twenty.check(board, calls[0].arguments, transcript, review_note)
+                except ValueError as exc:
+                    from dataclasses import replace as replace_snapshot
+                    self.trace.emit('model_request', turn_id=turn_id, primary_calls=0,
+                                    purpose='twenty_move_retry', reason=str(exc))
+                    calls = generate(replace_snapshot(snapshot, messages=(*snapshot.messages, {
+                        'role':'developer', 'content':f'Unspoken move rejected ({exc}). Use the same board and '
+                        'answer. Choose a valid twenty_move now. Use clarify if the answer is uncertain.'})))
             from .semantics import INITIATIVE_TOOLS
             if (len(calls) == 1 and calls[0].name in INITIATIVE_TOOLS and not generated.strip()
                     and self.state is not None and not opportunity):
@@ -4490,7 +4514,11 @@ class Session:
                                 put_phrase(phrases, Sound('jingle_bells', pcm), cancel)
                             else:
                                 self.trace.emit('sound_missing', sound='jingle_bells')
-                        put_phrase(phrases,self._mode_phrase(call,result,context,cancel),cancel)
+                        if call.name in ('parlor_game', 'twenty_move') and result.data.get('question'):
+                            twenty_proposal = result.data
+                            put_phrase(phrases, result.data['text'], cancel)
+                        else:
+                            put_phrase(phrases,self._mode_phrase(call,result,context,cancel),cancel)
                     if call.name == 'name_room':
                         self._take_in_named_room(result, phrases, cancel, turn_id, worker)
                 elif (call.name == 'jeopardy_ruling' and result.outcome != 'ok'
@@ -4698,9 +4726,18 @@ class Session:
                 worker.join(timeout=2)
                 if worker.is_alive():
                     self.closed = True  # A stuck owner must never overlap another turn.
-                    self.trace.emit("worker_stuck", worker="output")
+                    import sys, traceback
+                    frame = sys._current_frames().get(worker.ident)
+                    stack = [f.name for f in traceback.extract_stack(frame, limit=12)] if frame else []
+                    self.trace.emit("worker_stuck", worker="output", stack=stack)
             if model_error:
                 delivery.status, delivery.error = "failed", model_error
+            if twenty_proposal:
+                try:
+                    counted = twenty.delivered(self.state.store, twenty_proposal, turn_id, delivery, self.trace.clock())
+                    self.trace.emit('twenty_question', turn_id=turn_id, number=twenty_proposal['number'], counted=counted)
+                except Exception as exc:
+                    self.trace.emit('state_finalize_failed', turn_id=turn_id, error_type=type(exc).__name__)
             if self.state is not None and (game_open is not None or game_paused):
                 self._game_delivered(game_open, delivery, game_paused)
             if self._look_kept_turn == turn_id:

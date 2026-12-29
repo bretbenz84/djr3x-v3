@@ -13,6 +13,8 @@ the charger in most runs, so what makes a visit fun has to work parked.
 """
 from uuid import uuid4
 
+from . import twenty
+
 SCHEMA = """CREATE TABLE IF NOT EXISTS rex_games(
     id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, session_id TEXT NOT NULL,
     game TEXT NOT NULL, premise TEXT NOT NULL, secret TEXT, status TEXT NOT NULL, winner TEXT,
@@ -22,7 +24,7 @@ CREATE TABLE IF NOT EXISTS rex_openers(
     id TEXT PRIMARY KEY REFERENCES rex_reflection_runs(id) ON DELETE CASCADE,
     person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
     inspiration TEXT NOT NULL REFERENCES conversation_exchanges(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL, idea TEXT NOT NULL, created_at REAL NOT NULL, used_at REAL);"""
+    kind TEXT NOT NULL, idea TEXT NOT NULL, created_at REAL NOT NULL, used_at REAL);""" + twenty.SCHEMA
 
 GAMES = {'bet': 'a prediction about something they will both find out, with a silly stake',
          'twenty_questions': 'one of you picks a thing and the other gets twenty yes-or-no questions',
@@ -42,7 +44,7 @@ GAME_MEANING = ('A game between you two. playing is under way now: stay in it, k
 TOOL = ('parlor_game', 'Keep a small game with the person talking: bet, twenty_questions, two_truths or convince_me. '
         'start only once they have agreed or asked: premise is what is at stake or the subject, secret is the thing '
         'you picked or which statement is your lie (null when they hold the secret). settle when it is decided, with '
-        'the winner. drop if they lose interest. Moves within a game are ordinary replies, not this tool. Put your '
+        'the winner. drop if they lose interest. When they pick the object, start with a statement or your first unnumbered yes/no question. Use twenty_move thereafter. Other games use ordinary replies. Put your '
         'whole spoken reply in text; never say the secret.')
 
 OPENER_PROPOSAL = {
@@ -82,6 +84,9 @@ def context(store, person, session_id, wall):
     if now:
         result['playing'] = {'game': now['game'], 'how': GAMES[now['game']], 'premise': now['premise'],
                              **({'secret': now['secret']} if now['secret'] else {})}
+        if now['game'] == 'twenty_questions' and not now['secret']:
+            with store.lock:
+                result['playing']['board'] = twenty.board(store.connection, now['id'])
     bets = store.rows("SELECT id,premise,created_at FROM rex_games WHERE person_id=? AND game='bet' AND status='open' "
                       'AND created_at>? ORDER BY created_at DESC LIMIT 3', (person, wall - BET_DAYS * DAY))
     if bets:
@@ -99,6 +104,10 @@ def apply(conn, args, person, session_id, wall):
     premise = ' '.join((args['premise'] or '').split())[:200]
     if not person:
         raise ValueError('GameNeedsSomeoneYouKnow')
+    guessing = conn.execute("SELECT id FROM rex_games WHERE person_id=? AND session_id=? AND status='open' "
+                            "AND game='twenty_questions' AND secret IS NULL", (person, session_id)).fetchone()
+    if guessing and game != 'bet':
+        raise ValueError('UseTwentyMove')
     if action == 'start':
         if not premise:
             raise ValueError('GameNeedsAPremise')
@@ -109,8 +118,14 @@ def apply(conn, args, person, session_id, wall):
         if game != 'bet':
             conn.execute("UPDATE rex_games SET status='dropped', settled_at=? WHERE person_id=? AND status='open' "
                          "AND game!='bet'", (wall, person))
+        key = uuid4().hex
         conn.execute('INSERT INTO rex_games VALUES(?,?,?,?,?,?,?,?,?,?)',
-                     (uuid4().hex, person, session_id, game, premise, (args['secret'] or '')[:200] or None, 'open', None, wall, None))
+                     (key, person, session_id, game, premise, (args['secret'] or '')[:200] or None, 'open', None, wall, None))
+        line = (args.get('text') or '').strip()
+        if game == 'twenty_questions' and not args['secret'] and '?' in line:
+            if line.count('?') != 1 or not line.endswith('?'):
+                raise ValueError('NeedOneQuestion')
+            return {'game': game, **twenty.proposal(key, line, 1)}
         return {'game': game, 'status': 'open'}
     row = conn.execute("SELECT id FROM rex_games WHERE person_id=? AND game=? AND status='open' AND (game='bet' OR session_id=?) "
                        'ORDER BY premise=? DESC, created_at DESC LIMIT 1', (person, game, session_id, premise)).fetchone()
