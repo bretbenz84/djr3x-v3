@@ -7,8 +7,10 @@ Recognition is uncertain. This is not an alarm system.
 
 ## Conversation
 
-- A label needs a score of at least 0.55 with speech below 0.30. Windows flagged for Rex's playback,
-  servos, wheels or sentry duty cannot supply a cue. A giggle or snicker already claimed by the shared
+- A label needs a score of at least 0.55 with speech below 0.30. Playback, wheels and sentry duty
+  block cues. The broader motion flag applies only to sounds that might be mechanical, including
+  knocks and impacts. A blocked window cannot prevent a subsequent clean detection.
+  A giggle or snicker already claimed by the shared
   laughter exchange gets no second response.
 - The strongest new label in a window is available for 12 seconds. A newer cue replaces it.
   After one goes to the writer, other sounds get a 30-second rest. The same kind needs two minutes
@@ -43,6 +45,9 @@ Recognition is uncertain. This is not an alarm system.
   - how long it has heard, and how long it missed if it fell behind;
   - the time a look took;
   - events so far by kind.
+- **Conversation diagnostics.** Outside sentry duty, the local session log includes peak label scores
+  in `room_sounds_listened`, `room_sound_candidate` for strong detections with the decision, and
+  `room_sound_taken` when a turn takes a cue. Taking a cue does not mean a comment was delivered.
 - **Failure.** If the model fails three times in a row, the listener stops for the run and Rex carries on.
 - **Setting.** `room_sounds_enabled`, off by default; the owner turned it on October 26. It needs the
   voice check's model file (`tools/check_voice_check.py prepare`) but not the voice check itself.
@@ -66,7 +71,7 @@ The owner's 63 labelled September clips, each followed by 6 s of real room sound
 
 - **Score levels.** At 0.5 only the real bark would have been an alarm. That is one bark, so it is not
   a threshold yet.
-- **Untested sounds.** No doorbell, knock or alarm occurs in any saved audio.
+- **Untested sounds.** No doorbell, knock or alarm occurred in the September set.
 - **Cost.** A look took a median 5.4 ms (slowest 8.8 ms) on two threads: about 1% of one core. No
   extra model memory, and about 1.2 MB of sound is kept.
 - **A test pitfall.** Perfect digital silence between the clips hid even the real bark. Rex's microphone
@@ -84,10 +89,18 @@ The owner's 63 labelled September clips, each followed by 6 s of real room sound
 Rex was doing) and an empty `labels.json`. After the owner listens, each event is labelled `real` or
 with what it was. `report --labels` then counts real and false alarms at each score from 0.3 to 0.8.
 
+## December 31 playback test
+
+A played doorbell scored 0.651 with speech at 0.153. The motion flag blocked it and was also set on
+all 16 speech captures that session. With the narrower motion filter, offline CED-Tiny replay of
+the same saved window reproduced the score and the production scheduler passed Doorbell to a
+scripted writer. The burp and fart had no saved scores or dedicated clips. Live reactions, misses
+and false positives during idle movement still need checking.
+
 ## Open
 
 - **A robot run:** how many events an hour, of what, and how many were real.
-- **Doorbells.** The house's doorbell has never been recorded. Ringing it a few times near Rex would test it.
+- **Doorbells.** Try the installed doorbell as well as playback.
 - **Over his voice.** The listening channel is turned down about 20 dB while Rex plays, so a doorbell
   over his voice is quieter. Such events are marked.
 - **First choices, untuned:** the 2 s look, the 0.3 log level and the class groups.

@@ -88,6 +88,9 @@ for family, indices in (('singing', (27, 32, 33, 34)), ('music', (272, *range(27
                         ('cry', (22, 23)), ('impact', (358, 436, 443, 466, 469)),
                         ('fireworks', (432, 433)), ('toothbrush', (375, 376))):
     FAMILIES.update(dict.fromkeys(indices, family))
+# Idle motion was flagged on every capture in the December 31 run. Keep the veto for
+# sounds the mechanism itself can plausibly produce, not every sound in the room.
+MOTION_SENSITIVE = frozenset({53, 62, 63, 67, 358, 359, 366, 375, 376, 377, 379, 384, 386, 436, 443, 466, 469})
 NOTICE_SCORE = .55
 FRESH_SECONDS = 12.
 REST_SECONDS = 30.
@@ -167,6 +170,7 @@ class RoomSounds:
         self.summary_at = None
         self.pending: Sound | None = None
         self.last_seen: dict[str, float] = {}
+        self.peaks: dict[str, float] = {}
         self.laugh_until = float('-inf')
         self.rest_until = float('-inf')
 
@@ -180,7 +184,9 @@ class RoomSounds:
             if take:
                 self.pending = None
                 self.rest_until = now + REST_SECONDS
-            return sound
+        if take:
+            self.trace.emit('room_sound_taken', label=sound.label, age=round(now - sound.at, 2))
+        return sound
 
     def laugh_claimed(self, end):
         """The shared laughter exchange owns this laugh, including any overlapping look still running."""
@@ -189,27 +195,36 @@ class RoomSounds:
             if self.pending and self.pending.label in ('Giggle', 'Snicker'):
                 self.pending = None
 
-    def _notice(self, scores, end, voice, blocked):
-        # Track even suppressed hits so a continuous sound cannot keep coming back.
+    def _notice(self, scores, end, voice, *, rex_sound, servos, wheels, guarding):
+        if guarding:
+            return
+        blocked = ('playback' if rex_sound else 'wheels' if wheels else 'speech' if voice >= LOG_SCORE else None)
         candidates = {}
         for index, label in SOUNDS.items():
             score = float(scores[index])
+            if score > self.peaks.get(label, 0.):
+                self.peaks[label] = round(score, 4)
             if score >= NOTICE_SCORE:
                 family = FAMILIES.get(index, label)
                 if family not in candidates or score > candidates[family][0]:
-                    candidates[family] = (score, label)
-        fresh = [(score, 'Singing' if family == 'singing' else label)
-                 for family, (score, label) in candidates.items()
-                 if end - self.last_seen.get(family, float('-inf')) >= REPEAT_SECONDS]
-        self.last_seen.update(dict.fromkeys(candidates, end))
-        if blocked or voice >= LOG_SCORE or not fresh:
+                    candidates[family] = (score, index)
+        if not candidates:
             return
-        with self.lock:
-            label = max(fresh)[1]
-            if label in ('Giggle', 'Snicker') and end <= self.laugh_until:
-                return
-            if end >= self.rest_until:
-                self.pending = Sound(uuid4().hex, label, end)
+        # A rejected window cannot spend the two-minute rest before a clean look.
+        chosen = None
+        for family, (score, index) in sorted(candidates.items(), key=lambda item: -item[1][0]):
+            label = 'Singing' if family == 'singing' else SOUNDS[index]
+            reason = blocked or ('motion' if servos and index in MOTION_SENSITIVE else None)
+            if not reason:
+                repeat = end - self.last_seen.get(family, float('-inf')) < REPEAT_SECONDS
+                self.last_seen[family] = end
+                with self.lock:
+                    reason = ('repeat' if repeat else 'shared_laughter' if family == 'laugh' and end <= self.laugh_until
+                              else 'cooldown' if end < self.rest_until else 'stronger_sound' if chosen else None)
+                    if not reason:
+                        chosen = self.pending = Sound(uuid4().hex, label, end)
+            self.trace.emit('room_sound_candidate', label=label, score=round(score, 3), servos=servos,
+                            decision=reason or 'available')
 
     def start(self):
         if self.trace is None:
@@ -310,7 +325,8 @@ class RoomSounds:
         self.look_ms.append((time.perf_counter() - began) * 1000)
         rex_sound, servos, wheels = (any(f[i] for f in window) for i in (3, 4, 5))
         voice = float(max(scores[i] for i in VOICE_CLASSES))
-        self._notice(scores, end, voice, rex_sound or servos or wheels or any(f[6] for f in window))
+        self._notice(scores, end, voice, rex_sound=rex_sound, servos=servos, wheels=wheels,
+                     guarding=any(f[6] for f in window))
         for group, classes in GROUPS.items():
             index = max(classes, key=lambda i: scores[i])
             score = float(scores[index])
@@ -371,5 +387,6 @@ class RoomSounds:
         self.trace.emit('room_sounds_listened', final=final, heard_seconds=round(self.heard),
                         missed_seconds=round(self.missed), looks=len(ms),
                         look_ms_median=round(statistics.median(ms), 1) if ms else None,
-                        look_ms_max=round(max(ms), 1) if ms else None, events=dict(self.counts), clips=self.saved)
+                        look_ms_max=round(max(ms), 1) if ms else None, events=dict(self.counts), clips=self.saved,
+                        peak_scores=dict(self.peaks))
         self.look_ms = []

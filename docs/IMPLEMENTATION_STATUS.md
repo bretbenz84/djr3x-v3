@@ -12,7 +12,9 @@ Documentation does not authorize new hardware operation or feature expansion.
 superseding October's logging-only behavior. No extra model, speech turn or new recording category.
 Synthetic checks cover suppression, expiry, a normal question about a bang, a spontaneous line
 through the production scheduler and the requests prepared for both reply providers. All 71 class IDs
-match the installed label file. Accuracy, timing and wording in a real room remain unverified.
+match the installed label file. The first live playback exposed an overly broad motion veto.
+After narrowing it, offline replay of the saved doorbell with CED-Tiny reached the scripted writer.
+Live responses and accuracy across labels remain unverified.
 
 ## Twenty Questions and interrupted speech — December 28
 

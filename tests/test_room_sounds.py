@@ -94,11 +94,29 @@ class RoomSoundsTests(unittest.TestCase):
     def test_weak_speech_playback_and_motion_do_not_prompt_a_comment(self):
         room = self.listener()
         for scores, flags in [({58: .4}, ()), ({60: .9, 0: .8}, ()), ({26: .8}, (True,)),
-                              ({14: .8}, (False, True)), ({466: .8}, (False, False, True)),
+                              ({359: .8}, (False, True)), ({466: .8}, (False, False, True)),
                               ({443: .9}, (False, False, False, True))]:
             self.tagger.everything = scores
             self.play(room, (QUIET, 3, *flags))
             self.assertIsNone(room.recent(self.at))
+        room.close()
+
+    def test_idle_motion_allows_the_december_doorbell_and_body_sounds(self):
+        for index, score, label in [(355, .651, 'Doorbell'), (58, .75, 'Burping, eructation'), (60, .7, 'Fart')]:
+            room = self.listener()
+            self.tagger.everything = {index: score, 0: .153, 137: .144}
+            self.play(room, (QUIET, 3, False, True))
+            self.assertEqual(room.recent(self.at + 5, take=True).label, label)
+            room.close()
+            self.assertEqual(self.trace.rows[-1]['peak_scores'][label], score)
+
+    def test_blocked_bell_does_not_suppress_the_next_clean_detection(self):
+        room = self.listener()
+        self.play(room, (DOORBELL, 3, True), (DOORBELL, 4, False, True))
+        self.assertEqual(room.recent(self.at).label, 'Doorbell')
+        decisions = [r['decision'] for r in self.trace.rows if r['event'] == 'room_sound_candidate']
+        self.assertEqual(decisions[0], 'playback')
+        self.assertIn('available', decisions)
         room.close()
 
     def test_another_sound_cannot_prompt_back_to_back_comments(self):
