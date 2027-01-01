@@ -72,11 +72,11 @@ MATERIAL = {
     'question': ('about_them', 'rapport'), 'follow_up': ('about_them', 'parlor', 'rapport'),
     'callback': ('callbacks', 'rapport', 'place'), 'tease': ('rapport', 'callouts'), 'imagine': ('rex_opinions',),
     'take': ('rex_opinions',), 'game': ('parlor', 'about_them', 'rapport'), 'confide': ('rex_opinions',),
-    'dream': ('private_dream',), 'opener': ('about_them', 'parlor', 'rapport'), 'bit': (), 'favor': (), 'musing': (), 'notice': (), 'ignored': (), 'dud': ()}
+    'dream': ('private_dream',), 'opener': ('about_them', 'parlor', 'rapport'), 'bit': (), 'favor': (), 'musing': (), 'sound': ('room_sound',), 'notice': (), 'ignored': (), 'dud': ()}
 EVERYTHING = ('about_them', 'rapport', 'callbacks', 'rex_opinions', 'experiences', 'observations', 'curiosity', 'memory_opportunities',
               'private_dream', 'hypotheticals', 'parlor', 'callouts', 'place', 'messages')
 # He was sent to do this; "nothing needed saying" is a fair answer only where he had to look or check first.
-MAY_PASS = frozenset({'question', 'follow_up', 'notice', 'aim', 'callback', 'dream', 'game'})
+MAY_PASS = frozenset({'question', 'follow_up', 'notice', 'sound', 'aim', 'callback', 'dream', 'game'})
 # Asked of someone who trailed off or is new: their last words being unfinished is why he speaks.
 PERSISTS = frozenset({'pick_up', 'get_to_know'})
 KEEP_FIELDS = {'respond_with_intent': ('text', 'used_material', 'asked_about', 'feeling_after'),

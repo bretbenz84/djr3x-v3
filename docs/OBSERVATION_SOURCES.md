@@ -75,10 +75,8 @@ motion recognition. Scene remarks must preserve uncertainty. Mouth motion is not
 used for attribution, learning, vetoes or identity evidence. Images never enter the
 speaker tracker or ordinary-turn enrollment tool context.
 
-The implemented reactions are conversational acknowledgments/remarks. Motor/servo
-reactions, sound-event classifiers and autonomous physical behavior belong to the
-wider robot roadmap, excluded by the user's scope clarification. No actuator
-executor or physical-movement acknowledgment was added.
+This observation work added conversational remarks only. See [room sounds](ROOM_SOUNDS.md)
+for the separate local classifier and how recent sounds reach the same conversation owner.
 
 ## Verification
 

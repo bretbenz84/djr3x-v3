@@ -424,6 +424,7 @@ class Session:
         self._audience_bound_output = False
         self.closed = False
         self.output_worker = None
+        self.room_sounds = None
         self.state = state
         if state is not None:
             state.agency.new_session()
@@ -1480,6 +1481,8 @@ class Session:
                         or not exchange.claim(burst, self.revision, cancel)):
                     return
                 self._cancel, self._delivery = cancel, said
+                if self.room_sounds:
+                    self.room_sounds.laugh_claimed(burst.end)
                 self._capture_end = burst.end
                 cancel.guard = available
                 cancel.committed = lambda: said.first_audio_at is not None
@@ -1541,6 +1544,18 @@ class Session:
                     self._woken = None
             self._processing.release()
 
+    def _room_sound(self, now, *, take=False, token=None):
+        state = self.state
+        if not self.room_sounds or not state or state.frozen or state.sentry.active or state.jeopardy.active:
+            return None
+        if state.initiative.silent or state.initiative.quiet:
+            return None
+        from . import parlor
+        sound = self.room_sounds.recent(now, token=token)
+        if not sound or parlor.on(state.store, self.session_id):
+            return None
+        return self.room_sounds.recent(now, take=True, token=sound.token) if take else sound
+
     # ---- What he feels like doing (director.py; owner, December 23) ----
     def quiet_for(self, now):
         return now - max(self.last_trusted_speech_at, self.last_interaction_at)
@@ -1595,6 +1610,11 @@ class Session:
                     director.speaking_to = person
                     director.outcomes.setdefault(person, directing.load(state.store, person))
                 playing = state.present.unanswered < directing.IGNORED_LINES and parlor.on(state.store, self.session_id)
+                if decision == 'act' and (sound := self._room_sound(now)):
+                    options.append(directing.Move('sound',
+                        'If it fits, make one brief observation or ask about room_sound. '
+                        'Leave it alone if intrusive or uncertain. No guessing who made it.',
+                        marks={'sound_token': sound.token}))
                 if not playing and state.agency.idea_waiting(now) and state.agency.subject_present(now):
                     options.append(directing.Move('aim', ''))
                 move = (director.dud(now) if decision == 'dud' else director.pick_up(now) if decision == 'pick_up'
@@ -2873,7 +2893,13 @@ class Session:
                             agency_step = agency.step(self.trace.clock())
                     from . import curiosity
                     while agency_step:
-                        if (agency_step['kind'] == 'inspect'
+                        if agency_step.get('director') == 'sound':
+                            now = self.trace.clock()
+                            if sound := self._room_sound(now, take=True, token=agency_step['sound_token']):
+                                context['room_sound'] = sound.context(now)
+                                break
+                            agency.let_go('sound_passed', now)
+                        elif (agency_step['kind'] == 'inspect'
                                 and self.trace.clock() - self.last_look_at < RECENT_LOOK_SECONDS):
                             # October 22 (0421a222): "one more peek", "one last look" at the same droid on top
                             # of four looks asked for. A closer look this soon after the last is let go.
@@ -2969,6 +2995,10 @@ class Session:
             # For a side conversation, wait for a complete, permitted choice before even
             # a tool's first words can play. An ordinary addressed turn still streams.
             aside = guarded(context)
+            if self.room_sounds and not opportunity and transcript.trusted and not aside:
+                now = self.trace.clock()
+                if sound := self._room_sound(now, take=True):
+                    context['room_sound'] = sound.context(now)
             if context.get('side_conversation'):
                 self.trace.emit('side_conversation', turn_id=turn_id, **context['side_conversation'])
             stream_tool_text = bool(not aside and not opportunity and self.state is not None and not self.state.initiative.silent

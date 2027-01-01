@@ -68,6 +68,7 @@ APPETITE = {
     'imagine': (2.4, {'curiosity': 1., 'mischief': 1.5}),
     'tease': (1.5, {'mischief': 3.}),
     'take': (1.8, {'boredom': 1.}),
+    'sound': (32., {'curiosity': 4.}),
     'notice': (1., {'curiosity': 1.5}),
     'game': (.6, {'mischief': 4.}),            # For company that is already playing, not someone unwinding.
     'favor': (1., {'boredom': 1., 'affection': 1.}),

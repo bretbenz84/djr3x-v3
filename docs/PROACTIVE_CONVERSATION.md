@@ -113,8 +113,8 @@ verify live configuration or operate providers. Source pointers are in
 These are sources of material for one conversational decision, not independent
 speakers. The implemented inputs and their limits are documented in
 [observation sources](OBSERVATION_SOURCES.md). Object/animal/gesture interpretation
-uses small scene images in the existing model; no sound-event or mood classifier
-is implemented. Availability of material does not require using it.
+uses small scene images in the existing model. Local [room sounds](ROOM_SOUNDS.md)
+can supply one recent, uncertain sound label. Availability of material does not require using it.
 
 V2 already lets Lean choose a cue, improvise, or pass in one generation. Preserve
 that freedom, delivery-aware bookkeeping, topic deduplication and bounded pacing.
@@ -224,8 +224,7 @@ Develop this policy together with core replies, attribution, memory and output.
 First exercise arrivals, meaningful lulls, human-to-human conversation, emotional
 sensitivity and initiative outcomes using existing evidence and providers. Then
 integrate accepted-memory follow-ups through the same policy. News/weather and small shared-camera snapshots are now implemented; their resource
-bounds and remaining recognition limitations are documented. Sound-event and
-actuator implementations remain in the wider robot roadmap.
+bounds and remaining recognition limitations are documented.
 
 Use the production Session in synthetic scenarios and timestamped replay; do not
 build a separate mock proactive brain. Frozen identity replay must remain free of

@@ -1,4 +1,4 @@
-"""Room sounds (owner, October 26): Rex logs doorbells, knocks, dogs and alarms he hears, and does nothing else."""
+"""Room sounds (owner, October 26): diagnostic clips and conversational evidence."""
 from array import array
 from pathlib import Path
 import tempfile
@@ -73,6 +73,69 @@ class RoomSoundsTests(unittest.TestCase):
 
     def events(self):
         return [r for r in self.trace.rows if r['event'] == 'room_sound']
+
+    def test_sounds_are_fresh_anonymous_and_offered_once_without_new_clips(self):
+        room = self.listener()
+        for index, label in [(58, 'Burping, eructation'), (60, 'Fart'), (26, 'Sigh'), (14, 'Screaming'),
+                             (466, 'Bang'), (63, 'Clapping'), (368, 'Microwave oven'), (272, 'Video game music')]:
+            self.tagger.everything = {index: .8}
+            self.play(room, (QUIET, 3))
+            sound = room.recent(self.at)
+            self.assertEqual(sound.label, label)
+            self.assertIsNone(room.recent(self.at, take=True, token='old'))
+            self.assertEqual(room.recent(self.at, take=True, token=sound.token), sound)
+            self.assertIsNone(room.recent(self.at))
+            self.play(room, (QUIET, 32))
+            self.assertIsNone(room.recent(self.at))
+        room.close()
+        self.assertEqual(self.events(), [])
+        self.assertEqual(room.saved, 0)
+
+    def test_weak_speech_playback_and_motion_do_not_prompt_a_comment(self):
+        room = self.listener()
+        for scores, flags in [({58: .4}, ()), ({60: .9, 0: .8}, ()), ({26: .8}, (True,)),
+                              ({14: .8}, (False, True)), ({466: .8}, (False, False, True)),
+                              ({443: .9}, (False, False, False, True))]:
+            self.tagger.everything = scores
+            self.play(room, (QUIET, 3, *flags))
+            self.assertIsNone(room.recent(self.at))
+        room.close()
+
+    def test_another_sound_cannot_prompt_back_to_back_comments(self):
+        room = self.listener()
+        self.play(room, (BARK, 3))
+        self.assertEqual(room.recent(self.at, take=True).label, 'Bark')
+        self.play(room, (QUIET, 4), (DOORBELL, 3))
+        self.assertIsNone(room.recent(self.at))
+        self.play(room, (QUIET, 28), (ALARM, 3))
+        self.assertEqual(room.recent(self.at).label, 'Smoke detector, smoke alarm')
+        room.close()
+
+    def test_shared_laughter_has_first_claim_and_sentry_clears_pending_sounds(self):
+        room = self.listener()
+        self.tagger.everything = {18: .9}
+        self.play(room, (QUIET, 3))
+        self.assertEqual(room.recent(self.at).label, 'Giggle')
+        room.laugh_claimed(self.at)
+        self.assertIsNone(room.recent(self.at))
+        self.tagger.everything = {466: .8}
+        self.play(room, (QUIET, 3))
+        self.assertEqual(room.recent(self.at).label, 'Bang')
+        self.tagger.everything = {26: .9}
+        room.feed(Frame(bytes(64000), self.at, self.at + 2, False, False), guarding=True)
+        self.assertIsNone(room.recent(self.at + 2))
+        room.close()
+
+    def test_one_household_cue_expires_and_does_not_return_on_the_next_look(self):
+        room = self.listener()
+        self.play(room, (DOORBELL, 3))
+        self.assertEqual(room.recent(self.at).label, 'Doorbell')
+        self.play(room, (QUIET, 14), (DOORBELL, 3))
+        self.assertIsNone(room.recent(self.at))
+        self.play(room, (QUIET, 125), (DOORBELL, 3))
+        self.assertEqual(room.recent(self.at).label, 'Doorbell')
+        room.close()
+        self.assertIsNone(room.recent(self.at))
 
     def test_a_bark_is_logged_once_with_a_clip_to_listen_to(self):
         room = self.listener()
@@ -261,10 +324,10 @@ class RoomSoundsReportTests(unittest.TestCase):
 
 
 class RoomSoundsRuntimeTests(unittest.TestCase):
-    """Through the real listening loop and session: a sound is logged, and Rex does nothing about it."""
+    """Through the real listening loop and session: a sound alone never becomes a speech turn."""
     run_frames = core.SelfNoiseRuntimeTests.run_frames
 
-    def test_a_dog_heard_by_the_listening_loop_is_logged_and_nothing_else_happens(self):
+    def test_a_dog_heard_by_the_listening_loop_is_logged_without_faking_a_turn(self):
         with tempfile.TemporaryDirectory() as folder:
             room = RoomSounds(Tagger(everything={75: .7}), Path(folder).resolve() / 'room-sounds', threaded=False)
             self.run_frames([(False, 250, False)], [], room_sounds=room)   # 8 s the speech detector calls quiet.

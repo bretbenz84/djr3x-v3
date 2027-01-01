@@ -17,7 +17,7 @@ from tests import test_memory_core as memory_tests
 from tests import test_turn_taking as timing_tests
 from tests.test_agency_plan import Executor, Planner
 
-ALL = [Move(k, k, question=k in ('question', 'favor', 'game', 'follow_up')) for k in directing.APPETITE if k != 'opener']
+ALL = [Move(k, k, question=k in ('question', 'favor', 'game', 'follow_up')) for k in directing.APPETITE if k not in ('opener', 'sound')]
 
 
 def quiet_visit(seconds, seed, *, jokes=True):
@@ -354,6 +354,64 @@ class LiveLoopTests(memory_tests.MemoryFixture):
         self.assertIn(retry.messages[-1], payload['input'])
         self.assertNotIn('clog this time', str(self.session.history_messages()))
 
+    def heard_sound(self):
+        from r3x.room_sounds import RoomSounds
+        from tests.test_room_sounds import Tagger
+        from r3x.capture import Frame
+        from pathlib import Path
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        room = RoomSounds(Tagger(everything={466: .9}), Path(folder.name).resolve(), threaded=False)
+        self.session.room_sounds = room
+        self.trace.at = 100.
+        self.trace.session_id = self.session.session_id
+        room.trace = self.trace
+        room.start()
+        self.addCleanup(room.close)
+        room.feed(Frame(bytes(64000), 98., 100., False, False))
+
+    def test_a_bang_can_get_a_line_in_a_lull_through_the_normal_writer(self):
+        from r3x.adapters import own_turn
+        self.heard_sound()
+        self.session.last_trusted_speech_at = self.session.last_interaction_at = 100.
+        self.state.agency.human_spoke(None, 100.)
+        self.state.director.person_spoke(100.)
+        with mock.patch.object(moves, 'offered', return_value=([], None)):
+            self.run_until(111.)
+        [context] = [s.context for s in self.executor.snapshots if 'room_sound' in s.context]
+        self.assertEqual(own_turn.moment(context, context['agency_step'])['room_sound']['possible_sound'], 'Bang')
+        self.assertTrue(any(m['role'] == 'assistant' for m in self.session.history))
+        self.assertFalse(any(m['role'] == 'user' for m in self.session.history))
+
+    def test_a_bang_does_not_break_a_quiet_request(self):
+        self.heard_sound()
+        self.state.initiative.quiet = True
+        self.run_until(111.)
+        self.assertEqual(self.executor.snapshots, [])
+        self.assertEqual(self.count, 0)
+
+    def test_a_sound_that_expired_before_its_turn_gets_no_line(self):
+        from r3x.proactive import Opportunity
+        self.heard_sound()
+        token = self.session.room_sounds.recent(100.).token
+        self.state.agency.insert_beat('Ask about the sound.', 100., director='sound', sound_token=token)
+        self.trace.at = 114.
+        event = Opportunity('test', 'session', 114., None, None, (), float('-inf'), False, 'reconsideration')
+        self.session.process_opportunity(event, self.session.revision, lambda: True)
+        self.assertEqual(self.executor.snapshots, [])
+        self.assertIsNone(self.state.agency.step(114.))
+
+    def test_a_person_can_ask_about_the_bang_in_an_ordinary_reply(self):
+        from r3x.contracts import Capture, Transcript
+        self.heard_sound()
+        self.trace.at = 103.
+        self.session.process_turn(Capture('human', 'session', bytes(96000), 100., 103., 103.),
+                                  Transcript('Did you hear that?', -.01, True), 0, memory_tests.observation())
+        [snapshot] = self.executor.snapshots
+        self.assertEqual(snapshot.context['room_sound']['possible_sound'], 'Bang')
+        self.assertIsNone(self.session.room_sounds.recent(103.))
+
     def test_a_silent_person_hears_from_him_with_or_without_a_plan(self):
         def broken(facts, cancel):
             raise RuntimeError('no planner today')
@@ -388,6 +446,7 @@ class LiveLoopTests(memory_tests.MemoryFixture):
             silent = next(t for t in offered if t['name'] == 'remain_silent')
             return set(silent['parameters']['properties']['reason']['enum'])
         self.assertEqual(reasons('musing'), {'other_addressee', 'unfinished_thought'})   # Only for a reason about them.
+        self.assertIn('no_response_needed', reasons('sound'))
         self.assertIn('no_response_needed', reasons('notice'))                           # He had to look first.
 
 

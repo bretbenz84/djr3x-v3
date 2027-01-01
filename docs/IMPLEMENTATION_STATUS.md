@@ -1,10 +1,18 @@
 # Current implementation status
 
-Updated December 28, 2026. This is the consolidated
+Updated December 31, 2026. This is the consolidated
 checklist for current scope.
 The linked plans retain dated implementation history and test results. An earlier
 slice's limitations or test count do not describe the final implementation.
 Documentation does not authorize new hardware operation or feature expansion.
+
+## Room sounds in conversation — December 31, 2026
+
+[Room listening](ROOM_SOUNDS.md) now offers 71 CED-Tiny labels to replies and the director,
+superseding October's logging-only behavior. No extra model, speech turn or new recording category.
+Synthetic checks cover suppression, expiry, a normal question about a bang, a spontaneous line
+through the production scheduler and the requests prepared for both reply providers. All 71 class IDs
+match the installed label file. Accuracy, timing and wording in a real room remain unverified.
 
 ## Twenty Questions and interrupted speech — December 28
 

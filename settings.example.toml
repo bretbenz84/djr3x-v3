@@ -37,8 +37,8 @@ smart_turn_enabled = false
 # (models/ced-tiny; see docs/VOICE_CHECK.md). Fetch the model with:
 # .venv/bin/python tools/check_voice_check.py prepare     Owner, October 26: on.
 voice_check_enabled = false
-# The same model listens to the room all the time and logs doorbells, knocks, dogs and alarms with a short
-# clip each (local/room-sounds), with no reaction (docs/ROOM_SOUNDS.md). Owner, October 26: on.
+# Offer recent sound labels to the conversation model. Doorbells, knocks, dogs and alarms also
+# get short local clips in local/room-sounds. See docs/ROOM_SOUNDS.md.
 room_sounds_enabled = false
 # Join laughter after a playful line. Requires tools/prepare_core_models.py --laughter-only.
 spontaneous_laughter_enabled = false

@@ -35,7 +35,9 @@ running.
   or "whoa", or say "Hey Rex" to get his attention.
 - "Be quiet" or "shut up" also stops him from chatting or wandering off on his own until you invite
   him to talk again. "Stop" pauses that for a couple of minutes.
-- He ignores sounds that aren't really speech, like his own motors or the dog barking.
+- He filters out motor noise and barking when listening for words. With [room sounds](docs/ROOM_SOUNDS.md)
+  enabled he can also notice a sigh, a doorbell, a crash or music. He can answer “Did you hear that?”
+  or bring it up himself during a lull. He can mishear things, including sounds from TV.
 - If one of the paid services runs out of credit, he tells you which account needs topping up
   instead of going silent.
 

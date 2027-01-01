@@ -787,7 +787,7 @@ class App:
                     runtime.social_turn = SocialTurn()
                 runtime.music = output.music   # Wake words pause it; quiet talk lets it play again.
                 if room_sounds is not None and 'room_sounds' in active:
-                    runtime.room_sounds = room_sounds   # Logged only: nothing it hears reaches the conversation.
+                    runtime.room_sounds = session.room_sounds = room_sounds
                 if state.house is not None and getattr(state, 'places', None) is not None:
                     # A dark room with a light he can switch: he offers (owner, December 4).
                     from .dark_room import DarkRoomOffer

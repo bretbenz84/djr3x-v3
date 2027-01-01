@@ -128,6 +128,21 @@ class PromptCopyTests(unittest.TestCase):
         list(made._reply_once(Snapshot('s', 't', 0, HEARD, context=context, tools_enabled=True), Cancellation()))
         return json.dumps(captured['payload'], ensure_ascii=False)
 
+    def test_a_sound_reaches_both_writers_in_a_reply_and_a_lull(self):
+        from r3x.room_sounds import Sound
+        cue = Sound('private-token', 'Sigh', 10.).context(12.)
+        for brain in (OpenAIBrain, ClaudeBrain):
+            for trigger in ('human_turn', 'reconsideration'):
+                ctx = {'trigger': trigger, 'source_turn_id': 't', 'room_sound': cue, 'conversation_intent': {'revision': 0}}
+                if trigger == 'reconsideration':
+                    ctx['agency_step'] = {'director': 'sound', 'kind': 'contribute', 'scope': 'general',
+                                          'inserted': True, 'instruction': 'Ask if appropriate.'}
+                request = json.loads(self.payload(brain('key'), ctx))
+                sent = str(request['input'])
+                self.assertIn('Sigh', sent)
+                self.assertIn('possible_sound', sent)
+                self.assertIn(cue['meaning'], sent)
+
     def test_anonymous_laughter_offers_only_a_reaction_or_silence(self):
         for brain in (OpenAIBrain, ClaudeBrain):
             ctx = {'trigger':'room_laughter', 'room_laughter':{'seconds':1.2, 'intensity':60}}

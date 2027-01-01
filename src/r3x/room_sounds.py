@@ -1,11 +1,4 @@
-"""Household sounds heard in the room, logged and never acted on (owner, October 26).
-
-The owner asked Rex to listen to the room all the time with CED-Tiny and log any doorbell, knock, dog
-or alarm, with no reaction yet, so false alarms can be counted before he ever responds to one. Each
-event keeps a short clip to listen to. Nothing here reaches the conversation, the speech detector or
-his movement; a look runs on its own thread and the listening loop only hands it frames.
-docs/ROOM_SOUNDS.md.
-"""
+"""Local room listening. Only the original four diagnostic groups keep clips. See docs/ROOM_SOUNDS.md."""
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,6 +20,93 @@ GROUPS = {
     'dog': {74: 'Dog', 75: 'Bark', 76: 'Yip', 77: 'Howl', 78: 'Bow-wow', 79: 'Growling', 80: 'Whimper (dog)'},
     'alarm': {388: 'Alarm', 395: 'Alarm clock', 399: 'Smoke detector, smoke alarm', 400: 'Fire alarm'},
 }
+# Additional AudioSet labels for conversation only. Shared laughter still owns laugh exchanges.
+SOUNDS = {i: name for group in GROUPS.values() for i, name in group.items()}
+SOUNDS.update({
+    14: 'Screaming',
+    15: 'Whispering',
+    18: 'Giggle',
+    19: 'Snicker',
+    22: 'Crying, sobbing',
+    23: 'Baby cry, infant cry',
+    26: 'Sigh',
+    27: 'Singing',
+    32: 'Male singing',
+    33: 'Female singing',
+    34: 'Child singing',
+    37: 'Humming',
+    38: 'Groan',
+    39: 'Grunt',
+    43: 'Snoring',
+    44: 'Gasp',
+    47: 'Cough',
+    48: 'Throat clearing',
+    49: 'Sneeze',
+    53: 'Walk, footsteps',
+    57: 'Stomach rumble',
+    58: 'Burping, eructation',
+    59: 'Hiccup',
+    60: 'Fart',
+    62: 'Finger snapping',
+    63: 'Clapping',
+    66: 'Cheering',
+    67: 'Applause',
+    71: 'Children playing',
+    218: 'Beatboxing',
+    272: 'Video game music',
+    276: 'Happy music',
+    277: 'Funny music',
+    278: 'Sad music',
+    279: 'Tender music',
+    280: 'Exciting music',
+    281: 'Angry music',
+    282: 'Scary music',
+    287: 'Thunder',
+    358: 'Slam',
+    366: 'Chopping (food)',
+    367: 'Frying (food)',
+    368: 'Microwave oven',
+    374: 'Toilet flush',
+    375: 'Toothbrush',
+    376: 'Electric toothbrush',
+    377: 'Vacuum cleaner',
+    379: 'Keys jangling',
+    384: 'Typing',
+    386: 'Computer keyboard',
+    432: 'Fireworks',
+    433: 'Firecracker',
+    436: 'Boom',
+    443: 'Shatter',
+    466: 'Bang',
+    469: 'Smash, crash',
+    524: 'Television',
+})
+# Collapse overlapping labels before they reach conversation. A classifier cannot identify a singer.
+FAMILIES = {i: group for group, classes in GROUPS.items() for i in classes}
+for family, indices in (('singing', (27, 32, 33, 34)), ('music', (272, *range(276, 283))),
+                        ('typing', (384, 386)), ('applause', (63, 67)), ('laugh', (18, 19)),
+                        ('cry', (22, 23)), ('impact', (358, 436, 443, 466, 469)),
+                        ('fireworks', (432, 433)), ('toothbrush', (375, 376))):
+    FAMILIES.update(dict.fromkeys(indices, family))
+NOTICE_SCORE = .55
+FRESH_SECONDS = 12.
+REST_SECONDS = 30.
+REPEAT_SECONDS = 120.
+GUIDANCE = ("An uncertain sound in the room, possibly from media. Never assume who made it, why, "
+            "how anyone feels or that there is danger. No blame or embarrassment. Be gentle with "
+            "possible distress. No actions or saved facts from this. Only mention it if it fits.")
+
+
+@dataclass(frozen=True)
+class Sound:
+    token: str
+    label: str
+    at: float
+
+    def context(self, now):
+        return {'possible_sound': self.label, 'seconds_ago': round(now - self.at, 1), 'meaning': GUIDANCE}
+
+
 VOICE_CLASSES = (0, 4, 5)   # "Speech", "Conversation", "Narration, monologue": a false alarm on talk shows here.
 MUSIC_CLASS = 137
 WINDOW_SECONDS = 2.     # Each look hears this much of the room...
@@ -69,10 +149,10 @@ class RoomSounds:
         self.model, self.root, self.threaded, self.wall = model, root, threaded, wall
         self.trace = None
         self.capability = Capability("room_sounds", "CED-Tiny ONNX",
-            "logs doorbells, knocks, dogs and alarms heard in the room; no reactions", None, (),
+            "notices room sounds for conversation and logs selected household events", None, (),
             (str(root), f"a {WINDOW_SECONDS:g} s look every {HOP_SECONDS:g} s"), required=False,
             requires=("voice_check",))
-        self.frames = deque()   # (started_at, ended_at, pcm, rex_sound, servos, wheels)
+        self.frames = deque()   # (started_at, ended_at, pcm, rex_sound, servos, wheels, guarding)
         self.lock = threading.Lock()
         self.due = threading.Event()
         self.stopping = threading.Event()
@@ -85,6 +165,51 @@ class RoomSounds:
         self.counts = {group: 0 for group in GROUPS}
         self.saved = self.failures = 0
         self.summary_at = None
+        self.pending: Sound | None = None
+        self.last_seen: dict[str, float] = {}
+        self.laugh_until = float('-inf')
+        self.rest_until = float('-inf')
+
+    def recent(self, now, *, take=False, token=None) -> Sound | None:
+        """One opportunity per sound, shared between a reply and a line of his own."""
+        with self.lock:
+            sound = self.pending
+            if (not self.listening or self.stopping.is_set() or sound is None
+                    or (token is not None and token != sound.token) or not 0 <= now - sound.at <= FRESH_SECONDS):
+                return None
+            if take:
+                self.pending = None
+                self.rest_until = now + REST_SECONDS
+            return sound
+
+    def laugh_claimed(self, end):
+        """The shared laughter exchange owns this laugh, including any overlapping look still running."""
+        with self.lock:
+            self.laugh_until = end + WINDOW_SECONDS
+            if self.pending and self.pending.label in ('Giggle', 'Snicker'):
+                self.pending = None
+
+    def _notice(self, scores, end, voice, blocked):
+        # Track even suppressed hits so a continuous sound cannot keep coming back.
+        candidates = {}
+        for index, label in SOUNDS.items():
+            score = float(scores[index])
+            if score >= NOTICE_SCORE:
+                family = FAMILIES.get(index, label)
+                if family not in candidates or score > candidates[family][0]:
+                    candidates[family] = (score, label)
+        fresh = [(score, 'Singing' if family == 'singing' else label)
+                 for family, (score, label) in candidates.items()
+                 if end - self.last_seen.get(family, float('-inf')) >= REPEAT_SECONDS]
+        self.last_seen.update(dict.fromkeys(candidates, end))
+        if blocked or voice >= LOG_SCORE or not fresh:
+            return
+        with self.lock:
+            label = max(fresh)[1]
+            if label in ('Giggle', 'Snicker') and end <= self.laugh_until:
+                return
+            if end >= self.rest_until:
+                self.pending = Sound(uuid4().hex, label, end)
 
     def start(self):
         if self.trace is None:
@@ -119,14 +244,16 @@ class RoomSounds:
         with self.lock:
             self.frames.clear()
 
-    def feed(self, frame, *, rex_sound=False, wheels=False):
+    def feed(self, frame, *, rex_sound=False, wheels=False, guarding=False):
         """Every frame from the listening loop; kept for the next look, never waited on.
         rex_sound: his think music under the room (his speech and effects are the frame's echo_risk)."""
         if not self.listening or self.stopping.is_set():
             return
         with self.lock:
             self.frames.append((frame.started_at, frame.ended_at, frame.pcm,
-                                bool(rex_sound or frame.echo_risk), bool(frame.motion_risk), bool(wheels)))
+                                bool(rex_sound or frame.echo_risk), bool(frame.motion_risk), bool(wheels), guarding))
+            if guarding:
+                self.pending = None
             while self.frames and frame.ended_at - self.frames[0][1] > BUFFER_SECONDS:
                 self.frames.popleft()
             due = (frame.ended_at - self.frames[0][0] >= WINDOW_SECONDS and
@@ -183,6 +310,7 @@ class RoomSounds:
         self.look_ms.append((time.perf_counter() - began) * 1000)
         rex_sound, servos, wheels = (any(f[i] for f in window) for i in (3, 4, 5))
         voice = float(max(scores[i] for i in VOICE_CLASSES))
+        self._notice(scores, end, voice, rex_sound or servos or wheels or any(f[6] for f in window))
         for group, classes in GROUPS.items():
             index = max(classes, key=lambda i: scores[i])
             score = float(scores[index])

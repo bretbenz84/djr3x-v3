@@ -152,7 +152,7 @@ class VoiceRuntime:
         self.sentry = None   # sentry_guard.SentryGuard: while it is on, what Rex hears goes to it first.
         self.dark_room = None     # dark_room.DarkRoomOffer: when to offer a light, with places and the house.
         self.laughter = getattr(getattr(session, 'state', None), 'laughter', None)
-        self.room_sounds = None   # room_sounds.RoomSounds: hears every frame, logs household sounds, never acts.
+        self.room_sounds = None   # room_sounds.RoomSounds: hears every frame, shares fresh evidence with Session.
         self.music = None         # music.AppleMusic: a wake word pauses it, quiet talk lets it play again.
         self._music_quiet_since = float('-inf')   # The last moment the talk it paused for was still going.
         self.depth_watch = None   # depth_watch.DepthSensorWatch: a depth sensor lost or back is said aloud.
@@ -1346,7 +1346,8 @@ class VoiceRuntime:
                     bed = getattr(self.session.output, 'bed', None)
                     self.room_sounds.feed(frame, rex_sound=bool(bed is not None and bed.playing)
                                           or bool(self.music is not None and self.music.audible),
-                                          wheels=self.drive is not None and self.drive.moving.is_set())
+                                          wheels=self.drive is not None and self.drive.moving.is_set(),
+                                          guarding=self.guarding())
                 if self.recorder and frame.started_at>=self.started_at:
                     try:
                         path=self.recorder.record_input(frame)

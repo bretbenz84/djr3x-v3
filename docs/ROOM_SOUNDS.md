@@ -1,15 +1,30 @@
-# Room sounds: doorbells, knocks, dogs and alarms
+# Hearing and talking about room sounds
 
-Status, October 26, 2026: **implemented, logging only; not yet run on the robot.** Owner request: have
-Rex run CED-Tiny on the room all the time and log any doorbell, knock, dog bark or alarm, with no
-reactions yet, so false alarms can be measured.
+With `room_sounds_enabled` on, the same CED-Tiny pass that logs household events can give Rex
+a conversational cue. The [71 labels](../src/r3x/room_sounds.py) cover vocal reactions and body sounds,
+footsteps, applause, doorbells, knocks, dogs, alarms, household activity, impacts, weather, TV and music.
+Recognition is uncertain. This is not an alarm system.
 
-## What it does
+## Conversation
+
+- A label needs a score of at least 0.55 with speech below 0.30. Windows flagged for Rex's playback,
+  servos, wheels or sentry duty cannot supply a cue. A giggle or snicker already claimed by the shared
+  laughter exchange gets no second response.
+- The strongest new label in a window is available for 12 seconds. A newer cue replaces it.
+  After one goes to the writer, other sounds get a 30-second rest. The same kind needs two minutes
+  without another strong detection. These are starting values pending room tests.
+- A trusted reply can use the cue once. In a lull the director can choose it under the usual timing,
+  company and quiet rules. The writer may comment, ask or pass. The decision uses the existing
+  conversation request. A sound creates no transcript, speaker identity or personal fact.
+- Only the label, age and guidance about uncertainty go to the hosted writer. The new labels add
+  no audio clips. The original four diagnostic groups still work as below, even for rejected cues.
+
+## Diagnostic logging
 
 - **Listening.** Every second, CED-Tiny (the [voice check](VOICE_CHECK.md)'s model, loaded once for
   both) scores the last 2 s of the microphone's listening channel, so every moment is heard twice. The
   looks run on their own thread; the listening loop only hands over each frame.
-- **What counts.** Four kinds, each the highest of its AudioSet classes:
+- **What gets a clip.** Four kinds, each the highest of its AudioSet classes:
   - doorbell: Doorbell, Ding-dong;
   - knock: Knock;
   - dog: Dog, Bark, Yip, Howl, Bow-wow, Growling, Whimper (dog);
@@ -28,8 +43,7 @@ reactions yet, so false alarms can be measured.
   - how long it has heard, and how long it missed if it fell behind;
   - the time a look took;
   - events so far by kind.
-- **No reactions.** Nothing it hears reaches the conversation, the speech detector, his movement or his
-  lights. If the model fails three times in a row, the listener stops for the run and Rex carries on.
+- **Failure.** If the model fails three times in a row, the listener stops for the run and Rex carries on.
 - **Setting.** `room_sounds_enabled`, off by default; the owner turned it on October 26. It needs the
   voice check's model file (`tools/check_voice_check.py prepare`) but not the voice check itself.
 - **Privacy.** The clips are room audio and may hold talk, wherever talk scored as one of the four
@@ -77,5 +91,7 @@ with what it was. `report --labels` then counts real and false alarms at each sc
 - **Over his voice.** The listening channel is turned down about 20 dB while Rex plays, so a doorbell
   over his voice is quieter. Such events are marked.
 - **First choices, untuned:** the 2 s look, the 0.3 log level and the class groups.
-- **Reactions** wait for the counts and the owner's decision. Any reaction would reach the conversation
-  owner as something he noticed, not a canned line.
+- **Conversation checks pending.** Ring the bell during a lull, then try a knock followed by
+  “Did you hear that?” Try a sigh, a sneeze and TV in company. Check misses and false comments,
+  interruptions, repeated remarks, attribution and restraint after a quiet request. Check that sounds
+  during playback and movement do not prompt him. Compare with `director_move` entries for `sound`.
